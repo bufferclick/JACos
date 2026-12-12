@@ -58,6 +58,7 @@ export default function PlayerBar() {
     toggleShuffle,
     cycleRepeat,
     toggleLike,
+    pendingStart,
   } = usePlayer();
 
   const [queueOpen, setQueueOpen] = useState(false);
@@ -129,7 +130,11 @@ export default function PlayerBar() {
       : undefined;
   const artSrc = artwork(current.artwork_url, 't200x200');
   const total = clock.total;
-  const shown = scrub ?? clock.at;
+  // A restored session has no audio element attached yet, so `clock.at` is 0
+  // until something plays. Showing `pendingStart` means a refresh lands with
+  // the slider and the clock already at 0:43 instead of at zero.
+  const restoredAt = pendingStart !== null && clock.at < 0.5 ? pendingStart : null;
+  const shown = scrub ?? restoredAt ?? clock.at;
   const fraction = total > 0 ? shown / total : 0;
 
   const secondsFromEvent = (clientX: number, el: HTMLElement): number => {

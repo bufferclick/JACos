@@ -176,7 +176,7 @@ export default function CreatePlaylistModal({
     }
   };
 
-  const preview = `jac-os.pages.dev/playlist/${slug || 'your-slug'}`;
+  const preview = `/playlist/${slug || 'your-slug'}`;
 
   return createPortal(
     <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
@@ -216,43 +216,6 @@ export default function CreatePlaylistModal({
                 autoComplete="off"
                 disabled={busy}
               />
-
-              <button
-                type="button"
-                className={`nlp-dev-toggle${devMode ? ' is-on' : ''}`}
-                aria-pressed={devMode}
-                onClick={() => setDevMode((v) => !v)}
-                disabled={busy}
-              >
-                <span className="nlp-dev-dot" aria-hidden="true" />
-                Dev mode — paste raw playlist text
-              </button>
-
-              {devMode && (
-                <div className="nlp-dev">
-                  <p className="nlp-dev-help">
-                    Paste the raw block from <code>/playlist/&lt;slug&gt;/raw</code> (or a saved copy of it). The copy is
-                    rebuilt exactly — same tracks, same order — and the text never expires, so it still works after an
-                    update or a full data wipe.
-                  </p>
-                  <textarea
-                    className="nlp-dev-input"
-                    value={rawText}
-                    onChange={(e) => setRawText(e.target.value)}
-                    placeholder={'# JACoS playlist\nname: Late night\n\n1. el sonata (an interlude for the parasitic) — wifiskeleton — 1:02 — 1876005432'}
-                    spellCheck={false}
-                    rows={7}
-                    disabled={busy}
-                  />
-                  <p className={`nlp-dev-status${parsed ? ' is-ok' : rawText.trim() ? ' is-bad' : ''}`} aria-live="polite">
-                    {rawText.trim().length === 0
-                      ? 'Waiting for text…'
-                      : parsed
-                        ? `Read “${parsed.name || name || 'untitled'}” — ${parsedCount} track${parsedCount === 1 ? '' : 's'}${parsed.id ? ' · local ids recognised' : ''}`
-                        : 'Could not read that — expected the raw block, a JSON snapshot, a list of ids, or SoundCloud links.'}
-                  </p>
-                </div>
-              )}
 
               <span className="nlp-label" id="nlp-visibility-label">Who can see it?</span>
               <div className="nlp-choice" role="radiogroup" aria-labelledby="nlp-visibility-label">
@@ -295,6 +258,44 @@ export default function CreatePlaylistModal({
                   </span>
                 </button>
               </div>
+
+              <button
+                type="button"
+                className={`nlp-dev-toggle${devMode ? ' is-on' : ''}`}
+                aria-pressed={devMode}
+                onClick={() => setDevMode((v) => !v)}
+                disabled={busy}
+              >
+                <span className="nlp-dev-dot" aria-hidden="true" />
+                Dev mode — paste raw playlist text
+              </button>
+
+              {devMode && (
+                <div className="nlp-dev">
+                  <p className="nlp-dev-help">
+                    Paste the raw block from <code>/playlist/&lt;slug&gt;/raw</code> (or a saved copy of it). The copy is
+                    rebuilt exactly — same tracks, same order — and the text never expires, so it still works after an
+                    update or a full data wipe.
+                  </p>
+                  <textarea
+                    className="nlp-dev-input"
+                    value={rawText}
+                    onChange={(e) => setRawText(e.target.value)}
+                    placeholder={'# JACoS playlist\nname: Late night\n\n1. el sonata (an interlude for the parasitic) — wifiskeleton — 1:02 — 1876005432'}
+                    spellCheck={false}
+                    rows={7}
+                    disabled={busy}
+                  />
+                  <p className={`nlp-dev-status${parsed ? ' is-ok' : rawText.trim() ? ' is-bad' : ''}`} aria-live="polite">
+                    {rawText.trim().length === 0
+                      ? 'Waiting for text…'
+                      : parsed
+                        ? `Read “${parsed.name || name || 'untitled'}” — ${parsedCount} track${parsedCount === 1 ? '' : 's'}${parsed.id ? ' · local ids recognised' : ''}`
+                        : 'Could not read that — expected the raw block, a JSON snapshot, a list of ids, or SoundCloud links.'}
+                  </p>
+                </div>
+              )}
+
             </>
           )}
 
@@ -302,12 +303,12 @@ export default function CreatePlaylistModal({
             <>
               <label className="nlp-label" htmlFor="nlp-slug">Link</label>
               <div className="slug-field">
-                <span className="slug-prefix">jac-os.pages.dev/playlist/</span>
+                <span className="slug-prefix">/playlist/</span>
                 <input
                   ref={isPublish ? inputRef : undefined}
                   id="nlp-slug"
                   className="text-input slug-input"
-                  placeholder="my-mix"
+                  placeholder="your-slug"
                   value={slug}
                   onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/\s+/g, '-'))}
                   onKeyDown={(e) => e.key === 'Enter' && void submit()}
@@ -323,8 +324,9 @@ export default function CreatePlaylistModal({
                 {slugState === 'available' && <>Available — <span className="slug-preview">{preview}</span></>}
                 {slugState === 'taken' && 'That link is taken.'}
                 {slugState === 'invalid' && (slugProblem(slug) ?? 'Slugs: 3–40 chars, lowercase letters, digits, hyphens.')}
+                {slugState === 'available' && ` — /playlist/${slug}`}
                 {slugState === 'error' && 'Could not reach the server — check your connection.'}
-                {slugState === 'idle' && <>e.g. <span className="slug-preview">{preview}</span></>}
+                {slugState === 'idle' && <>e.g. <span className="slug-preview">/playlist/your-slug</span></>}
               </div>
               <p className="nlp-note">
                 The link shows the playlist name and track list only — no account, no password. It updates automatically

@@ -138,7 +138,9 @@ export default function TrackRow({
         )}
 
         <div className="track-wave" data-no-play>
-          <Waveform trackId={track.id} barCount={128} height={44} live={active} />
+          <Waveform trackId={track.id} barCount={110} height={44} live={active} />
+          {/* the run time lives beside the wave, not on top of it: overlapping
+              meant it was unreadable whenever the bars were tall */}
           <span className="track-wave-time">{fmtDuration(track.duration)}</span>
         </div>
 

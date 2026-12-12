@@ -791,14 +791,14 @@ body.is-reordering { user-select: none; -webkit-user-select: none; cursor: grabb
 .slug-line { font-family: var(--mono); font-size: 11px; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 340px; }
 
 /* slug field */
-.slug-field { display: flex; align-items: stretch; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; transition: border-color .12s; }
+.slug-field { display: flex; align-items: stretch; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; transition: border-color .12s; min-width: 0; }
 .slug-field:focus-within { border-color: var(--orange); }
 .slug-prefix {
   display: inline-flex; align-items: center; padding: 0 10px; background: var(--panel-grey);
   color: var(--text-secondary); font-size: 12.5px; border-right: 1px solid var(--border);
   white-space: nowrap; user-select: none;
 }
-.slug-input { border: 0 !important; border-radius: 0 !important; }
+.slug-input { border: 0 !important; border-radius: 0 !important; flex: 1 1 auto; min-width: 6ch; }
 .slug-input:focus { box-shadow: none; }
 .slug-status { font-size: 12px; margin-top: 7px; min-height: 17px; color: var(--text-secondary); overflow-wrap: anywhere; }
 .slug-available { color: var(--orange); font-weight: 700; }
@@ -1951,10 +1951,11 @@ a.track-title:hover { color: var(--orange); text-decoration: underline; text-und
 .track-title:hover { color: var(--orange); }
 .track-row.is-active .track-title { color: var(--orange); }
 
-.track-wave { position: relative; min-width: 0; margin: 2px 0 0; }
+.track-wave { position: relative; min-width: 0; margin: 2px 0 0; display: flex; align-items: center; gap: 10px; }
+.track-wave .waveform { flex: 1 1 auto; min-width: 0; }
 .track-wave-time {
-  position: absolute; right: 0; bottom: 0; font-size: 10.5px; color: var(--text-faint);
-  font-variant-numeric: tabular-nums; pointer-events: none;
+  flex: 0 0 auto; font-size: 11px; color: var(--text-faint);
+  font-variant-numeric: tabular-nums; pointer-events: none; letter-spacing: .01em;
 }
 
 .track-actions { display: flex; align-items: center; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
@@ -2408,3 +2409,10 @@ input::selection, textarea::selection, .raw-box::selection { background: rgba(25
   font-size: 13.5px; outline: none;
 }
 .recent-search svg { color: var(--text-faint); flex: 0 0 auto; }
+
+/* ---- profile stats are links ---- */
+.stat-link {
+  color: inherit; text-decoration: none; border-bottom: 1px dashed transparent;
+}
+.stat-link:hover { color: var(--orange); border-bottom-color: var(--orange); }
+.account-stats dd { cursor: pointer; }
