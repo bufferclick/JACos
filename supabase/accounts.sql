@@ -7,6 +7,50 @@
 -- Apply with:  supabase db push   (or paste into the SQL editor)
 -- Re-runnable: every object is CREATE OR REPLACE / IF NOT EXISTS.
 
+/* --------------------------------------- username claim + availability ----- */
+--
+-- The profile row IS the username. A signup that created an auth user but no
+-- profile row used to produce an account whose own page said "no such user" and
+-- whose name the availability check offered as free. Both now go through these
+-- two functions.
+
+create or replace function public.jacos_claim_username(p_username text)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+declare
+  v_uid uuid := auth.uid();
+  v_taken boolean;
+begin
+  if v_uid is null then raise exception 'not signed in' using errcode = '42501'; end if;
+  if p_username !~ '^[a-z0-9][a-z0-9._!?-]{1,23}$' then
+    raise exception 'Use lowercase letters, digits and . _ - ? ! only.' using errcode = '22023';
+  end if;
+  select exists (
+    select 1 from public.jacos_profiles
+     where username = lower(p_username) and user_id <> v_uid
+  ) into v_taken;
+  if v_taken then raise exception 'That username is taken.' using errcode = '23505'; end if;
+
+  insert into public.jacos_profiles (user_id, username) values (v_uid, lower(p_username))
+  on conflict (user_id) do update set username = lower(p_username), updated_at = now();
+  insert into public.jacos_libraries (user_id) values (v_uid) on conflict (user_id) do nothing;
+  return true;
+end;
+$fn$;
+grant execute on function public.jacos_claim_username(text) to authenticated;
+
+create or replace function public.jacos_username_taken(p_username text)
+returns boolean
+language sql stable security definer
+set search_path = public
+as $fn$
+  select exists (select 1 from public.jacos_profiles where username = lower(p_username))
+$fn$;
+grant execute on function public.jacos_username_taken(text) to anon, authenticated;
+
 /* ------------------------------------------------------------------ tables */
 
 create table if not exists public.jacos_profiles (

@@ -2154,7 +2154,7 @@ a.track-title:hover { color: var(--orange); text-decoration: underline; text-und
 .tabs, .tab, .tab *,
 .btn, .icon-btn, .badge-btn, .rail-link, .shelf-card, .card-play,
 .pb-controls, .pb-icon, .track-actions, .playerbar button,
-.nlp-dev-toggle, .active-sessions, .wipe-option, .most-played-rank {
+.nlp-dev-toggle, .wipe-option, .most-played-rank {
   user-select: none; -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
@@ -2170,25 +2170,6 @@ a.track-title:hover { color: var(--orange); text-decoration: underline; text-und
 }
 .pb-viz { background: transparent; display: block; }
 
-/* ---- active sessions pill (top bar) ---- */
-.active-sessions {
-  display: inline-flex; align-items: center; gap: 6px;
-  padding: 4px 10px 4px 8px; border-radius: 999px;
-  background: var(--panel); border: 1px solid var(--border-soft);
-  font-size: 11.5px; font-weight: 700; color: var(--text-secondary);
-  white-space: nowrap;
-}
-.active-dot {
-  width: 7px; height: 7px; border-radius: 50%; background: #37b26b;
-  box-shadow: 0 0 0 0 rgba(55,178,107,.6); animation: active-pulse 2.4s ease-out infinite;
-}
-@keyframes active-pulse {
-  0% { box-shadow: 0 0 0 0 rgba(55,178,107,.55); }
-  70% { box-shadow: 0 0 0 7px rgba(55,178,107,0); }
-  100% { box-shadow: 0 0 0 0 rgba(55,178,107,0); }
-}
-.active-count { color: var(--text); font-variant-numeric: tabular-nums; }
-.active-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-faint); }
 
 /* ---- most played ---- */
 .most-played-row { position: relative; display: flex; align-items: stretch; }
@@ -2207,8 +2188,6 @@ a.track-title:hover { color: var(--orange); text-decoration: underline; text-und
 }
 
 @media (max-width: 760px) {
-  .active-sessions { padding: 3px 8px; }
-  .active-label { display: none; }
   .most-played-rank { flex-basis: 22px; font-size: 11px; }
 }
 
@@ -2323,3 +2302,57 @@ body:not(.has-player) .footer { padding-bottom: 24px; }
 .empty-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
 .empty-aside { margin: 0 0 12px; font-size: 13px; color: var(--text-secondary); }
 .empty-aside a { color: var(--orange); }
+
+/* ---- speed popover: pitch option ---- */
+.speed-pitch {
+  display: flex; align-items: flex-start; gap: 8px; margin: 10px 0 2px;
+  padding: 9px 10px; border-radius: 8px; background: var(--panel);
+  border: 1px solid var(--border-soft); font-size: 12px; font-weight: 700;
+  cursor: pointer; user-select: none;
+}
+.speed-pitch input { margin-top: 2px; accent-color: var(--orange); }
+.speed-pitch-sub {
+  display: block; margin-top: 3px; font-weight: 500; font-size: 11px;
+  line-height: 1.5; color: var(--text-secondary);
+}
+
+/* ---- download dialog ---- */
+.dl-back { display: flex; flex-direction: column; gap: 12px; }
+.dl-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.dl-title { margin: 0; font-size: 15px; font-weight: 800; }
+.dl-speed-pill {
+  padding: 2px 9px; border-radius: 999px; background: var(--orange-tint);
+  color: var(--orange); font-size: 11.5px; font-weight: 800;
+}
+.dl-copy { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--text-secondary); }
+.dl-choices { display: flex; flex-direction: column; gap: 8px; }
+.dl-choice {
+  display: flex; align-items: flex-start; gap: 10px; text-align: left;
+  padding: 11px 13px; border-radius: 9px; border: 1px solid var(--border);
+  background: var(--panel); cursor: pointer; font-size: 13px; font-weight: 700; color: var(--text);
+}
+.dl-choice:hover { border-color: var(--orange); }
+.dl-choice.is-on { border-color: var(--orange); background: var(--orange-tint); }
+.dl-choice small { display: block; margin-top: 3px; font-weight: 500; font-size: 11.5px; color: var(--text-secondary); line-height: 1.5; }
+.dl-foot { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* ==========================================================================
+   v0.2.9 — focus after a drag, space is for playing
+   ========================================================================== */
+
+/* The orange ring that appeared around "Tracks" after dragging the timeline
+   was the *focus ring* on a control that still had focus — not text selection.
+   A pointer interaction should never leave a ring behind; only keyboard focus
+   shows one. */
+.pb-seek:has(.pb-seek-input:focus-visible) { outline: none; }
+.pb-seek:has(.pb-seek-input:focus-visible)::after {
+  content: ''; position: absolute; inset: -4px; border-radius: 6px;
+  outline: 2px solid var(--orange); outline-offset: 0; pointer-events: none;
+}
+/* Any element that was clicked rather than tabbed to: no ring. */
+[data-pointer-focus]:focus { outline: none; }
+.tab:focus:not(:focus-visible),
+.btn:focus:not(:focus-visible),
+.pb-icon:focus:not(:focus-visible),
+.track-action:focus:not(:focus-visible),
+.waveform:focus { outline: none; }

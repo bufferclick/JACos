@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { usePlayer } from '../state/PlayerContext';
 import { toast } from '../lib/toast';
 import { downloadTrack, saveTrackOffline, removeTrackOffline } from '../lib/download';
@@ -23,7 +24,9 @@ export default function TrackMenu({
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
-  const { playNext, addToQueue, current } = usePlayer();
+  const { playNext, addToQueue, current, speed } = usePlayer();
+  /** null = dialog closed; otherwise the choice being made */
+  const [askSpeed, setAskSpeed] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -50,17 +53,42 @@ export default function TrackMenu({
 
   const isCurrent = current?.id === track.id;
 
+  /**
+   * Saving to disk. If a non-normal speed is set, ask first: the file can be
+   * rendered *at* that speed (pitch included) or saved as it streams. Asking is
+   * better than deciding, because "download this track" and "download this sped
+   * up version" are different files.
+   */
   const save = async () => {
+    if (speed !== 1) {
+      setAskSpeed(true);
+      return;
+    }
     setOpen(false);
-    setSaving('Starting…');
+    void runSave(1);
+  };
+
+  const runSave = async (atSpeed: number) => {
+    setAskSpeed(false);
+    setOpen(false);
+    setSaving(atSpeed === 1 ? 'Starting…' : `Rendering at ${atSpeed}×…`);
     try {
-      const result = await downloadTrack(track, (label) => setSaving(`Fetching via ${label}…`));
+      const result = await downloadTrack(track, (label) => setSaving(`Fetching via ${label}…`), { speed: atSpeed });
       if (result.ok) {
-        toast(
-          result.fromCache
-            ? `Saved “${track.title}” from your offline cache.`
-            : `Saved “${track.title}” (${Math.round(result.bytes / 1024)} KB).`,
-        );
+        if (result.speed && result.speed !== 1) {
+          toast(
+            result.pitch === false
+              ? `Saved “${track.title}” at normal speed — this browser could not re-render a ${atSpeed}× file.`
+              : `Saved “${track.title}” at ${result.speed}× with the pitch to match.`,
+            { ttl: 6000 },
+          );
+        } else {
+          toast(
+            result.fromCache
+              ? `Saved “${track.title}” from your offline cache.`
+              : `Saved “${track.title}” (${Math.round(result.bytes / 1024)} KB).`,
+          );
+        }
       } else {
         toast(result.reason, { ttl: 6000 });
       }
@@ -145,7 +173,7 @@ export default function TrackMenu({
           </button>
           <button role="menuitem" onClick={() => void save()}>
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M8 2v8M4.5 7 8 10.5 11.5 7" strokeLinecap="round" strokeLinejoin="round"/><path d="M2.5 13h11" strokeLinecap="round"/></svg>
-            Save as MP3
+            Save as {speed !== 1 ? `${speed}× file` : 'MP3'}
           </button>
           <button role="menuitem" onClick={() => void copyLink()}>
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M6.5 9.5 9.5 6.5M7 4.5 8.4 3a2.5 2.5 0 0 1 3.5 3.5L10.5 8" strokeLinecap="round"/><path d="M9 11.5 7.6 13A2.5 2.5 0 0 1 4.1 9.5L5.5 8" strokeLinecap="round"/></svg>
@@ -157,6 +185,49 @@ export default function TrackMenu({
           </a>
         </div>
       )}
+
+      {askSpeed &&
+        createPortal(
+          <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && setAskSpeed(false)}>
+            <div className="modal modal-sm" role="dialog" aria-modal="true" aria-label="Download at speed">
+              <div className="modal-body">
+                <div className="dl-back">
+                  <div className="dl-head">
+                    <h2 className="dl-title">Download “{track.title.slice(0, 40)}”</h2>
+                    <span className="dl-speed-pill">{speed}× set</span>
+                  </div>
+                  <p className="dl-copy">
+                    Your playback speed is <strong>{speed}×</strong>. Do you want the file itself at that speed, or the
+                    original recording?
+                  </p>
+                  <div className="dl-choices">
+                    <button className="dl-choice is-on" onClick={() => void runSave(speed)}>
+                      <span>
+                        With the current speed ({speed}×)
+                        <small>
+                          Rendered here in your browser, pitch shifted with it — faster sounds higher, slower sounds
+                          deeper. Saved as WAV.
+                        </small>
+                      </span>
+                    </button>
+                    <button className="dl-choice" onClick={() => void runSave(1)}>
+                      <span>
+                        Original speed (1×)
+                        <small>The untouched file exactly as SoundCloud streams it.</small>
+                      </span>
+                    </button>
+                  </div>
+                  <div className="dl-foot">
+                    <button className="btn btn-ghost btn-sm" onClick={() => setAskSpeed(false)}>
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

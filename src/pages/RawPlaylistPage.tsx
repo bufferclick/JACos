@@ -66,12 +66,30 @@ export default function RawPlaylistPage({ slug }: { slug: string }) {
   const body = format === 'text' ? toRaw(name, tracks, { slug }) : toJSON(name, tracks, { slug });
 
   const copy = async () => {
+    // Clipboard API needs a secure context and permission; a plain <textarea>
+    // selection + execCommand still works everywhere, so try both.
     try {
       await navigator.clipboard.writeText(body);
       toast('Raw playlist copied — paste it into New playlist → Dev mode.');
+      return;
     } catch {
-      toast('Could not copy. Select the text and copy it by hand.');
+      /* fall through */
     }
+    const box = document.querySelector<HTMLTextAreaElement>('.raw-box');
+    if (box) {
+      box.focus();
+      box.select();
+      box.setSelectionRange(0, body.length);
+      try {
+        if (document.execCommand('copy')) {
+          toast('Raw playlist copied — paste it into New playlist → Dev mode.');
+          return;
+        }
+      } catch {
+        /* fall through */
+      }
+    }
+    toast('Select all in the box and copy (Ctrl/⌘ + C) — that text is the playlist.', { ttl: 7000 });
   };
 
   if (state === 'loading') {

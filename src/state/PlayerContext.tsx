@@ -50,6 +50,9 @@ interface PlayerContextValue {
   volume: number;
   /** playback rate (0.5–2) — podcasts, mixes, slowed-down listens */
   speed: number;
+  /** pitch follows speed, like CapCut's "change audio pitch" (default on) */
+  pitchFollowsSpeed: boolean;
+  setPitchFollowsSpeed: (v: boolean) => void;
   muted: boolean;
   shuffle: boolean;
   repeat: RepeatMode;
@@ -198,8 +201,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [speed, setSpeedState] = useState<number>(() => {
     const raw = readString('speed');
     const v = raw === null ? NaN : Number(raw);
-    return Number.isFinite(v) && v >= 0.5 && v <= 2 ? v : 1;
+    // 0.1×–10× is the whole range, and it survives a reload
+    return Number.isFinite(v) && v >= 0.1 && v <= 10 ? v : 1;
   });
+  // Pitch follows speed by default: 1.5× is higher and chipmunk-ish, 0.75× is
+  // deeper — the way a tape or CapCut's pitch option behaves. Turn it off to
+  // keep voices natural (browser pitch-preservation).
+  const [pitchFollowsSpeed, setPitchFollowsSpeedState] = useState<boolean>(
+    () => readString('pitch_follows_speed') !== '0',
+  );
   const [shuffle, setShuffle] = useState<boolean>(() => readString('shuffle') === '1');
   const [repeat, setRepeat] = useState<RepeatMode>(() => {
     const r = readString('repeat');
@@ -897,6 +907,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     writeString('speed', String(clamped));
   }, []);
 
+  const setPitchFollowsSpeed = useCallback((v: boolean) => {
+    setPitchFollowsSpeedState(v);
+    writeString('pitch_follows_speed', v ? '1' : '0');
+  }, []);
+
   const toggleMute = useCallback(() => {
     setMuted((m) => {
       writeString('muted', m ? '0' : '1');
@@ -937,13 +952,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     // on every speed change *and* whenever a track starts.
     audio.playbackRate = speed;
     audio.defaultPlaybackRate = speed;
-    // Pitch correction keeps voices natural at 1.25×/1.5×. Past ~4× the
-    // correction starts smearing transients, so it is switched off up there.
-    const keepPitch = speed <= 4;
+    // Pitch: by default it moves with the speed (faster = higher, slower =
+    // deeper), which is what makes a 1.5× "sped up" play sound sped up. Turning
+    // the option off hands pitch correction back to the browser, which keeps
+    // voices natural for podcasts and language learning.
     const withPitch = audio as HTMLAudioElement & { preservesPitch?: boolean; mozPreservesPitch?: boolean };
+    const keepPitch = !pitchFollowsSpeed;
     withPitch.preservesPitch = keepPitch;
     withPitch.mozPreservesPitch = keepPitch;
-  }, [audio, speed, current]);
+  }, [audio, speed, current, pitchFollowsSpeed]);
 
   // release the object URL / hls instance when the app unmounts
   useEffect(
@@ -1100,7 +1117,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target && target.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (target && target.closest('textarea, select, [contenteditable="true"]')) return;
+      // A focused range/text input keeps Space for itself (typing, adjusting) —
+      // but a *button* or tab that still has focus must not swallow the
+      // shortcut, or Space silently re-activates it instead of playing.
+      if (target && target.closest('input') && !target.closest('.pb-seek, input[type="range"]')) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       switch (e.code) {
         case 'Space':
@@ -1174,6 +1195,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     seekTo,
     setVolume,
     setSpeed,
+    pitchFollowsSpeed,
+    setPitchFollowsSpeed,
     toggleMute,
     toggleShuffle,
     cycleRepeat,

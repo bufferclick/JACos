@@ -43,6 +43,8 @@ export default function PlayerBar() {
     liked,
     audio,
     speed,
+    pitchFollowsSpeed,
+    setPitchFollowsSpeed,
     setSpeed,
     upNext,
     resumedFrom,
@@ -283,7 +285,13 @@ export default function PlayerBar() {
           </button>
           <AddToPlaylistButton track={current} size="bar" />
           <TrackMenu track={current} size="bar" align="right" />
-          <SpeedControl speed={speed} setSpeed={setSpeed} presets={SPEED_PRESETS} />
+          <SpeedControl
+            speed={speed}
+            setSpeed={setSpeed}
+            presets={SPEED_PRESETS}
+            pitchFollowsSpeed={pitchFollowsSpeed}
+            setPitchFollowsSpeed={setPitchFollowsSpeed}
+          />
           <div className="pb-volume">
             <button className="pb-icon" onClick={toggleMute} aria-label={muted || volume === 0 ? 'Unmute' : 'Mute'} title={muted || volume === 0 ? 'Unmute' : 'Mute'}>
               {muted || volume === 0 ? (

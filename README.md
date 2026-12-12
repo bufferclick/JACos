@@ -2,7 +2,7 @@
 
 **Just Another Copy of Sweden's Soundcloud** — paste a public SoundCloud profile or playlist URL and stream what they publish, straight from SoundCloud's own CDN.
 
-[![version](https://img.shields.io/badge/version-0.2.8-ff5500.svg)](package.json)
+[![version](https://img.shields.io/badge/version-0.2.9-ff5500.svg)](package.json)
 [![license](https://img.shields.io/badge/license-MIT-ff5500.svg)](LICENSE)
 
 Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all audio belongs to its uploaders.
@@ -115,6 +115,21 @@ The version in the footer comes from `package.json` at build time (see `src/lib/
 
 ## Changelog
 
+### 0.2.9
+
+**Accounts that actually exist, no online counter, and downloads at speed.**
+
+- **Signing up works every time.** Two real bugs: the profile row was created by an `ensure` call whose failures were swallowed, and — because there was no trigger on `auth.users` — an account could exist with no profile at all. That is the account whose own page said "no JACo's profile called X", and whose name the availability check then offered as free, only for the create to fail with "taken". Now `jacos_claim_username` is called on signup *and* sign-in, its errors surface, and a failed claim rolls the half-made account back. Both orphaned accounts from this are repaired server-side.
+- **"Username is taken" tells the truth.** Availability now asks the profile table (`jacos_username_taken`) instead of probing the auth service with a throwaway password — that probe both created junk identities and answered from an address that nobody owned.
+- **The online counter is gone entirely** — top bar, heartbeat, `jacos_leave`, the table, the lot. Removed because it wasn't wanted.
+- **Space plays again.** After dragging the timeline the slider still had focus, so Space re-pressed the slider and selected its text instead of pausing. Pointer presses no longer leave focus behind (keyboard focus still rings), and the shortcut no longer defers to a clicked control.
+- **The orange block on Tracks was a focus ring, not selection** — it now only appears for keyboard users.
+- **Speed changes pitch.** 1.5× sounds higher and 0.75× deeper, like a tape, with a switch to keep voices natural. The speed now also survives a reload (it was saved in the 0.5–2 range but read back as out-of-range and reset to 1×).
+- **Downloading asks about speed.** If a speed is set, Save as MP3 becomes Save as 1.25× file and offers "with the current speed" (rendered in-browser, pitch shifted, saved as WAV) or "original speed" (the untouched file).
+- **No more `?fresh=…`.** The grey-screen guard now reloads the *same URL* after clearing the cached shell, shows the JACo's mark while the app boots, and if it still cannot start it explains that on the page. The URL bar is never rewritten.
+- **`/playlist/<slug>/raw` works with an empty clipboard permission** (textarea + `execCommand` fallback), and the "no playlist here" page points at Dev mode and at the same-named profile.
+- Version 0.2.9.
+
 ### 0.2.8
 
 **Playlist URLs, raw snapshots, and the end of the grey screen.**
@@ -147,7 +162,7 @@ The version in the footer comes from `package.json` at build time (see `src/lib/
 - **Dragging the timeline no longer pauses the song**: the seek control swallows the click, so seeking always wins over play/pause.
 - **The "selected block" look is gone**: range inputs and the timeline no longer paint a selection rectangle, only real text is selectable, and the player bar is translucent instead of a hard black band.
 - **Visualiser rebuilt again**: one continuous strip with no centre gap and equal halves, left channel on the left and right channel on the right, a 1024-point FFT with low smoothing so it lands on the beat, and log-spaced bands so bass lines read as movement instead of a blur.
-- **Wiping actually wipes** — and it is the *database*, not just the browser. `@buffer` gets a scope selector (whole database / this device / both) and still needs two confirmations. The server checks the caller's JWT, so nobody else can run it. Applied live: `supabase/wipe.sql`, `supabase/presence.sql`.
+- **Wiping actually wipes** — and it is the *database*, not just the browser. `@buffer` gets a scope selector (whole database / this device / both) and still needs two confirmations. The server checks the caller's JWT, so nobody else can run it. Applied live: `supabase/wipe.sql`, `supabase/accounts.sql`.
 - Database housekeeping done by hand this release: stale libraries/visits removed and the `buffer`/`doue` identities cleared, so the `Buffer` username is free again.
 - Version 0.2.7.
 

@@ -7,9 +7,34 @@ import { applyTheme, getThemePref, watchSystemTheme } from './lib/theme';
 
 // Legacy hash URLs (/#/likes) become real paths (/likes) once, silently, so
 // old shared links keep working — and nothing ever writes a `#` again.
-import { installLinkInterceptor } from './lib/router';
+import { installLinkInterceptor, installPointerFocusGuard } from './lib/router';
 import { registerServiceWorker } from './lib/pwa';
 import { initAccount } from './lib/account';
+
+// A recovery reload from an older build went to `?fresh=<timestamp>`; that
+// query string is noise in the address bar and in shared links, so drop it.
+try {
+  const params = new URLSearchParams(window.location.search);
+  if (params.has('fresh')) {
+    params.delete('fresh');
+    const q = params.toString();
+    window.history.replaceState(null, '', window.location.pathname + (q ? `?${q}` : '') + window.location.hash);
+  }
+} catch {
+  /* ignore */
+}
+
+// Say something immediately: the page is dark and empty until React paints,
+// and an unexplained empty page is exactly what reads as "grey screen".
+try {
+  const boot = document.getElementById('root');
+  if (boot && boot.childElementCount === 0) {
+    boot.innerHTML =
+      '<div style="display:grid;place-items:center;min-height:60vh;font-family:Inter,system-ui,sans-serif;color:#ff5500;font-size:13px;letter-spacing:.08em;font-weight:800">[\\]</div>';
+  }
+} catch {
+  /* ignore */
+}
 
 if (window.location.hash.startsWith('#/')) {
   const legacy = window.location.hash.slice(1);
@@ -23,6 +48,7 @@ applyTheme(getThemePref());
 watchSystemTheme();
 
 installLinkInterceptor();
+installPointerFocusGuard();
 registerServiceWorker();
 void initAccount();
 

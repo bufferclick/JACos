@@ -28,7 +28,7 @@ export default function WipeDataPanel() {
   const wipe = async () => {
     setBusy(true);
     try {
-      // Server data first: profiles, libraries, visits, presence, every other
+      // Server data first: profiles, libraries, visits, every other
       // account. The server refuses unless the JWT really belongs to @buffer.
       if (scope === 'database' || scope === 'both') {
         const report = await ownerWipeDatabase('WIPE JACOS');

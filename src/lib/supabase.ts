@@ -170,9 +170,35 @@ export async function signUp(username: string, password: string): Promise<Sessio
   if (typeof data.access_token === 'string') {
     const next = toSession(data);
     persist(next);
-    await ensureProfile(u);
+    // Never swallow this: an account without a profile row shows up as "this
+    // user does not exist" on its own profile page. If the name turned out to be
+    // taken, drop the half-made account rather than leave a ghost behind.
+    try {
+      await claimUsername(u);
+    } catch (err) {
+      await signOut().catch(() => undefined);
+      throw err;
+    }
     return next;
   }
+
+  // No session came back. Either confirmation is on (a project misconfiguration
+  // we can name precisely) or the address already exists — and "already exists"
+  // is not the same as "someone owns that username": a half-finished signup
+  // leaves an auth row with no profile. Try to finish that signup instead of
+  // telling the person their own name is taken.
+  try {
+    const existing = await authFetch('/token?grant_type=password', { email, password });
+    if (typeof existing.access_token === 'string') {
+      const next = toSession(existing);
+      persist(next);
+      await claimUsername(u);
+      return next;
+    }
+  } catch {
+    /* not their password — fall through to the real explanation */
+  }
+
   // Auto-confirm is off: the account exists but needs an email we never send.
   throw new Error(
     'Account created, but this JACos Supabase project still requires email confirmation. Turn on “Confirm email” → off in Supabase → Authentication, then sign in.',
@@ -185,8 +211,9 @@ export async function signIn(username: string, password: string): Promise<Sessio
   const data = await authFetch('/token?grant_type=password', { email, password });
   const next = toSession(data);
   persist(next);
-  // The profile row is created by the signup trigger; never re-create it here,
-  // or a username typo silently produces a second identity.
+  // Make sure the identity has a profile row. This is idempotent and scoped to
+  // the signed-in user, so it can never invent a second identity.
+  await claimUsername(u);
   return next;
 }
 
@@ -256,7 +283,7 @@ export interface RemoteProfile {
 }
 
 /**
- * Owner-only: wipe JACo's *server* data (profiles, libraries, visits, presence
+ * Owner-only: wipe JACo's *server* data (profiles, libraries, visits
  * and every other account). The server checks that the caller really is @buffer
  * from the JWT, so this cannot be triggered by anyone else even with the URL.
  */
@@ -270,8 +297,8 @@ export async function visitRpc<T>(name: string, args: Record<string, unknown>): 
 }
 
 async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
-  // `keepalive` is a fetch option, not an RPC argument: it lets the presence
-  // "I left" beacon finish after the page is gone.
+  // `keepalive` is a fetch option, not an RPC argument: it lets a beacon
+  // outlive the page.
   const { keepalive, ...payload } = args as Record<string, unknown> & { keepalive?: boolean };
   const res = await fetch(`${RPC}/${name}`, {
     method: 'POST',
@@ -297,13 +324,25 @@ async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
 }
 
 /** Create/refresh this user's profile row (idempotent). */
+/**
+ * Create (or repair) this account's profile row.
+ *
+ * Deliberately *not* best-effort: the profile row is what `/<username>` reads
+ * and what the username-availability check looks at, so a silently skipped
+ * insert produces exactly the bug where a signed-in account "does not exist"
+ * and its own name is offered as free. Errors propagate.
+ */
+export async function claimUsername(username: string): Promise<void> {
+  const u = normalizeUsername(username);
+  const problem = usernameProblem(u);
+  if (problem) throw new Error(problem);
+  await rpc('jacos_claim_username', { p_username: u });
+}
+
+/** Kept for older call sites; now the same enforced claim. */
 export async function ensureProfile(username: string): Promise<void> {
   if (!session) return;
-  try {
-    await rpc('jacos_ensure_profile', { p_username: normalizeUsername(username) });
-  } catch {
-    /* profile creation is retried on the next sign-in */
-  }
+  await claimUsername(username);
 }
 
 export async function getPublicProfile(username: string): Promise<RemoteProfile | null> {
@@ -368,20 +407,20 @@ export async function recordRemotePlay(track: {
  * `jacos_public_profile` is readable without a session, so this works while
  * signed out. A network failure returns `null` (unknown) rather than a lie.
  */
+/**
+ * Is this username spoken for?
+ *
+ * The answer comes from the **profile table**, not from auth — that is the only
+ * place a username actually lives. (The old version probed `/auth/v1/signup`
+ * with a throwaway password, which both created junk auth rows and answered
+ * from an address that may exist without anyone owning the name. That is what
+ * made a brand-new name come back "taken".)
+ */
 export async function usernameTaken(raw: string): Promise<boolean | null> {
   const u = normalizeUsername(raw);
   if (usernameProblem(u)) return null;
   try {
-    const profile = await getPublicProfile(u);
-    if (profile) return true;
-    // A profile row can lag behind the auth user; ask the auth service too.
-    const res = await fetch(`${AUTH}/signup`, {
-      method: 'POST',
-      headers: { apikey: SUPABASE_KEY, 'content-type': 'application/json' },
-      body: JSON.stringify({ email: `${u}@users.jacos.local`, password: 'not-a-real-password-check' }),
-    });
-    if (res.status === 422) return true;
-    return false;
+    return await rpc<boolean>('jacos_username_taken', { p_username: u });
   } catch {
     return null;
   }

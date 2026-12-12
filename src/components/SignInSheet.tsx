@@ -127,7 +127,12 @@ export default function SignInSheet() {
         navigate(`/${normalizeUsername(username)}`);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong.');
+      const message = err instanceof Error ? err.message : 'Something went wrong.';
+      setError(
+        /taken/i.test(message)
+          ? 'That username is taken. Pick another — nothing was created.'
+          : message,
+      );
     } finally {
       setBusy(false);
     }
