@@ -20,6 +20,7 @@
  */
 
 import { getStreamCandidates, hydrateTrack, type SCTrack } from './soundcloud';
+import { downloadMirrorAudio, getMirrorUrl, resolveMirrorAudio } from './mirrors';
 import { getCachedAudio, hasCachedAudio, isAudioCacheEnabled, putCachedAudio, MAX_TRACK_BYTES } from './audioCache';
 import { readJSON, readString, removeKey, writeJSON, writeString } from './storage';
 
@@ -326,6 +327,19 @@ export async function buildAudioChain(track: SCTrack): Promise<AudioSource[]> {
       return candidate.kind === 'hls' ? downloadHls(url) : fetchAudioBytes(url);
     },
   }));
+
+  // The mirror comes *before* a plain download API because it streams (playback
+  // starts immediately) and only exists to fetch what SoundCloud won't hand out.
+  if (getMirrorUrl()) {
+    sources.push({
+      key: 'mirror',
+      label: 'your mirror',
+      kind: 'file',
+      cacheRank: 2,
+      resolveUrl: async () => (await resolveMirrorAudio(full)).url,
+      download: () => downloadMirrorAudio(full),
+    });
+  }
 
   if (getDownloadApi()) {
     sources.push({

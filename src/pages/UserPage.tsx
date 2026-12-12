@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   getUser,
   getUserPlaylists,
@@ -17,6 +17,8 @@ import PlaylistCard from '../components/PlaylistCard';
 import ErrorPanel from '../components/ErrorPanel';
 import { UserHeaderSkeleton, CardGridSkeleton } from '../components/Skeleton';
 import { toast } from '../lib/toast';
+import { describeFailure } from '../lib/failures';
+import { getFollowedArtists, isFollowingArtist, toggleFollowArtist } from '../lib/localLibrary';
 import type { PlaySource } from '../state/PlayerContext';
 
 type LoadState =
@@ -27,6 +29,9 @@ type LoadState =
 export default function UserPage({ permalink }: { permalink: string }) {
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [tab, setTab] = useState<'playlists' | 'tracks'>('playlists');
+  const [filter, setFilter] = useState('');
+  const [sort, setSort] = useState<'newest' | 'plays' | 'likes' | 'title' | 'oldest'>('newest');
+  const [following, setFollowing] = useState(false);
 
   const load = useCallback(async () => {
     setState({ status: 'loading' });
@@ -49,15 +54,11 @@ export default function UserPage({ permalink }: { permalink: string }) {
         /* non-fatal */
       }
     } catch (err) {
-      const isClientIdIssue = err instanceof ClientIdUnavailableError;
+      const failure = describeFailure(err, { what: 'profile', permalink });
       setState({
         status: 'error',
-        message: isClientIdIssue
-          ? 'JACos could not detect a SoundCloud client_id automatically. Open Settings and paste one to connect.'
-          : err instanceof Error
-            ? err.message
-            : 'Something went wrong while loading this profile.',
-        isClientIdIssue,
+        message: failure.message,
+        isClientIdIssue: err instanceof ClientIdUnavailableError,
       });
     }
   }, [permalink]);
@@ -65,6 +66,10 @@ export default function UserPage({ permalink }: { permalink: string }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    setFollowing(isFollowingArtist(permalink));
+  }, [permalink, state.status]);
 
   if (state.status === 'loading') {
     return (
@@ -83,6 +88,7 @@ export default function UserPage({ permalink }: { permalink: string }) {
           title="Couldn't load this profile"
           message={state.message}
           onRetry={() => void load()}
+          showSettings={state.isClientIdIssue}
           externalHref={`https://soundcloud.com/${permalink}`}
           externalLabel="Open on soundcloud.com"
         />
@@ -92,6 +98,44 @@ export default function UserPage({ permalink }: { permalink: string }) {
 
   const { user, playlists, tracks } = state;
   const trackCount = user.track_count ?? 0;
+
+  // ---- within-artist search + sort (feature: artist page that works) ----
+  const searching = filter.trim().length > 0;
+  const visibleTracks = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    const base = q
+      ? tracks.filter((t) => `${t.title} ${t.genre ?? ''} ${t.tag_list ?? ''}`.toLowerCase().includes(q))
+      : tracks.slice();
+    const byNewest = (a: SCTrack, b: SCTrack) => (b.created_at ?? '').localeCompare(a.created_at ?? '');
+    switch (sort) {
+      case 'plays':
+        return base.sort((a, b) => (b.playback_count ?? 0) - (a.playback_count ?? 0));
+      case 'likes':
+        return base.sort((a, b) => (b.likes_count ?? b.favoritings_count ?? 0) - (a.likes_count ?? a.favoritings_count ?? 0));
+      case 'title':
+        return base.sort((a, b) => a.title.localeCompare(b.title));
+      case 'oldest':
+        return base.sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? ''));
+      default:
+        return base.sort(byNewest);
+    }
+  }, [tracks, filter, sort]);
+
+  const visiblePlaylists = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    if (!q) return playlists;
+    return playlists.filter((p) => `${p.title} ${(p as { genre?: string }).genre ?? ''}`.toLowerCase().includes(q));
+  }, [playlists, filter]);
+
+  const onToggleFollow = () => {
+    const now = toggleFollowArtist({ id: user.id, permalink: user.permalink, username: user.username, avatar_url: user.avatar_url });
+    setFollowing(now);
+    toast(
+      now
+        ? `Following ${user.username} — their new uploads show up on Home.`
+        : `Unfollowed ${user.username}.`,
+    );
+  };
   const avatarSrc = avatar(user.avatar_url, 't120x120') ?? undefined;
   const tracksSource: PlaySource = { type: 'tracks', id: user.id, title: `${user.username} — uploads` };
 
@@ -129,7 +173,15 @@ export default function UserPage({ permalink }: { permalink: string }) {
           </dl>
           {user.description && <p className="user-bio">{user.description}</p>}
           <div className="user-actions">
-            <a className="btn btn-outline btn-sm" href={user.permalink_url} target="_blank" rel="noreferrer">Follow on SoundCloud</a>
+            <button
+              className={`btn btn-sm ${following ? 'btn-outline' : 'btn-orange-solid'}`}
+              onClick={onToggleFollow}
+              aria-pressed={following}
+              title={following ? 'Stop following (saved in this browser)' : 'Follow — new uploads appear on Home'}
+            >
+              {following ? 'Following' : 'Follow'}
+            </button>
+            <a className="btn btn-outline btn-sm" href={user.permalink_url} target="_blank" rel="noreferrer">Open on SoundCloud</a>
             <button className="btn btn-ghost btn-sm" onClick={() => void copyProfile()}>Copy link</button>
           </div>
         </div>
@@ -145,10 +197,48 @@ export default function UserPage({ permalink }: { permalink: string }) {
         </button>
       </div>
 
+      <div className="artist-toolbar">
+        <div className="artist-filter">
+          <svg className="search-icon" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <circle cx="7" cy="7" r="5.2" stroke="currentColor" strokeWidth="1.6" />
+            <path d="m11.2 11.2 3.4 3.4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          </svg>
+          <input
+            type="search"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder={`Search in ${user.username}’s ${tab === 'tracks' ? 'tracks' : 'playlists'}…`}
+            aria-label="Search within this artist"
+            spellCheck={false}
+          />
+          {searching && (
+            <button className="artist-filter-clear" onClick={() => setFilter('')} aria-label="Clear filter">✕</button>
+          )}
+        </div>
+        {tab === 'tracks' && (
+          <label className="artist-sort">
+            <span>Sort</span>
+            <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label="Sort tracks">
+              <option value="newest">Newest</option>
+              <option value="oldest">Oldest</option>
+              <option value="plays">Most played</option>
+              <option value="likes">Most liked</option>
+              <option value="title">A–Z</option>
+            </select>
+          </label>
+        )}
+      </div>
+
       {tab === 'playlists' ? (
-        playlists.length > 0 ? (
+        visiblePlaylists.length > 0 ? (
           <div className="card-grid">
-            {playlists.map((pl) => <PlaylistCard key={pl.id} playlist={pl} />)}
+            {visiblePlaylists.map((pl) => <PlaylistCard key={pl.id} playlist={pl} />)}
+          </div>
+        ) : searching ? (
+          <div className="empty-panel">
+            <h2>No playlists match “{filter}”</h2>
+            <p>Try a shorter word, or clear the filter.</p>
+            <button className="btn btn-outline btn-sm" onClick={() => setFilter('')}>Clear filter</button>
           </div>
         ) : (
           <div className="empty-panel">
@@ -161,9 +251,16 @@ export default function UserPage({ permalink }: { permalink: string }) {
         )
       ) : (
         <div className="track-list">
-          {tracks.map((t, i) => (
-            <TrackRow key={t.id} track={t} index={i} queueTracks={tracks} source={tracksSource} />
+          {visibleTracks.map((t, i) => (
+            <TrackRow key={t.id} track={t} index={i} queueTracks={visibleTracks} source={tracksSource} />
           ))}
+          {visibleTracks.length === 0 && searching && (
+            <div className="empty-panel">
+              <h2>No tracks match “{filter}”</h2>
+              <p>{user.username} has {tracks.length} track{tracks.length === 1 ? '' : 's'} here — try a different word.</p>
+              <button className="btn btn-outline btn-sm" onClick={() => setFilter('')}>Clear filter</button>
+            </div>
+          )}
           {tracks.length === 0 && (
             <div className="empty-panel">
               <h2>No public tracks</h2>

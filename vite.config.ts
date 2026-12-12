@@ -1,8 +1,11 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { soundcloudDevBridge } from './scripts/devBridge';
 
 export default defineConfig(({ command }) => ({
-  plugins: [react()],
+  // In dev/preview there is no Cloudflare edge, so a local /api/sc bridge
+  // stands in for the Pages Function (same contract, same fallbacks).
+  plugins: [react(), ...(command === 'build' ? [] : [soundcloudDevBridge()])],
   // Build stamp, surfaced in the footer / Settings → About so a stale deploy
   // can be told apart from an old version number.
   define: {

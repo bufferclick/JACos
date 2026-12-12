@@ -13,7 +13,7 @@ import ForkButton from '../components/ForkButton';
 import ErrorPanel from '../components/ErrorPanel';
 import Artwork from '../components/Artwork';
 import { toast } from '../lib/toast';
-import { ClientIdUnavailableError } from '../lib/soundcloud';
+import { describeFailure } from '../lib/failures';
 
 type LoadState =
   | { status: 'loading' }
@@ -31,15 +31,7 @@ export default function PlaylistPage({ id }: { id: number }) {
       const tracks = (playlist.tracks ?? []).filter((t): t is SCTrack => typeof (t as SCTrack).duration === 'number');
       setState({ status: 'ready', playlist, tracks });
     } catch (err) {
-      setState({
-        status: 'error',
-        message:
-          err instanceof ClientIdUnavailableError
-            ? 'JACos could not detect a SoundCloud client_id automatically. Open Settings and paste one to connect.'
-            : err instanceof Error
-              ? err.message
-              : 'Something went wrong while loading this playlist.',
-      });
+      setState({ status: 'error', message: describeFailure(err, { what: 'playlist' }).message });
     }
   }, [id]);
 

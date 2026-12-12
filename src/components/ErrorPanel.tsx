@@ -1,3 +1,5 @@
+import { openSettings } from '../lib/router';
+
 /** Inline error/empty state block — used by pages on API failures. */
 export default function ErrorPanel({
   title,
@@ -6,6 +8,7 @@ export default function ErrorPanel({
   retryLabel = 'Try again',
   externalHref,
   externalLabel,
+  showSettings = false,
 }: {
   title: string;
   message: string;
@@ -13,6 +16,8 @@ export default function ErrorPanel({
   retryLabel?: string;
   externalHref?: string;
   externalLabel?: string;
+  /** connection problems get a one-tap way into Settings */
+  showSettings?: boolean;
 }) {
   return (
     <div className="error-panel" role="alert">
@@ -26,6 +31,11 @@ export default function ErrorPanel({
         {onRetry && (
           <button className="btn btn-orange-solid btn-sm" onClick={onRetry}>
             {retryLabel}
+          </button>
+        )}
+        {showSettings && (
+          <button className="btn btn-ghost btn-sm" onClick={() => openSettings()}>
+            Open Settings
           </button>
         )}
         {externalHref && (

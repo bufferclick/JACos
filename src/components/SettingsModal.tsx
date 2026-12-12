@@ -10,6 +10,9 @@ import {
   clearCustomClientId,
   resolveUrl,
   getActiveRouteLabel,
+  probeBridge,
+  resetBridgeState,
+  getBridgeState,
   ClientIdUnavailableError,
 } from '../lib/soundcloud';
 import {
@@ -23,6 +26,9 @@ import {
 } from '../lib/audioCache';
 import { forgetSourceMemory, getDownloadApi, getSourceMemory, setDownloadApi, type SourceMemory } from '../lib/mediaSources';
 import { appVersion, buildLabel } from '../lib/buildInfo';
+import { getMirrorUrl, setMirrorUrl, probeMirror, MIRROR_WORKER_PATH } from '../lib/mirrors';
+import { readString, writeString } from '../lib/storage';
+import { usePlayer } from '../state/PlayerContext';
 import { getThemePref, setThemePref, type ThemePref } from '../lib/theme';
 import { removeKey } from '../lib/storage';
 import { toast } from '../lib/toast';
@@ -42,6 +48,13 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
   const [downloadApi, setDownloadApiState] = useState('');
   const [sourceMemory, setSourceMemory] = useState<SourceMemory | null>(null);
   const [clearingCache, setClearingCache] = useState(false);
+  const [diagnosing, setDiagnosing] = useState(false);
+  const [diagnosis, setDiagnosis] = useState<string | null>(null);
+  const [mirror, setMirrorState] = useState('');
+  const [mirrorStatus, setMirrorStatus] = useState<string | null>(null);
+  const [mirrorTesting, setMirrorTesting] = useState(false);
+  const [resumeOn, setResumeOn] = useState(() => readString('resume_on') !== '0');
+  const { speed, setSpeed } = usePlayer();
 
   const refreshPlaybackInfo = () => {
     void getAudioCacheStats().then(setCacheStats).catch(() => setCacheStats(null));
@@ -56,6 +69,9 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
     setSource(getClientIdSource());
     setRoute(getActiveRouteLabel());
     setDownloadApiState(getDownloadApi());
+    setMirrorState(getMirrorUrl());
+    setMirrorStatus(null);
+    setResumeOn(readString('resume_on') !== '0');
     refreshPlaybackInfo();
     // warm detection in the background so the status line is truthful
     detectClientId()
@@ -112,9 +128,34 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
   const resetConnection = () => {
     removeKey('client_id_cache');
     removeKey('api_route');
+    resetBridgeState();
+    setDiagnosis(null);
     toast('Connection state cleared — the bridge and routes will be re-probed on the next request. Your likes and playlists are untouched.');
     setSource(getClientIdSource());
     setRoute(getActiveRouteLabel());
+  };
+
+  /** One tap that says whether the bridge is live and SoundCloud is reachable. */
+  const diagnose = async () => {
+    setDiagnosing(true);
+    setDiagnosis('Checking the bridge…');
+    try {
+      const probe = await probeBridge(true);
+      let line = probe.message;
+      if (probe.ok) {
+        try {
+          const target = await resolveUrl('https://soundcloud.com/soundcloud');
+          line += target.kind === 'user' ? ` An api-v2 resolve also worked (“${target.user.username}”).` : ' An api-v2 resolve also worked.';
+        } catch (err) {
+          line += ` But an api-v2 resolve failed: ${err instanceof Error ? err.message : String(err)}.`;
+        }
+      }
+      setDiagnosis(`${line} Bridge state: ${getBridgeState()}.`);
+      setSource(getClientIdSource());
+      setRoute(getActiveRouteLabel());
+    } finally {
+      setDiagnosing(false);
+    }
   };
 
   const toggleCache = (on: boolean) => {
@@ -195,9 +236,15 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
               corsproxy.io &rarr; api.cors.lol &rarr; api.allorigins.win. The one that answers first is
               <strong> remembered</strong>; if it stops working, JACos falls back automatically.
             </p>
-            <button className="btn btn-ghost btn-sm" onClick={resetConnection} style={{ marginBottom: 4 }}>
-              Reset connection (fixes a stuck state)
-            </button>
+            <div className="field-row" style={{ marginBottom: 4 }}>
+              <button className="btn btn-ghost btn-sm" onClick={resetConnection}>
+                Reset connection (fixes a stuck state)
+              </button>
+              <button className="btn btn-ghost btn-sm" onClick={() => void diagnose()} disabled={diagnosing}>
+                {diagnosing ? 'Checking…' : 'Run connection check'}
+              </button>
+            </div>
+            {diagnosis && <p className="modal-status" role="status">{diagnosis}</p>}
             <p className="modal-help" style={{ marginTop: 10 }}>
               SoundCloud has no public API keys, so JACos detects the same client_id the web player uses.
               Detection normally just works. If it doesn&rsquo;t (or expires), open soundcloud.com in a tab,
@@ -283,6 +330,33 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
               </button>
             </div>
 
+            <label className="modal-check" style={{ marginTop: 14, display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}>
+              <input
+                type="checkbox"
+                checked={resumeOn}
+                onChange={(e) => {
+                  setResumeOn(e.target.checked);
+                  writeString('resume_on', e.target.checked ? '1' : '0');
+                  toast(e.target.checked ? 'Resume on — JACos will offer the last spot.' : 'Resume off — every visit starts clean.');
+                }}
+              />
+              <span>Offer <strong>Continue where you left off</strong> on the next visit</span>
+            </label>
+
+            <label className="field-label" htmlFor="speed-select" style={{ marginTop: 18 }}>Playback speed</label>
+            <p className="modal-help">Also on the player bar on wide screens; here so phones can set it too.</p>
+            <select
+              id="speed-select"
+              className="text-input"
+              value={speed}
+              onChange={(e) => setSpeed(Number(e.target.value))}
+              style={{ marginTop: 6, maxWidth: 140 }}
+            >
+              {[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((v) => (
+                <option key={v} value={v}>{v === 1 ? '1× (normal)' : `${v}×`}</option>
+              ))}
+            </select>
+
             <label className="field-label" htmlFor="download-api-input" style={{ marginTop: 18 }}>
               Download API (optional)
             </label>
@@ -306,6 +380,61 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
                 Save
               </button>
             </div>
+          </section>
+
+          {/* ---- Mirror audio ---- */}
+          <section className="modal-section">
+            <h3>Mirror audio (plays blocked songs)</h3>
+            <p className="modal-help">
+              Some tracks are listed on SoundCloud but have <strong>no stream</strong>: the uploader turned off
+              off-platform playback, the track is region-locked, or it was removed and only metadata is left. No
+              proxy or client_id can play those — the audio simply isn&rsquo;t offered. A mirror fetches the audio
+              server-side instead, once, then it plays and is cached like any other track.
+            </p>
+            <p className="modal-help">
+              JACos ships a free-to-deploy mirror worker (<code>{MIRROR_WORKER_PATH}</code> — Cloudflare Workers,
+              no keys, no account, ~2 minutes to deploy). Paste its URL below, or any endpoint that answers
+              <code> ?url=&lt;track url&gt;</code> with JSON containing <code>downloadUrl</code>/<code>url</code>, or
+              with the audio itself when <code>&amp;file=1</code> is appended. Empty = off; blocked tracks simply
+              report that they&rsquo;re blocked.
+            </p>
+            <div className="field-row">
+              <input
+                id="mirror-input"
+                className="text-input mono"
+                placeholder="https://jacos-mirror.your-name.workers.dev/?url="
+                value={mirror}
+                onChange={(e) => setMirrorState(e.target.value)}
+                spellCheck={false}
+                autoComplete="off"
+              />
+              <button
+                className="btn btn-orange-solid btn-sm"
+                onClick={() => {
+                  setMirrorUrl(mirror);
+                  toast(mirror.trim() ? 'Mirror saved — blocked tracks will try it first.' : 'Mirror removed.');
+                  setMirrorStatus(null);
+                }}
+              >
+                Save
+              </button>
+            </div>
+            <div className="field-row" style={{ marginTop: 10 }}>
+              <button
+                className="btn btn-ghost btn-sm"
+                disabled={!mirror.trim() || mirrorTesting}
+                onClick={async () => {
+                  setMirrorTesting(true);
+                  setMirrorStatus('Asking the mirror…');
+                  const probe = await probeMirror(mirror.trim(), 'https://soundcloud.com/forss/flickermood');
+                  setMirrorStatus(probe.message);
+                  setMirrorTesting(false);
+                }}
+              >
+                {mirrorTesting ? 'Testing…' : 'Test mirror'}
+              </button>
+            </div>
+            {mirrorStatus && <p className="modal-status" role="status">{mirrorStatus}</p>}
           </section>
 
           {/* ---- Appearance ---- */}

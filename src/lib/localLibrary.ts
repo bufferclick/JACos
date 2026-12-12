@@ -5,7 +5,7 @@
  * Tracks are stored as full api-v2 objects so lists render without refetching.
  */
 
-import { readJSON, readString, removeKey, writeJSONStrict } from './storage';
+import { readJSON, readString, removeKey, writeJSON, writeJSONStrict } from './storage';
 import { getTracksByIds, type SCTrack } from './soundcloud';
 import { updatePublicPlaylist, deletePublicPlaylist } from './publicPlaylists';
 
@@ -237,6 +237,19 @@ export function removeTrackFromLocalPlaylist(id: string, trackId: number): boole
   return ok;
 }
 
+/** Append a track to the end of a playlist. Returns false when it's gone/full. */
+export function appendTrackToLocalPlaylist(id: string, track: SCTrack): boolean {
+  const list = getLocalPlaylists();
+  const target = list.find((p) => p.id === id);
+  if (!target) return false;
+  if (target.tracks.length >= MAX_TRACKS_PER_PLAYLIST) return false;
+  target.tracks = [...target.tracks, track];
+  target.updatedAt = Date.now();
+  const ok = savePlaylists(list);
+  if (ok) schedulePublicSync(target);
+  return ok;
+}
+
 export function localPlaylistDuration(p: LocalPlaylist): number {
   return p.tracks.reduce((sum, t) => sum + (typeof t.duration === 'number' ? t.duration : 0), 0);
 }
@@ -326,4 +339,99 @@ export function hashPlaylistId(id: string): number {
     h = Math.imul(h, 16777619);
   }
   return (h >>> 0) % 1_000_000_000;
+}
+
+
+/* -------------------------------------------------------------------------- */
+/* Resume position — "continue where you left off"                            */
+/* -------------------------------------------------------------------------- */
+
+const RESUME_KEY = 'resume';
+
+export interface ResumeEntry {
+  trackId: number;
+  /** seconds into the track */
+  position: number;
+  /** seconds */
+  duration: number;
+  updatedAt: number;
+}
+
+export function getResumeEntry(): ResumeEntry | null {
+  const entry = readJSON<ResumeEntry | null>(RESUME_KEY, null);
+  if (!entry || typeof entry.trackId !== 'number' || !Number.isFinite(entry.position)) return null;
+  return entry;
+}
+
+export function saveResumeEntry(trackId: number, position: number, duration: number): void {
+  if (!Number.isFinite(trackId) || !Number.isFinite(position)) return;
+  writeJSON(RESUME_KEY, { trackId, position, duration, updatedAt: Date.now() } satisfies ResumeEntry);
+}
+
+export function clearResumeEntry(): void {
+  removeKey(RESUME_KEY);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Up next — the second half of the queue, editable                           */
+/* -------------------------------------------------------------------------- */
+
+const UP_NEXT_KEY = 'up_next';
+
+export function getUpNext(): SCTrack[] {
+  const list = readJSON<SCTrack[]>(UP_NEXT_KEY, []);
+  return Array.isArray(list) ? list.filter((t) => t && typeof t.id === 'number') : [];
+}
+
+export function setUpNext(tracks: SCTrack[]): void {
+  try {
+    writeJSONStrict(UP_NEXT_KEY, tracks.slice(0, 300).map(slimForStorage));
+  } catch {
+    /* best effort */
+  }
+  emitChange();
+}
+
+/* -------------------------------------------------------------------------- */
+/* Following — artists you keep an eye on (stored locally)                    */
+/* -------------------------------------------------------------------------- */
+
+const FOLLOW_KEY = 'following';
+
+export interface FollowedArtist {
+  id: number;
+  permalink: string;
+  username: string;
+  avatarUrl: string | null;
+  followedAt: number;
+}
+
+export function getFollowedArtists(): FollowedArtist[] {
+  const list = readJSON<FollowedArtist[]>(FOLLOW_KEY, []);
+  return Array.isArray(list) ? list.filter((f) => f && typeof f.permalink === 'string') : [];
+}
+
+export function isFollowingArtist(permalink: string): boolean {
+  return getFollowedArtists().some((f) => f.permalink.toLowerCase() === permalink.toLowerCase());
+}
+
+/** Returns the new follow state. */
+export function toggleFollowArtist(artist: { id: number; permalink: string; username: string; avatar_url: string | null }): boolean {
+  const list = getFollowedArtists();
+  const exists = list.some((f) => f.permalink.toLowerCase() === artist.permalink.toLowerCase());
+  const next = exists
+    ? list.filter((f) => f.permalink.toLowerCase() !== artist.permalink.toLowerCase())
+    : [
+        {
+          id: artist.id,
+          permalink: artist.permalink,
+          username: artist.username,
+          avatarUrl: artist.avatar_url,
+          followedAt: Date.now(),
+        },
+        ...list,
+      ].slice(0, 200);
+  writeJSON(FOLLOW_KEY, next);
+  emitChange();
+  return !exists;
 }

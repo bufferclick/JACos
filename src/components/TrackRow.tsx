@@ -2,6 +2,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerE
 import { usePlayer, type PlaySource } from '../state/PlayerContext';
 import Waveform from './Waveform';
 import AddToPlaylistButton from './AddToPlaylistButton';
+import TrackMenu from './TrackMenu';
 import { artwork, type SCTrack } from '../lib/soundcloud';
 import { fmtCount, fmtDuration } from '../lib/format';
 import Artwork from './Artwork';
@@ -169,7 +170,10 @@ export default function TrackRow({
             <svg viewBox="0 0 18 18" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="M5 5l8 8M13 5l-8 8"/></svg>
           </button>
         ) : (
-          <AddToPlaylistButton track={track} />
+          <>
+            <AddToPlaylistButton track={track} />
+            <TrackMenu track={track} />
+          </>
         )}
       </div>
     </div>
