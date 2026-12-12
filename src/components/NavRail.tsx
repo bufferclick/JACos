@@ -105,7 +105,7 @@ export default function NavRail() {
                       {art ? (
                         <img src={art} alt="" width={36} height={36} loading="lazy" />
                       ) : (
-                        <span className="rail-art-fallback" aria-hidden="true">{p.name.slice(0, 1).toUpperCase()}</span>
+                        <span className="rail-art-fallback" aria-hidden="true">{(p.name || '?').slice(0, 1).toUpperCase()}</span>
                       )}
                     </span>
                     <span className="rail-playlist-meta">

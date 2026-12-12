@@ -12,7 +12,7 @@
  * Never cache /api/sc: an api-v2 answer is short-lived by design.
  */
 
-const VERSION = 'jacos-v1';
+const VERSION = 'jacos-v2';
 const SHELL = `${VERSION}-shell`;
 const SHELL_ASSETS = ['/', '/index.html', '/favicon.svg', '/favicon-192.png', '/apple-touch-icon.png', '/manifest.webmanifest'];
 
@@ -45,11 +45,19 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(SHELL).then((c) => c.put('/index.html', copy)).catch(() => undefined);
+          // Only a real HTML 200 may become the shell. A 404 page (or an error
+          // page from the CDN) cached as index.html used to leave the app on a
+          // blank grey screen on every later visit.
+          if (res.ok && (res.headers.get('content-type') || '').includes('text/html')) {
+            const copy = res.clone();
+            caches.open(SHELL).then((c) => c.put('/index.html', copy)).catch(() => undefined);
+          }
           return res;
         })
-        .catch(async () => (await caches.match('/index.html')) ?? Response.error()),
+        .catch(async () => {
+          const cached = await caches.match('/index.html');
+          return cached ?? Response.error();
+        }),
     );
     return;
   }

@@ -28,8 +28,31 @@ void initAccount();
 
 const container = document.getElementById('root');
 if (!container) throw new Error('Missing #root element');
-createRoot(container).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+
+function bootFailed(err: unknown): void {
+  // If React never mounts, the page is a grey rectangle and the user has no
+  // way out. Always leave a visible, working reload instead.
+  console.error('JACos failed to start:', err);
+  container!.innerHTML = `
+    <div style="max-width:560px;margin:18vh auto;padding:0 24px;font-family:Inter,system-ui,sans-serif;color:#e8e8e8">
+      <h1 style="font-size:22px;margin:0 0 10px">JACo&rsquo;s could not start</h1>
+      <p style="color:#a9a9a9;line-height:1.6;font-size:14px">This is usually a stale cached copy after an update. One reload fixes it — your likes and playlists are stored separately and are safe.</p>
+      <button onclick="location.reload()" style="margin-top:14px;padding:10px 18px;border:0;border-radius:999px;background:#f50;color:#fff;font-weight:700;font-size:14px;cursor:pointer">Reload</button>
+      <p style="margin-top:10px;color:#6f6f6f;font-size:12px">Still stuck? Open Settings → Reset connection, or clear this site&rsquo;s data.</p>
+    </div>`;
+}
+
+try {
+  createRoot(container).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  );
+} catch (err) {
+  bootFailed(err);
+}
+
+// A throw during the first render escapes the try above (React schedules it).
+window.addEventListener('error', (event) => {
+  if (!container.childElementCount) bootFailed(event.error ?? event.message);
+});
