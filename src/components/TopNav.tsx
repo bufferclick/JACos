@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import Logo from './Logo';
 import GitHubMark from './GitHubMark';
 import SettingsModal from './SettingsModal';
-import { parseQuery, looksLikeSoundCloudInput } from '../lib/query';
+import { parseQuery, looksLikeSoundCloudInput, mentionTarget } from '../lib/query';
 import { resolveUrl, ClientIdUnavailableError, ApiError } from '../lib/soundcloud';
 import { navigate } from '../lib/router';
 import { toast } from '../lib/toast';
@@ -10,6 +10,7 @@ import { getThemePref, setThemePref, type ThemePref } from '../lib/theme';
 import { openSignIn } from '../lib/router';
 import { currentUsername, isSignedIn, onAccountChange } from '../lib/account';
 import AccountMenu from './AccountMenu';
+import NotificationsBell from './NotificationsBell';
 
 export const GITHUB_URL = 'https://github.com/bufferclick/JACos';
 
@@ -38,6 +39,17 @@ export default function TopNav() {
     e?.preventDefault();
     const trimmed = query.trim();
     if (!trimmed) return;
+    // @name → JACo's profile, @@name → the SoundCloud artist
+    const mention = mentionTarget(trimmed);
+    if (mention) {
+      setQuery('');
+      navigate(
+        mention.kind === 'jacos'
+          ? `/${encodeURIComponent(mention.name.toLowerCase())}`
+          : `/soundcloud/${encodeURIComponent(mention.name)}`,
+      );
+      return;
+    }
     // plain words search SoundCloud; URLs and @handles resolve
     if (!looksLikeSoundCloudInput(trimmed)) {
       setQuery('');
@@ -104,6 +116,7 @@ export default function TopNav() {
           </form>
 
           <div className="topnav-right">
+            {signedIn && me ? <NotificationsBell /> : null}
             {signedIn && me ? (
               <AccountMenu />
             ) : (

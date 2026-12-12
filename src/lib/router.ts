@@ -35,6 +35,16 @@ export type Route =
   | { name: 'account'; username: string }
   /** a single track page: /<user>/<track> */
   | { name: 'track'; permalink: string; track: string }
+  /** one JACo's song: /<username>/<song> (SoundCloud lives under /soundcloud) */
+  | { name: 'jacosSong'; username: string; slug: string }
+  /** someone's uploads: /<username>/songs */
+  | { name: 'jacosSongs'; username: string }
+  /** the upload form */
+  | { name: 'upload' }
+  /** the owner's review queue / anyone's inbox */
+  | { name: 'notifications'; username?: string }
+  /** the moderation panel: /<username>/mod */
+  | { name: 'mod'; username: string }
   | { name: 'signin' }
   | { name: 'notfound' };
 
@@ -43,11 +53,11 @@ export const RESERVED_FIRST = new Set([
   'soundcloud', 'user', 'u', 'playlist', 'playlists', 'resolve', 'search', 'likes', 'library',
   'recent', 'recently-played', 'most-played', 'mostplayed', 'account', 'signin', 'public', 'api', 'assets', 'static', 'settings', 'raw',
   'download', 'offline', 'sitemap', 'robots', 'favicon', 'og', 'manifest',
-  'index', 'help', 'about', '_redirects', 'sw', 'workers',
+  'index', 'help', 'about', '_redirects', 'sw', 'workers', 'upload', 'notifications', 'mod', 'songs',
 ]);
 
-/** Username rules: no spaces, letters/digits plus . _ - ? ! */
-export const USERNAME_PATH_RE = /^[A-Za-z0-9][A-Za-z0-9._!?-]{1,23}$/;
+/** Username rules: no spaces, lowercase letters, digits and `_` only. */
+export const USERNAME_PATH_RE = /^[A-Za-z0-9][A-Za-z0-9_]{1,23}$/;
 
 export function parsePath(pathname: string): Route {
   // A trailing slash is a normal thing to type and used to fall through the
@@ -74,6 +84,8 @@ export function parsePath(pathname: string): Route {
     return { name: 'mostplayed', username: rest[0].toLowerCase() };
   }
   if (lower === 'signin') return { name: 'signin' };
+  if (lower === 'upload') return { name: 'upload' };
+  if (lower === 'notifications') return { name: 'notifications' };
   // SoundCloud playlists: /playlist/<soundcloud id>
   // JACos playlists:     /playlist/<local id>   (ids that aren't numbers are local)
   if (lower === 'playlist' && rest[0]) {
@@ -101,6 +113,19 @@ export function parsePath(pathname: string): Route {
     const permalink = rest[0];
     if (rest[1] && rest.length === 2) return { name: 'track', permalink, track: rest[1] };
     return { name: 'user', permalink };
+  }
+
+  // /<username>/mod — the moderation panel (owner only, the page enforces it)
+  if (segs.length === 2 && rest[0] === 'mod' && USERNAME_PATH_RE.test(head)) {
+    return { name: 'mod', username: lower };
+  }
+  // /<username>/songs — everything they uploaded to JACo's
+  if (segs.length === 2 && rest[0] === 'songs' && USERNAME_PATH_RE.test(head)) {
+    return { name: 'jacosSongs', username: lower };
+  }
+  // /<username>/notifications — the inbox / review queue
+  if (segs.length === 2 && rest[0] === 'notifications' && USERNAME_PATH_RE.test(head)) {
+    return { name: 'notifications', username: lower };
   }
 
   // /<username>/most-played — someone's most played list

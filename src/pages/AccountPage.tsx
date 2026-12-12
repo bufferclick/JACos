@@ -10,6 +10,8 @@ import { artwork, type SCTrack } from '../lib/soundcloud';
 import TrackRow from '../components/TrackRow';
 import { usePlayer } from '../state/PlayerContext';
 import { playlistSlug, type LocalPlaylist } from '../lib/localLibrary';
+import { getSongsBy, hypeProfile, unhypeProfile, getMyHypes, songToTrack, type JacosSong } from '../lib/jacosSongs';
+import { fmtDuration } from '../lib/format';
 
 /**
  * `/username` — someone's JACo's profile.
@@ -27,7 +29,10 @@ export default function AccountPage({ username }: { username: string }) {
   const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading');
   const [profile, setProfile] = useState<RemoteProfile | null>(null);
   const [library, setLibrary] = useState<{ likes?: SCTrack[]; playlists?: LocalPlaylist[] } | null>(null);
-  const [tab, setTab] = useState<'likes' | 'playlists'>('likes');
+  const [tab, setTab] = useState<'likes' | 'playlists' | 'songs'>('songs');
+  const [songs, setSongs] = useState<JacosSong[]>([]);
+  const [hyped, setHyped] = useState(false);
+  const [hypeBusy, setHypeBusy] = useState(false);
   const { playQueue } = usePlayer();
   const [editing, setEditing] = useState(false);
   const [displayName, setDisplayName] = useState('');
@@ -76,6 +81,26 @@ export default function AccountPage({ username }: { username: string }) {
     return () => {
       cancelled = true;
     };
+  }, [username, isMe]);
+
+  // JACo's uploads: public, shown on every profile (this is what makes a profile
+  // a place to listen, not just a stats card)
+  useEffect(() => {
+    let cancelled = false;
+    void getSongsBy(username).then((rows) => {
+      if (!cancelled) setSongs(rows);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [username]);
+
+  useEffect(() => {
+    if (isMe || !isSignedIn()) {
+      setHyped(false);
+      return;
+    }
+    void getMyHypes().then((names) => setHyped(names.includes(username.toLowerCase())));
   }, [username, isMe]);
 
   const topTracks = useMemo(() => (profile?.top_tracks ?? []).slice(0, 4), [profile]);
@@ -139,8 +164,18 @@ export default function AccountPage({ username }: { username: string }) {
     <div className="page container account-page">
       {/* ---------------- hero ---------------- */}
       <header className="account-hero">
-        {/* 1 fully-listened track fills the circle, 2 halves it, 3 thirds it,
-            4 quarters it — the grid follows the plays, not a fixed 2×2. */}
+        {/* A chosen song is the picture; otherwise 1 fully-listened track fills
+            the circle, 2 halves it, 3 thirds it, 4 quarters it. */}
+        {profile.pfp_track?.artwork_url ? (
+          <div
+            className="account-avatar is-chosen"
+            title={`Artwork from ${profile.pfp_track.title}`}
+          >
+            <span className="account-avatar-cell">
+              <img src={artwork(profile.pfp_track.artwork_url, 't300x300') ?? ''} alt="" />
+            </span>
+          </div>
+        ) : (
         <div className={`account-avatar grid-${Math.min(4, topTracks.length) || 0}${topTracks.length === 0 ? ' is-empty' : ''}`}>
           {topTracks.slice(0, 4).map((t, i) => {
             const art = artwork(t.artwork_url, 't300x300');
@@ -152,6 +187,7 @@ export default function AccountPage({ username }: { username: string }) {
           })}
           {topTracks.length === 0 && <span className="account-avatar-empty" aria-hidden="true">♪</span>}
         </div>
+        )}
 
         <div className="account-info">
           <h1 className="account-name">{title}</h1>
@@ -187,15 +223,61 @@ export default function AccountPage({ username }: { username: string }) {
                 </a>
               </dd>
             </div>
-          </dl>
-          {isMe && (
-            <div className="account-actions">
-              <button className="btn btn-outline btn-sm" onClick={() => setEditing((v) => !v)}>
-                {editing ? 'Cancel' : 'Edit profile'}
-              </button>
-              <button className="btn btn-ghost btn-sm" onClick={() => void copyLink()}>Copy profile link</button>
+            <div>
+              <dt>Fame</dt>
+              <dd>
+                <a
+                  className="stat-link"
+                  href="#fame"
+                  onClick={(e) => { e.preventDefault(); scrollToSection('account-songs'); }}
+                  title="Fame comes from uploading songs — +1 per accepted song, +10 for an accepted unblock"
+                >
+                  {fmtFullCount(profile.fame ?? 0)}
+                </a>
+              </dd>
             </div>
-          )}
+            <div>
+              <dt>Hypes</dt>
+              <dd title="People who want to hear your next upload">{fmtFullCount(profile.hypes ?? 0)}</dd>
+            </div>
+          </dl>
+          <p className="fame-hint">
+            Fame comes from uploading songs to JACo’s: <strong>+1</strong> per accepted song, <strong>+10</strong> for an
+            accepted unblock. {profile.username === 'buffer' ? '' : ''}
+          </p>
+          <div className="account-actions">
+            {isMe ? (
+              <>
+                <button className="btn btn-outline btn-sm" onClick={() => setEditing((v) => !v)}>
+                  {editing ? 'Cancel' : 'Edit profile'}
+                </button>
+                <button className="btn btn-ghost btn-sm" onClick={() => void copyLink()}>Copy profile link</button>
+                <a className="btn btn-orange-solid btn-sm" href="/upload">+ Upload a song</a>
+              </>
+            ) : (
+              <>
+                <button
+                  className={`btn btn-sm ${hyped ? 'btn-outline' : 'btn-orange-solid'}`}
+                  disabled={hypeBusy}
+                  onClick={() => {
+                    setHypeBusy(true);
+                    void (hyped ? unhypeProfile(profile.username) : hypeProfile(profile.username)).then((ok) => {
+                      setHypeBusy(false);
+                      if (!ok) {
+                        toast(isSignedIn() ? 'Could not hype that profile.' : 'Sign in to hype a profile.');
+                        return;
+                      }
+                      setHyped(!hyped);
+                      toast(hyped ? 'Hype removed.' : `Hyped ${profile.username} — you will hear about their next upload.`);
+                    });
+                  }}
+                >
+                  {hyped ? 'Hyped ✓' : 'Hype'}
+                </button>
+                <button className="btn btn-ghost btn-sm" onClick={() => void copyLink()}>Copy profile link</button>
+              </>
+            )}
+          </div>
         </div>
       </header>
 
@@ -281,6 +363,9 @@ export default function AccountPage({ username }: { username: string }) {
       {isMe ? (
         <section className="account-section" id="account-library" aria-label="Your library">
           <div className="tabs" role="tablist">
+            <button role="tab" aria-selected={tab === 'songs'} className={`tab${tab === 'songs' ? ' is-active' : ''}`} onClick={() => setTab('songs')}>
+              Songs <span className="tab-count">{songs.length}</span>
+            </button>
             <button role="tab" aria-selected={tab === 'likes'} className={`tab${tab === 'likes' ? ' is-active' : ''}`} onClick={() => setTab('likes')}>
               Likes <span className="tab-count">{library?.likes?.length ?? profile.track_count}</span>
             </button>
@@ -288,9 +373,13 @@ export default function AccountPage({ username }: { username: string }) {
               Playlists <span className="tab-count">{library?.playlists?.length ?? profile.playlist_count}</span>
             </button>
           </div>
+          {tab === 'songs' && (
+            <div id="account-songs">
+              <SongsSection songs={songs} username={profile.username} isMe />
+            </div>
+          )}
 
-          {tab === 'likes' ? (
-            (library?.likes?.length ?? 0) > 0 ? (
+          {tab === 'likes' && ((library?.likes?.length ?? 0) > 0 ? (
               <div className="track-list">
                 {library!.likes!.map((track, i) => (
                   <TrackRow
@@ -309,7 +398,8 @@ export default function AccountPage({ username }: { username: string }) {
                 <a className="btn btn-orange-solid btn-sm" href="/search">Find tracks</a>
               </div>
             )
-          ) : (library?.playlists?.length ?? 0) > 0 ? (
+          )}
+          {tab === 'playlists' && ((library?.playlists?.length ?? 0) > 0 ? (
             <ul className="lib-list">
               {library!.playlists!.map((p) => (
                 <li key={p.id}>
@@ -334,13 +424,14 @@ export default function AccountPage({ username }: { username: string }) {
               <h2>No playlists yet</h2>
               <p>Make one from any track with the ＋ button — it follows you to other devices.</p>
             </div>
-          )}
+          ))}
         </section>
       ) : (
-        <section className="account-section">
+        <section className="account-section" id="account-songs">
+          <SongsSection songs={songs} username={profile.username} isMe={false} />
           <div className="empty-panel">
             <h2>{profile.track_count} like{profile.track_count === 1 ? '' : 's'} · {profile.playlist_count} playlist{profile.playlist_count === 1 ? '' : 's'}</h2>
-            <p>{title} keeps their library private — the top tracks and counters above are what they share.</p>
+            <p>{title} keeps their library private — the songs above are what they share.</p>
           </div>
         </section>
       )}
@@ -363,4 +454,73 @@ export default function AccountPage({ username }: { username: string }) {
       toast(`/${profile?.username}`);
     }
   }
+}
+
+/**
+ * The JACo's songs on a profile. These are the tracks the person uploaded
+ * themselves — they play, like, queue and download exactly like any other.
+ */
+function SongsSection({ songs, username, isMe }: { songs: JacosSong[]; username: string; isMe: boolean }) {
+  const { playQueue } = usePlayer();
+  const { current, status } = usePlayer();
+
+  if (songs.length === 0) {
+    return (
+      <div className="empty-panel">
+        <h2>{isMe ? 'No songs yet' : `${username} has not uploaded anything`}</h2>
+        <p>
+          {isMe
+            ? 'Upload your own audio and it lands here at /<you>/<song> — +1 fame for every accepted song.'
+            : 'JACo’s songs are uploaded by the people who make them.'}
+        </p>
+        {isMe && <a className="btn btn-orange-solid btn-sm" href="/upload">+ Upload a song</a>}
+      </div>
+    );
+  }
+
+  const queue = songs.map(songToTrack);
+
+  return (
+    <div className="jacos-songs">
+      <div className="section-head">
+        <h2>
+          Songs <span className="tab-count">{songs.length}</span>
+        </h2>
+        {isMe && <a className="btn btn-orange-solid btn-sm" href="/upload">+ Upload</a>}
+      </div>
+      <ul className="jacos-song-list">
+        {songs.map((song, i) => {
+          const track = queue[i];
+          const playing = current?.id === track.id && status === 'playing';
+          return (
+            <li key={song.id} className="jacos-song-row">
+              <button
+                type="button"
+                className="jacos-song-play"
+                aria-label={playing ? 'Pause' : `Play ${song.title}`}
+                onClick={() => playQueue([track], 0, { type: 'single', id: track.id, title: song.title })}
+              >
+                {playing ? (
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
+                ) : (
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10-6.5z" /></svg>
+                )}
+              </button>
+              <img className="jacos-song-art" src={artwork(song.artwork_url, 't120x120') ?? ''} alt="" loading="lazy" />
+              <span className="jacos-song-text">
+                <a className="jacos-song-title" href={`/${encodeURIComponent(song.username)}/${encodeURIComponent(song.slug)}`}>
+                  {song.title}
+                </a>
+                <span className="jacos-song-sub">
+                  {fmtDuration(song.duration_ms)}
+                  {typeof song.plays === 'number' ? ` · ${fmtFullCount(song.plays)} plays` : ''}
+                </span>
+              </span>
+              <span className="jacos-song-url">/{song.username}/{song.slug}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
 }

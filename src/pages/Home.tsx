@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { parseQuery, looksLikeSoundCloudInput } from '../lib/query';
+import { parseQuery, looksLikeSoundCloudInput, mentionTarget } from '../lib/query';
 import { resolveUrl, getUserTracks, getUser, artwork, ClientIdUnavailableError, ApiError, type SCTrack } from '../lib/soundcloud';
 import { getFollowedArtists, getLikedTracks, getRecentlyPlayed,
   getMostPlayed, getUpNext, onLocalLibraryChange } from '../lib/localLibrary';
@@ -80,6 +80,16 @@ export default function Home() {
 
   const go = async (raw: string) => {
     const trimmed = raw.trim();
+    // @name → JACo's profile, @@name → the SoundCloud artist
+    const mention = mentionTarget(trimmed);
+    if (mention) {
+      navigate(
+        mention.kind === 'jacos'
+          ? `/${encodeURIComponent(mention.name.toLowerCase())}`
+          : `/soundcloud/${encodeURIComponent(mention.name)}`,
+      );
+      return;
+    }
     if (!looksLikeSoundCloudInput(trimmed)) {
       const q = trimmed;
       if (q) navigate(`/search/${encodeURIComponent(q)}`);

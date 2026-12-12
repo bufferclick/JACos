@@ -11,6 +11,7 @@ import {
 import type Hls from 'hls.js';
 import { getTrackById, hydrateTrack, type SCTrack } from '../lib/soundcloud';
 import { toast } from '../lib/toast';
+import { applyEffects, attachEffects, DEFAULT_EFFECTS, isNeutral, resumeEffects, type TrackEffects } from '../lib/audioEffects';
 import { readString, writeString } from '../lib/storage';
 import {
   recordQualifiedPlay,
@@ -26,6 +27,7 @@ import {
 import { getMirrorUrl, soundCloudHasStream } from '../lib/mirrors';
 import { recordPlayForAccount } from '../lib/account';
 import { getCachedAudio, putCachedAudio, removeCachedAudio } from '../lib/audioCache';
+import { getUnblockedVersions, songToTrack } from '../lib/jacosSongs';
 import { buildAudioChain, cacheTrackAudio, forgetTrackSource, rememberSourceResult, type AudioSource } from '../lib/mediaSources';
 
 export type PlayerStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'error';
@@ -53,6 +55,11 @@ interface PlayerContextValue {
   /** pitch follows speed, like CapCut's "change audio pitch" (default on) */
   pitchFollowsSpeed: boolean;
   setPitchFollowsSpeed: (v: boolean) => void;
+  /** bass boost + reverb remembered per track id */
+  trackEffects: Record<string, TrackEffects>;
+  effects: TrackEffects;
+  setEffects: (next: Partial<TrackEffects>) => void;
+  clearEffects: () => void;
   /** speed remembered per track id; anything not listed plays at 1× */
   trackSpeeds: Record<string, number>;
   muted: boolean;
@@ -228,6 +235,27 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       return {};
     }
   });
+  /**
+   * Bass boost and reverb, also per track — a bass-boosted song keeps its
+   * settings and the next one starts clean.
+   */
+  const [trackEffects, setTrackEffects] = useState<Record<string, TrackEffects>>(() => {
+    try {
+      const parsed = JSON.parse(readString('track_effects') ?? '{}') as Record<string, Partial<TrackEffects>>;
+      const out: Record<string, TrackEffects> = {};
+      for (const [id, v] of Object.entries(parsed ?? {})) {
+        const bass = Number(v?.bass ?? 0);
+        const reverb = Number(v?.reverb ?? 0);
+        if (Number.isFinite(bass) && Number.isFinite(reverb) && (bass > 0 || reverb > 0)) {
+          out[id] = { bass, reverb };
+        }
+      }
+      return out;
+    } catch {
+      return {};
+    }
+  });
+  const [effects, setEffectsState] = useState<TrackEffects>(DEFAULT_EFFECTS);
   const [speed, setSpeedState] = useState<number>(1);
   // Pitch follows speed by default: 1.5× is higher and chipmunk-ish, 0.75× is
   // deeper — the way a tape or CapCut's pitch option behaves. Turn it off to
@@ -672,6 +700,26 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         }
 
         if (superseded()) return;
+
+        /* ---- 4. somebody else's unblocked copy of this song ---- */
+        // A blocked SoundCloud track often *is* playable — as a JACo's upload
+        // that stands in for it. This is the whole point of unblocks, so it is
+        // tried before giving up, and the listener is told which one is playing.
+        if (!track.jacos && (full.policy === 'BLOCK' || full.policy === 'DENY' || full.streamable === false || tried.length > 0)) {
+          const copies = await getUnblockedVersions(
+            full.id,
+            full.title,
+            full.user?.username ?? '',
+          ).catch(() => []);
+          if (superseded()) return;
+          if (copies.length > 0) {
+            const copy = copies[0];
+            toast(`“${track.title}” is blocked — playing the unblocked version by ${copy.username}.`);
+            void loadRef.current(songToTrack(copy), { attempt });
+            return;
+          }
+        }
+
         if (retryWithFreshTrack()) return;
         reportFailure(
           track,
@@ -1061,6 +1109,39 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  /**
+   * Change the bass/reverb of the *current* song and remember it for that song.
+   */
+  const setEffects = useCallback((patch: Partial<TrackEffects>) => {
+    setEffectsState((prev) => {
+      const next: TrackEffects = {
+        bass: Math.max(0, Math.min(24, patch.bass ?? prev.bass)),
+        reverb: Math.max(0, Math.min(100, patch.reverb ?? prev.reverb)),
+      };
+      applyEffects(next);
+      const key = currentRef.current ? String(currentRef.current.id) : null;
+      if (key) {
+        setTrackEffects((map) => {
+          const updated = { ...map };
+          if (isNeutral(next)) delete updated[key];
+          else updated[key] = next;
+          try {
+            writeString('track_effects', JSON.stringify(updated));
+          } catch {
+            /* storage full — the settings still apply now */
+          }
+          return updated;
+        });
+      }
+      return next;
+    });
+  }, []);
+
+  /** Reset this song to a clean sound (no shelf, no reverb). */
+  const clearEffects = useCallback(() => {
+    setEffects({ bass: 0, reverb: 0 });
+  }, [setEffects]);
+
   const setPitchFollowsSpeed = useCallback((v: boolean) => {
     setPitchFollowsSpeedState(v);
     writeString('pitch_follows_speed', v ? '1' : '0');
@@ -1101,6 +1182,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     audio.volume = muted ? 0 : volume;
   }, [audio, volume, muted]);
 
+  // Route the element through the bass/reverb graph once. If Web Audio is
+  // unavailable this returns null and playback is simply untouched.
+  useEffect(() => {
+    attachEffects(audio);
+    const resume = () => resumeEffects();
+    window.addEventListener('pointerdown', resume, { capture: true });
+    window.addEventListener('keydown', resume, { capture: true });
+    return () => {
+      window.removeEventListener('pointerdown', resume, { capture: true } as EventListenerOptions);
+      window.removeEventListener('keydown', resume, { capture: true } as EventListenerOptions);
+    };
+  }, [audio]);
+
   useEffect(() => {
     // Some browsers drop the rate when a new source is attached, so this runs
     // on every speed change *and* whenever a track starts.
@@ -1121,6 +1215,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (!current) return;
     const own = trackSpeeds[String(current.id)] ?? trackSpeeds.global ?? 1;
     setSpeedState(own);
+    const ownEffects = trackEffects[String(current.id)] ?? DEFAULT_EFFECTS;
+    setEffectsState(ownEffects);
+    applyEffects(ownEffects);
     // deliberately only when the track changes — editing the map for the
     // current track must not fight the audio element
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1339,6 +1436,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     duration,
     volume,
     speed,
+    effects,
+    setEffects,
+    clearEffects,
+    trackEffects,
     muted,
     shuffle,
     repeat,

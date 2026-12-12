@@ -7,6 +7,7 @@ import {
 } from '../lib/localLibrary';
 import {
   checkSlugAvailable,
+  publishError,
   publishPublicPlaylist,
   slugProblem,
 } from '../lib/publicPlaylists';
@@ -105,7 +106,11 @@ export default function CreatePlaylistModal({
       if (isPublish && publishOf) {
         const result = await publishPublicPlaylist({ slug, name: publishOf.name, tracks: publishOf.tracks });
         if (result === 'taken') { setSlugState('taken'); setBusy(false); return; }
-        if (result === 'error') { toast('Could not publish — try again.'); setBusy(false); return; }
+        if (result === 'error') {
+          toast(publishError() ?? 'Could not publish — try again.');
+          setBusy(false);
+          return;
+        }
         markPlaylistPublic(publishOf.id, result.slug, result.editorKey);
         toast(`Your playlist is live at /playlist/${result.slug}`);
         onCreated?.({ ...publishOf, visibility: 'public', slug: result.slug });
@@ -161,7 +166,11 @@ export default function CreatePlaylistModal({
       }
       const result = await publishPublicPlaylist({ slug, name: trimmed, tracks: [] });
       if (result === 'taken') { setSlugState('taken'); setBusy(false); return; }
-      if (result === 'error') { toast('Could not publish — try again.'); setBusy(false); return; }
+      if (result === 'error') {
+        toast(publishError() ?? 'Could not publish — try again.');
+        setBusy(false);
+        return;
+      }
       const pl = createLocalPlaylist(trimmed, {
         visibility: 'public',
         slug: result.slug,
@@ -324,7 +333,6 @@ export default function CreatePlaylistModal({
                 {slugState === 'available' && <>Available — <span className="slug-preview">{preview}</span></>}
                 {slugState === 'taken' && 'That link is taken.'}
                 {slugState === 'invalid' && (slugProblem(slug) ?? 'Slugs: 3–40 chars, lowercase letters, digits, hyphens.')}
-                {slugState === 'available' && ` — /playlist/${slug}`}
                 {slugState === 'error' && 'Could not reach the server — check your connection.'}
                 {slugState === 'idle' && <>e.g. <span className="slug-preview">/playlist/your-slug</span></>}
               </div>

@@ -146,14 +146,26 @@ export function normalizeUsername(raw: string): string {
   return raw.trim().toLowerCase();
 }
 
-const USERNAME_RE = /^[a-z0-9][a-z0-9._!?-]{1,23}$/;
+/** Coerce anything into a legal username: `a.b-c!` → `a_b_c`. */
+export function sanitizeUsername(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[^a-z0-9_]+/g, '_')
+    .replace(/_{2,}/g, '_')
+    .slice(0, 24);
+}
+
+/** Letters, digits and `_` only — no dots, dashes, question or exclamation marks. */
+const USERNAME_RE = /^[a-z0-9][a-z0-9_]{1,23}$/;
 
 export function usernameProblem(raw: string): string | null {
   const u = normalizeUsername(raw);
   if (u.length < 2) return 'Usernames need at least 2 characters.';
   if (u.length > 24) return 'Usernames can be at most 24 characters.';
   if (/\s/.test(u)) return 'Usernames can’t contain spaces.';
-  if (!USERNAME_RE.test(u)) return 'Use lowercase letters, digits and . _ - ? ! only.';
+  if (!USERNAME_RE.test(u)) return 'Use lowercase letters, digits and _ only (no dots, dashes or symbols).';
   return null;
 }
 
@@ -280,6 +292,21 @@ export interface RemoteProfile {
   track_count: number;
   playlist_count: number;
   created_at: string;
+  /** earned by uploading songs: +1 each, +10 for an accepted unblock */
+  fame?: number;
+  /** how many people asked to hear this account's next upload */
+  hypes?: number;
+  /** approved JACo's uploads */
+  song_count?: number;
+  is_banned?: boolean;
+  /** the liked track chosen as the profile picture */
+  pfp_track?: {
+    id: number | string;
+    title: string;
+    artwork_url: string | null;
+    username?: string | null;
+    permalink_url?: string | null;
+  } | null;
 }
 
 /**
@@ -293,6 +320,11 @@ export async function ownerWipeDatabase(confirm: string): Promise<Record<string,
 
 /** Exposed for the visit counter; same transport, same auth, same errors. */
 export async function visitRpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
+  return rpc<T>(name, args);
+}
+
+/** Public entry point for the same transport (used by lib/jacosSongs.ts). */
+export async function rpcCall<T = unknown>(name: string, args: Record<string, unknown>): Promise<T> {
   return rpc<T>(name, args);
 }
 

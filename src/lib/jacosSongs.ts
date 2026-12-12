@@ -1,0 +1,370 @@
+/**
+ * JACo's-hosted songs: the files people upload themselves.
+ *
+ * A JACo's song is a normal track to the rest of the app — it can be liked,
+ * queued, put in a playlist, played from the bar. The only difference is where
+ * the audio comes from: a public Supabase Storage object instead of a
+ * SoundCloud CDN URL. Everything here therefore returns `SCTrack` shaped
+ * objects, with local ids in a private range so they never collide with
+ * SoundCloud's.
+ *
+ * Paths:
+ *   /<username>/<song>              one JACo's song   (SoundCloud is /soundcloud/...)
+ *   /<username>/songs               someone's uploads
+ *   /upload                         the upload form
+ *   /buffer/notifications           the owner's review queue + inbox
+ */
+
+import type { SCTrack } from './soundcloud';
+import { SUPABASE_URL, SUPABASE_KEY, authHeaders, getSession, rpcCall } from './supabase';
+
+const STORAGE = `${SUPABASE_URL}/storage/v1/object/public/jacos-audio`;
+const STORAGE_UPLOAD = `${SUPABASE_URL}/storage/v1/object/jacos-audio`;
+
+/** Local ids live in a high range SoundCloud will never hand out. */
+const ID_BASE = 9_000_000_000;
+/** JACo's ids are negative in `SCTrack.id`-space so `id > 0` tests keep working. */
+export const JACOS_ID_BASE = ID_BASE;
+
+export interface JacosSong {
+  id: string;
+  username: string;
+  title: string;
+  slug: string;
+  description: string | null;
+  audio_path: string;
+  duration_ms: number;
+  artwork_url: string | null;
+  plays?: number;
+  created_at?: string;
+  /** only on the owner's queue */
+  status?: 'pending' | 'approved' | 'denied';
+  review_note?: string | null;
+  unblocks?: { sc_track_id: number | null; title: string; artist: string | null }[];
+}
+
+export interface JacosUploadDraft {
+  title: string;
+  slug: string;
+  description: string;
+  /** picked from your likes — the artwork for the song */
+  artwork_url: string | null;
+  /** read from the file before it is sent */
+  durationMs?: number;
+}
+
+/** A URL that plays this song, straight from the public bucket. */
+export function songAudioUrl(song: JacosSong): string {
+  return `${STORAGE}/${song.audio_path.split('/').map(encodeURIComponent).join('/')}`;
+}
+
+/** Is this `SCTrack` one of ours? */
+export function isJacosTrack(track: Pick<SCTrack, 'id'> & { jacos?: boolean }): boolean {
+  return track.jacos === true;
+}
+
+/**
+ * A JACo's song as an `SCTrack`, so the player, the rows, the likes list and
+ * the playlists all treat it like any other track.
+ */
+export function songToTrack(song: JacosSong): SCTrack {
+  // Negative, stable, and derived from the uuid: the upload id itself is a uuid
+  const hash = hashString(song.id);
+  return {
+    id: -(ID_BASE + (hash % 900_000_000)),
+    title: song.title,
+    duration: song.duration_ms,
+    artwork_url: song.artwork_url,
+    permalink: song.slug,
+    permalink_url: `/${song.username}/${song.slug}`,
+    description: song.description,
+    genre: null,
+    user: {
+      id: -(hash % 900_000_000),
+      username: song.username,
+      permalink: song.username,
+      permalink_url: `/${song.username}`,
+      avatar_url: null,
+    },
+    // the fields that make the player and downloader do the right thing
+    jacos: true,
+    jacos_slug: song.slug,
+    jacos_username: song.username,
+    jacos_audio: songAudioUrl(song),
+  } as SCTrack;
+}
+
+/** The inverse: recover the slug/username a track came from. */
+export function trackToSongRef(track: SCTrack): { username: string; slug: string } | null {
+  const t = track as SCTrack & { jacos?: boolean; jacos_slug?: string; jacos_username?: string };
+  if (!t.jacos || !t.jacos_slug || !t.jacos_username) return null;
+  return { username: t.jacos_username, slug: t.jacos_slug };
+}
+
+function hashString(input: string): number {
+  let h = 0;
+  for (let i = 0; i < input.length; i += 1) {
+    h = (h << 5) - h + input.charCodeAt(i);
+    h |= 0;
+  }
+  return Math.abs(h);
+}
+
+/* ------------------------------------------------------------------- reads */
+
+export async function getSong(username: string, slug: string): Promise<JacosSong | null> {
+  try {
+    return await rpcCall<JacosSong | null>('jacos_song', {
+      p_username: username.toLowerCase(),
+      p_slug: slug.toLowerCase(),
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function getSongsBy(username: string): Promise<JacosSong[]> {
+  try {
+    const rows = await rpcCall<JacosSong[]>('jacos_songs_by', { p_username: username.toLowerCase() });
+    return Array.isArray(rows) ? rows : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function getMyUploads(): Promise<JacosSong[]> {
+  try {
+    const rows = await rpcCall<JacosSong[]>('jacos_my_uploads', {});
+    return Array.isArray(rows) ? rows : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The unblocked copies of a blocked SoundCloud song, if any exist. */
+export async function getUnblockedVersions(
+  trackId: number | null,
+  title: string,
+  artist: string,
+): Promise<JacosSong[]> {
+  try {
+    const rows = await rpcCall<JacosSong[]>('jacos_unblocked_versions', {
+      p_track_id: trackId && trackId > 0 ? trackId : null,
+      p_title: title,
+      p_artist: artist,
+    });
+    return Array.isArray(rows) ? rows : [];
+  } catch {
+    return [];
+  }
+}
+
+/* ----------------------------------------------------------------- uploads */
+
+/**
+ * Upload a file to the bucket and file the pending row in one go.
+ *
+ * Storage uploads go straight to Supabase (a plain PUT with the session token),
+ * then `jacos_submit_upload` records the song and tells the owner.
+ */
+export async function uploadSong(
+  file: File,
+  draft: JacosUploadDraft,
+  unblocks: { sc_track_id: number | null; title: string; artist: string }[],
+  onProgress?: (fraction: number) => void,
+): Promise<{ ok: true; song: JacosSong } | { ok: false; error: string }> {
+  const session = getSession();
+  if (!session) return { ok: false, error: 'Sign in to upload a song.' };
+
+  const ext = (file.name.split('.').pop() || 'mp3').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp3';
+  const path = `${session.user.id}/${crypto.randomUUID()}.${ext}`;
+
+  // XHR, not fetch: progress needs `upload.onprogress`.
+  const put = await new Promise<{ ok: boolean; status: number; text: string }>((resolve) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${STORAGE_UPLOAD}/${path}`);
+    xhr.setRequestHeader('apikey', SUPABASE_KEY);
+    xhr.setRequestHeader('authorization', `Bearer ${session.access_token}`);
+    xhr.setRequestHeader('x-upsert', 'false');
+    xhr.setRequestHeader('cache-control', 'max-age=31536000');
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total);
+    };
+    xhr.onload = () => resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, text: xhr.responseText });
+    xhr.onerror = () => resolve({ ok: false, status: 0, text: 'network error' });
+    // The storage API wants the raw object, not multipart: send the File itself.
+    xhr.send(file);
+  });
+
+  if (!put.ok) {
+    return { ok: false, error: put.status === 413 ? 'That file is too big (max 50 MB).' : `Upload failed (${put.status || 'network'}).` };
+  }
+
+  try {
+    const result = await rpcCall<{ id: string }>('jacos_submit_upload', {
+      p_upload: {
+        title: draft.title.trim(),
+        slug: draft.slug.trim().toLowerCase(),
+        description: draft.description.trim(),
+        artwork_url: draft.artwork_url,
+        audio_path: path,
+        audio_bytes: file.size,
+        duration_ms: draft.durationMs ?? 0,
+        mime: file.type || 'audio/mpeg',
+      },
+      p_unblocks: unblocks,
+    });
+    return {
+      ok: true,
+      song: {
+        id: result.id,
+        username: session.user.username ?? '',
+        title: draft.title.trim(),
+        slug: draft.slug.trim().toLowerCase(),
+        description: draft.description.trim(),
+        audio_path: path,
+        duration_ms: draft.durationMs ?? 0,
+        artwork_url: draft.artwork_url,
+        status: 'pending',
+      },
+    };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Could not submit the song.' };
+  }
+}
+
+/* ------------------------------------------------------------- moderation */
+
+export async function getPendingUploads(): Promise<JacosSong[]> {
+  const rows = await rpcCall<JacosSong[]>('jacos_pending_uploads', {});
+  return Array.isArray(rows) ? rows : [];
+}
+
+export async function reviewUpload(id: string, accept: boolean, note?: string): Promise<boolean> {
+  try {
+    await rpcCall('jacos_review_upload', { p_id: id, p_accept: accept, p_note: note ?? null });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function modBan(username: string, kind: 'account' | 'ip' | 'device', value: string, reason: string): Promise<boolean> {
+  try {
+    await rpcCall('jacos_mod_ban', { p_username: username, p_kind: kind, p_value: value, p_reason: reason });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function modUnban(username: string, kind: 'account' | 'ip' | 'device' = 'account'): Promise<boolean> {
+  try {
+    await rpcCall('jacos_mod_unban', { p_username: username, p_kind: kind });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/* ---------------------------------------------------------------- hype/notifs */
+
+export async function hypeProfile(username: string): Promise<boolean> {
+  try {
+    await rpcCall('jacos_hype', { p_username: username });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function unhypeProfile(username: string): Promise<boolean> {
+  try {
+    await rpcCall('jacos_unhype', { p_username: username });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function getMyHypes(): Promise<string[]> {
+  try {
+    const rows = await rpcCall<string[]>('jacos_my_hypes', {});
+    return Array.isArray(rows) ? rows : [];
+  } catch {
+    return [];
+  }
+}
+
+export interface JacosNotification {
+  id: number;
+  kind: string;
+  title: string;
+  body: string | null;
+  icon_url: string | null;
+  link: string | null;
+  actor: string | null;
+  read: boolean;
+  created_at: string;
+}
+
+export async function getNotifications(): Promise<JacosNotification[]> {
+  try {
+    const rows = await rpcCall<JacosNotification[]>('jacos_my_notifications', {});
+    return Array.isArray(rows) ? rows : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function markNotificationsRead(): Promise<void> {
+  try {
+    await rpcCall('jacos_mark_notifications_read', {});
+  } catch {
+    /* a read marker is never worth an error */
+  }
+}
+
+/* ------------------------------------------------------------------- self-service */
+
+export async function resetMyData(): Promise<boolean> {
+  try {
+    await rpcCall('jacos_reset_my_data', {});
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function deleteMyAccount(): Promise<boolean> {
+  try {
+    await rpcCall('jacos_delete_my_account', {});
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function setProfilePfp(track: SCTrack | null): Promise<boolean> {
+  try {
+    await rpcCall('jacos_set_pfp', {
+      p_track: track
+        ? {
+            id: track.id,
+            title: track.title,
+            artwork_url: track.artwork_url,
+            username: track.user?.username ?? null,
+            permalink_url: track.permalink_url ?? null,
+          }
+        : null,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Kept for the header used by the storage PUT above. */
+export function storageHeaders(): Record<string, string> {
+  return authHeaders();
+}

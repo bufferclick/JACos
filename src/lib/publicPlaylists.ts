@@ -84,6 +84,18 @@ export async function checkSlugAvailable(slug: string): Promise<'available' | 't
 }
 
 /** Publishes a snapshot; returns the editor key or an error string. */
+/**
+ * The last publish failure, in words.
+ *
+ * "Could not publish — try again" hid a *specific* server complaint (missing
+ * column, policy, too-long value), which is exactly the message that would have
+ * fixed it. The reason is kept here so the modal can show the real thing.
+ */
+let lastPublishError: string | null = null;
+export function publishError(): string | null {
+  return lastPublishError;
+}
+
 export async function publishPublicPlaylist(input: {
   slug: string;
   name: string;
@@ -104,9 +116,24 @@ export async function publishPublicPlaylist(input: {
       }),
     });
     if (res.status === 409) return 'taken';
-    if (!res.ok) return 'error';
+    if (!res.ok) {
+      const detail = await res.text().catch(() => '');
+      let message = detail;
+      try {
+        const parsed = JSON.parse(detail) as { message?: string; details?: string; hint?: string };
+        message = parsed.message ?? parsed.details ?? detail;
+      } catch {
+        /* not JSON — keep the raw body */
+      }
+      lastPublishError = message
+        ? `Could not publish: ${message.slice(0, 160)}`
+        : `Could not publish (server said ${res.status}).`;
+      return 'error';
+    }
+    lastPublishError = null;
     return { slug: input.slug, editorKey };
-  } catch {
+  } catch (err) {
+    lastPublishError = `Could not reach the server (${err instanceof Error ? err.message : 'network'}).`;
     return 'error';
   }
 }

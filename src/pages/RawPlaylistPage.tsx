@@ -119,6 +119,38 @@ export default function RawPlaylistPage({ slug }: { slug: string }) {
     );
   }
 
+  /**
+   * The same snapshot as a file. JSON keeps the ids and the order, so Dev mode
+   * rebuilds from it exactly like the pasted text — it is just easier to keep.
+   */
+  const downloadJson = () => {
+    const payload = {
+      format: 'jacos.playlist',
+      version: 1,
+      name,
+      slug,
+      exported_at: new Date().toISOString(),
+      track_count: tracks.length,
+      tracks: tracks.map((t) => ({
+        id: t.id,
+        title: t.title,
+        artist: t.artist,
+        permalink_url: t.permalink_url ?? null,
+        duration_ms: t.duration ?? 0,
+      })),
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${slug || 'playlist'}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+    toast(`Saved “${name}” as JSON.`);
+  };
+
   const total = tracks.reduce((sum, t) => sum + (t.duration || 0), 0);
 
   return (
@@ -136,6 +168,7 @@ export default function RawPlaylistPage({ slug }: { slug: string }) {
           <button className="btn btn-ghost btn-sm" onClick={() => setFormat(format === 'text' ? 'json' : 'text')}>
             {format === 'text' ? 'Show JSON' : 'Show text'}
           </button>
+          <button className="btn btn-ghost btn-sm" onClick={() => downloadJson()}>Download JSON</button>
           <button className="btn btn-orange-solid btn-sm" onClick={() => void copy()}>Copy raw</button>
         </div>
       </header>

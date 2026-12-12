@@ -46,7 +46,10 @@ export default function TrackRow({
   reorder?: RowReorderProps;
   showDate?: boolean;
 }) {
-  const { current, status, toggle, playQueue, liked, toggleLike, source: playSource } = usePlayer();
+  const { current, status, toggle, playQueue, liked, toggleLike, source: playSource, trackSpeeds, trackEffects } = usePlayer();
+  // A song that was changed once says so, even when it is not the one playing.
+  const ownSpeed = trackSpeeds[String(track.id)] ?? 1;
+  const ownFx = trackEffects[String(track.id)];
 
   const active = current?.id === track.id && playSource?.type === source.type && (source.id === undefined || playSource.id === source.id);
   const playing = active && status === 'playing';
@@ -135,6 +138,13 @@ export default function TrackRow({
           <TrackPageLink href={trackHref} title={track.title} className="track-title" />
         ) : (
           <button className="track-title" onClick={onPlay} title={track.title}>{track.title}</button>
+        )}
+
+        {(ownSpeed !== 1 || !!ownFx) && (
+          <span className="track-marks" aria-hidden="true">
+            {ownSpeed !== 1 && <span className="track-speed-pill">{ownSpeed}×</span>}
+            {ownFx && <span className="track-fx-pill">fx</span>}
+          </span>
         )}
 
         <div className="track-wave" data-no-play>

@@ -25,6 +25,10 @@ import RawPlaylistPage from './pages/RawPlaylistPage';
 import AccountPage from './pages/AccountPage';
 import SignInPage from './pages/SignInPage';
 import TrackPage from './pages/TrackPage';
+import JacosSongPage from './pages/JacosSongPage';
+import UploadPage from './pages/UploadPage';
+import NotificationsPage from './pages/NotificationsPage';
+import ModPanelPage from './pages/ModPanelPage';
 import SignInSheet from './components/SignInSheet';
 import ProfileSheet from './components/ProfileSheet';
 import GuestPrompt from './components/GuestPrompt';
@@ -69,6 +73,19 @@ function RouteSwitch({ route }: { route: ReturnType<typeof useRoute> }) {
       return <AccountPage key={route.username} username={route.username} />;
     case 'track':
       return <TrackPage key={`${route.permalink}/${route.track}`} permalink={route.permalink} trackSlug={route.track} />;
+    case 'jacosSong':
+      return <JacosSongPage key={`${route.username}/${route.slug}`} username={route.username} slug={route.slug} />;
+    case 'upload':
+      return <UploadPage />;
+    case 'notifications':
+      return <NotificationsPage key={route.username ?? 'me'} />;
+    case 'mod':
+      return <ModPanelPage key={route.username} username={route.username} />;
+    case 'jacosSongs': {
+      // the songs live on the profile; send people there
+      window.location.replace(`/${encodeURIComponent(route.username)}`);
+      return null;
+    }
     case 'signin':
       return <SignInPage />;
     case 'playlists':

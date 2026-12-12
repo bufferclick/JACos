@@ -62,6 +62,12 @@ export interface SCTrack {
   track_authorization?: string;
   user?: SCUser;
   media?: { transcodings?: SCTranscoding[] };
+  /** this track is a JACo's upload, not a SoundCloud stream */
+  jacos?: boolean;
+  jacos_slug?: string;
+  jacos_username?: string;
+  /** direct, public URL of the uploaded file */
+  jacos_audio?: string;
 }
 
 export interface SCPlaylist {

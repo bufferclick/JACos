@@ -1,0 +1,199 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useDocumentTitle, navigate } from '../lib/router';
+import { getSession } from '../lib/supabase';
+import { fmtDuration } from '../lib/format';
+import { artwork } from '../lib/soundcloud';
+import { toast } from '../lib/toast';
+import {
+  getMyUploads,
+  getNotifications,
+  getPendingUploads,
+  markNotificationsRead,
+  reviewUpload,
+  type JacosNotification,
+  type JacosSong,
+} from '../lib/jacosSongs';
+import { soundOf } from '../lib/jacosAudio';
+
+/**
+ * Notifications — everyone's inbox, plus the owner's review queue.
+ *
+ * The owner (@buffer) sees pending uploads first: listen to the file, accept or
+ * deny it, and jump straight to that person's moderation panel. Everyone else
+ * sees their own notifications: song accepted, song denied, someone hyped them.
+ */
+export default function NotificationsPage() {
+  useDocumentTitle('Notifications');
+  const session = getSession();
+  const [items, setItems] = useState<JacosNotification[]>([]);
+  const [pending, setPending] = useState<JacosSong[]>([]);
+  const [myUploads, setMyUploads] = useState<JacosSong[]>([]);
+  const [isOwner, setIsOwner] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [note, setNote] = useState<Record<string, string>>({});
+
+  const load = useCallback(async () => {
+    if (!session) return;
+    const [notifs, mine] = await Promise.all([getNotifications(), getMyUploads()]);
+    setItems(notifs);
+    setMyUploads(mine);
+    const username = session.user.username;
+    if (username === 'buffer') {
+      setIsOwner(true);
+      setPending(await getPendingUploads());
+    }
+    setLoading(false);
+    void markNotificationsRead();
+  }, [session]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (!session) {
+    return (
+      <div className="page container">
+        <div className="empty-state">
+          <h2>Sign in to see notifications</h2>
+          <button className="btn btn-orange-solid" onClick={() => navigate('/signin')}>Sign in</button>
+        </div>
+      </div>
+    );
+  }
+
+  const decide = async (upload: JacosSong, accept: boolean) => {
+    setPending((prev) => prev.filter((u) => u.id !== upload.id));
+    const ok = await reviewUpload(upload.id, accept, note[upload.id]);
+    if (!ok) {
+      toast('Could not record that — try again.');
+      void load();
+      return;
+    }
+    toast(accept ? `Accepted “${upload.title}” — fame paid.` : `Denied “${upload.title}”.`);
+  };
+
+  return (
+    <div className="page container narrow notif-page">
+      <h1 className="notif-h1">Notifications</h1>
+
+      {isOwner && (
+        <section className="review-queue" aria-label="Songs waiting for review">
+          <h2>
+            Waiting for review <span className="tab-count">{pending.length}</span>
+          </h2>
+          {pending.length === 0 ? (
+            <p className="unblocked-note">Nothing waiting. Every upload has been decided.</p>
+          ) : (
+            pending.map((upload) => (
+              <article key={upload.id} className="review-card">
+                <div className="review-head">
+                  <img src={artwork(upload.artwork_url, 't120x120') ?? ''} alt="" className="review-art" />
+                  <div className="review-text">
+                    <strong>{upload.title}</strong>
+                    <small>
+                      by{' '}
+                      <a href={`/${encodeURIComponent(upload.username)}`}>{upload.username}</a>
+                      {upload.duration_ms ? ` · ${fmtDuration(upload.duration_ms)}` : ''}
+                    </small>
+                    {upload.description && <p>{upload.description}</p>}
+                    {(upload.unblocks?.length ?? 0) > 0 && (
+                      <p className="review-unblocks">
+                        Unblock for: {upload.unblocks!.map((u) => u.title).join(', ')}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <div className="review-actions">
+                  <ReviewPlayer song={upload} />
+                  <input
+                    className="nlp-input review-note"
+                    placeholder="Reason (shown to them if denied)"
+                    value={note[upload.id] ?? ''}
+                    onChange={(e) => setNote((prev) => ({ ...prev, [upload.id]: e.target.value }))}
+                  />
+                  <button className="btn btn-sm btn-orange-solid" onClick={() => void decide(upload, true)}>Accept</button>
+                  <button className="btn btn-sm btn-outline" onClick={() => void decide(upload, false)}>Deny</button>
+                  <a className="btn btn-sm btn-ghost" href={`/${encodeURIComponent(upload.username)}/mod`}>Mod panel</a>
+                </div>
+              </article>
+            ))
+          )}
+        </section>
+      )}
+
+      {myUploads.length > 0 && (
+        <section className="my-uploads" aria-label="My songs">
+          <h2>My songs</h2>
+          <ul className="notif-list">
+            {myUploads.map((song) => (
+              <li key={song.id} className="notif-row">
+                <span className={`notif-status is-${song.status}`}>{song.status}</span>
+                <span className="notif-body">
+                  <strong>{song.title}</strong>
+                  <small>
+                    {song.status === 'approved'
+                      ? `Live at /${session.user.username}/${song.slug}`
+                      : song.status === 'denied'
+                        ? song.review_note || 'No reason given.'
+                        : 'Waiting for @buffer to review it.'}
+                  </small>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section aria-label="Inbox">
+        <h2 className="notif-h2">Inbox</h2>
+        {loading ? (
+          <p className="unblocked-note">Loading…</p>
+        ) : items.length === 0 ? (
+          <p className="unblocked-note">
+            Nothing yet. Accept a song, get hyped, or have an upload reviewed — it shows up here.
+          </p>
+        ) : (
+          <ul className="notif-list">
+            {items.map((n) => (
+              <li key={n.id} className={`notif-row${n.read ? '' : ' is-unread'}`}>
+                {n.icon_url ? <img src={artwork(n.icon_url, 't120x120') ?? ''} alt="" className="notif-icon" /> : <span className="notif-dot" aria-hidden="true" />}
+                <span className="notif-body">
+                  <strong>{n.title}</strong>
+                  {n.body && <small>{n.body}</small>}
+                  {n.actor && <small className="notif-actor">by {n.actor}</small>}
+                </span>
+                {n.link && (
+                  <a className="btn btn-sm btn-ghost" href={n.link}>Open</a>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}
+
+/** Listen to a pending upload before deciding. */
+function ReviewPlayer({ song }: { song: JacosSong }) {
+  const [playing, setPlaying] = useState(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  const toggle = () => {
+    if (!audioRef.current) audioRef.current = new Audio(soundOf(song));
+    const el = audioRef.current;
+    if (playing) {
+      el.pause();
+      setPlaying(false);
+      return;
+    }
+    el.play().then(() => setPlaying(true)).catch(() => toast('That file would not play.'));
+    el.onended = () => setPlaying(false);
+  };
+
+  return (
+    <button className="btn btn-sm btn-ghost review-play" onClick={toggle}>
+      {playing ? 'Stop' : 'Listen'}
+    </button>
+  );
+}

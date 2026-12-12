@@ -134,12 +134,30 @@ function encodeWav(channels: Float32Array[], sampleRate: number): Blob {
   return new Blob([buffer], { type: 'audio/wav' });
 }
 
+/** A short decay-shaped noise tail — the same room the player uses. */
+function makeImpulse(ctx: BaseAudioContext, seconds = 2.2, decay = 2.6): AudioBuffer {
+  const rate = ctx.sampleRate;
+  const length = Math.floor(rate * seconds);
+  const buffer = ctx.createBuffer(2, length, rate);
+  for (let c = 0; c < 2; c += 1) {
+    const data = buffer.getChannelData(c);
+    for (let i = 0; i < length; i += 1) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, decay);
+    }
+  }
+  return buffer;
+}
+
 /**
  * Re-render audio at a speed. `pitchFollows` shifts the pitch with the tempo (a
  * tape speed change); otherwise playback-rate resampling still happens, and the
  * caller is told so it can prefer the untouched file.
  */
-async function renderAtSpeed(blob: Blob, speed: number): Promise<Blob> {
+async function renderAtSpeed(
+  blob: Blob,
+  speed: number,
+  effects: { bass?: number; reverb?: number } = {},
+): Promise<Blob> {
   const Ctor =
     window.OfflineAudioContext ??
     (window as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext }).webkitOfflineAudioContext;
@@ -161,7 +179,32 @@ async function renderAtSpeed(blob: Blob, speed: number): Promise<Blob> {
   // Pitch follows speed: nothing else to do — a faster source is a higher
   // source. (There is no pitch-preserving stage to disable here, which is
   // exactly the tape behaviour that was asked for.)
-  src.connect(offline.destination);
+
+  // The same bass shelf and reverb the player applies, rendered into the file.
+  let tail: AudioNode = offline.destination;
+  const bass = offline.createBiquadFilter();
+  bass.type = 'lowshelf';
+  bass.frequency.value = 90;
+  bass.gain.value = Math.max(0, Math.min(24, effects.bass ?? 0));
+  src.connect(bass);
+
+  const reverbAmount = Math.max(0, Math.min(100, effects.reverb ?? 0)) / 100;
+  if (reverbAmount > 0) {
+    const dry = offline.createGain();
+    const wet = offline.createGain();
+    const convolver = offline.createConvolver();
+    convolver.buffer = makeImpulse(offline);
+    dry.gain.value = 1 - reverbAmount * 0.25;
+    wet.gain.value = reverbAmount * 0.9;
+    bass.connect(dry);
+    dry.connect(offline.destination);
+    bass.connect(convolver);
+    convolver.connect(wet);
+    wet.connect(offline.destination);
+  } else {
+    bass.connect(tail);
+  }
+
   src.start(0);
 
   const rendered = await offline.startRendering();
@@ -180,24 +223,29 @@ async function renderAtSpeed(blob: Blob, speed: number): Promise<Blob> {
 export async function downloadTrack(
   track: SCTrack,
   onProgress?: (label: string) => void,
-  opts: { speed?: number | null } = {},
+  opts: { speed?: number | null; effects?: { bass?: number; reverb?: number } | null } = {},
 ): Promise<DownloadResult> {
   const speed = opts.speed && Number.isFinite(opts.speed) ? opts.speed : 1;
+  const effects = opts.effects ?? {};
+  const hasEffects = (effects.bass ?? 0) > 0 || (effects.reverb ?? 0) > 0;
   const fetched = await fetchAudio(track, onProgress);
   if (!fetched) {
     return { ok: false, reason: 'Every source refused the download. Try again in a moment.' };
   }
 
-  if (Math.abs(speed - 1) < 0.001) {
+  if (Math.abs(speed - 1) < 0.001 && !hasEffects) {
     const ext = EXT[fetched.mime] ?? 'mp3';
     triggerSave(fetched.blob, `${safeName(track)}.${ext}`);
     return { ok: true, fromCache: fetched.fromCache, bytes: fetched.blob.size, speed: 1, pitch: true };
   }
 
   try {
-    onProgress?.(`Re-rendering at ${speed}×…`);
-    const rendered = await renderAtSpeed(fetched.blob, speed);
-    triggerSave(rendered, `${safeName(track)}${speedTag(speed)}.wav`);
+    onProgress?.(hasEffects ? `Rendering your custom version (${speed}×${(effects.bass ?? 0) > 0 ? `, bass +${Math.round(effects.bass ?? 0)} dB` : ''}${(effects.reverb ?? 0) > 0 ? `, reverb ${Math.round(effects.reverb ?? 0)}%` : ''})…` : `Re-rendering at ${speed}×…`);
+    const rendered = await renderAtSpeed(fetched.blob, speed, effects);
+    const fxTag = hasEffects
+      ? `${(effects.bass ?? 0) > 0 ? ` bass+${Math.round(effects.bass ?? 0)}` : ''}${(effects.reverb ?? 0) > 0 ? ` reverb${Math.round(effects.reverb ?? 0)}` : ''}`
+      : '';
+    triggerSave(rendered, `${safeName(track)}${speedTag(speed)}${fxTag}.wav`);
     return { ok: true, fromCache: fetched.fromCache, bytes: rendered.size, speed, pitch: true };
   } catch {
     // WAV re-render unsupported for this container/browser: still hand over the
