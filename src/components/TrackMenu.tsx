@@ -33,7 +33,8 @@ export default function TrackMenu({
   const [offline, setOffline] = useState(false);
   const { playNext, addToQueue, playQueue, current, speed, effects } = usePlayer();
   const isJacos = !!(track as SCTrack & { jacos?: boolean }).jacos;
-  const unblockCount = useUnblockCount(isJacos ? null : track);
+  const rawUnblockCount = useUnblockCount(isJacos ? null : track);
+  const unblockCount = Number.isFinite(rawUnblockCount) ? rawUnblockCount : 0;
   // only the *playing* song's effects can be rendered; another row is untouched
   const hasEffects = current?.id === track.id && !isNeutral(effects);
   /** null = dialog closed; otherwise the choice being made */
@@ -284,7 +285,7 @@ export default function TrackMenu({
                         <span>
                           Custom download
                           <small>
-                            {speed}×{(effects.bass ?? 0) > 0 ? `, bass +${Math.round(effects.bass ?? 0)} dB` : ''}
+                            {speed}×{(effects.bass ?? 0) > 0 ? `, bass ${Math.round(effects.bass ?? 0)} %` : ''}
                             {(effects.reverb ?? 0) > 0 ? `, reverb ${Math.round(effects.reverb ?? 0)}%` : ''} — the
                             version you are hearing, rendered in your browser. Saved as WAV.
                           </small>

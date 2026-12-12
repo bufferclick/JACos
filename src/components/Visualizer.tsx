@@ -25,6 +25,7 @@
  *     settle instead of flickering.
  */
 import { useEffect, useRef } from 'react';
+import { effectAnalysers } from '../lib/audioEffects';
 
 interface Tap {
   ctx: AudioContext;
@@ -45,6 +46,26 @@ let tapFailed = false;
 function ensureTap(audio: HTMLAudioElement): Tap | null {
   if (tap) return tap;
   if (tapFailed) return null;
+
+  // The player routes the element through one shared graph (bass/reverb). That
+  // graph cannot be re-created — a second `createMediaElementSource` on the
+  // same element throws — so the analysers are borrowed from it instead.
+  const shared = effectAnalysers();
+  if (shared) {
+    tap = {
+      ctx: shared.ctx,
+      splitter: null as unknown as ChannelSplitterNode,
+      analyserL: shared.left,
+      analyserR: shared.right,
+      dataL: new Uint8Array(shared.left.frequencyBinCount),
+      dataR: new Uint8Array(shared.right.frequencyBinCount),
+      timeL: new Uint8Array(shared.left.fftSize),
+      timeR: new Uint8Array(shared.right.fftSize),
+      mono: false,
+    };
+    return tap;
+  }
+
   try {
     const Ctor =
       window.AudioContext ??
@@ -112,7 +133,7 @@ export default function Visualizer({
     canvas.height = Math.round(height * dpr);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const t = ensureTap(audio);
+    let t = ensureTap(audio);
     const resumeIfNeeded = () => {
       if (t && t.ctx.state === 'suspended' && playing) void t.ctx.resume().catch(() => undefined);
     };
@@ -155,6 +176,9 @@ export default function Visualizer({
 
       g.clearRect(0, 0, width, height);
 
+      // the shared graph may appear after this component mounts (it is built on
+      // the first play), so try again until it does
+      if (!t) t = ensureTap(audio);
       let lData: Uint8Array | null = null;
       let rData: Uint8Array | null = null;
       let level = 0;

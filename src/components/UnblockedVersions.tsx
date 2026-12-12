@@ -29,26 +29,32 @@ export default function UnblockedVersions({
 }) {
   const [versions, setVersions] = useState<JacosSong[] | null>(null);
   const { playQueue, current, toggle, status } = usePlayer();
+  const list = Array.isArray(versions) ? versions : null;
 
   useEffect(() => {
     let cancelled = false;
     setVersions(null);
-    void getUnblockedVersions(trackId ?? null, title, artist ?? '').then((rows) => {
-      if (!cancelled) setVersions(rows);
-    });
+    void getUnblockedVersions(trackId ?? null, title, artist ?? '')
+      .then((rows) => {
+        if (!cancelled) setVersions(Array.isArray(rows) ? rows : []);
+      })
+      .catch(() => {
+        if (!cancelled) setVersions([]);
+      });
     return () => {
       cancelled = true;
     };
   }, [title, artist, trackId]);
 
-  if (versions === null) {
+  if (list === null) {
     return <p className={`unblocked-note${compact ? ' is-compact' : ''}`}>Looking for unblocked versions…</p>;
   }
 
-  if (versions.length === 0) {
+  if (list.length === 0) {
     return (
       <p className={`unblocked-note${compact ? ' is-compact' : ''}`}>
-        No unblocked versions of this song yet. If you have a copy, upload it and earn +10 fame.
+        No unblocked versions of this song yet. If you have a copy, upload it as an unblock and earn +10 fame
+        once it is accepted.
       </p>
     );
   }
@@ -56,10 +62,10 @@ export default function UnblockedVersions({
   return (
     <section className={`unblocked${compact ? ' is-compact' : ''}`} aria-label="Unblocked versions">
       <h3 className="unblocked-title">
-        Unblocked versions <span className="unblocked-count">{versions.length}</span>
+        Unblocked versions <span className="unblocked-count">{list.length}</span>
       </h3>
       <ul className="unblocked-list">
-        {versions.map((song) => {
+        {list.map((song) => {
           const track = songToTrack(song);
           const playing = current?.id === track.id && status === 'playing';
           return (

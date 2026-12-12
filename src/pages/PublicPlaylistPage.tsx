@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getPublicPlaylist, type PublicPlaylist } from '../lib/publicPlaylists';
-import { getTracksByIds, artwork, type SCTrack } from '../lib/soundcloud';
-import { fmtTotalDuration } from '../lib/format';
+import { getTracksByIds, type SCTrack } from '../lib/soundcloud';
 import { usePlayer } from '../state/PlayerContext';
 import { navigate } from '../lib/router';
-import TrackRow from '../components/TrackRow';
-import Artwork from '../components/Artwork';
 import ForkButton from '../components/ForkButton';
+import PlaylistHeader from '../components/playlists/PlaylistHeader';
+import PlaylistTrackList from '../components/playlists/PlaylistTrackList';
 import { toast } from '../lib/toast';
 import { hashPlaylistId } from '../lib/localLibrary';
 
@@ -23,7 +22,7 @@ export default function PublicPlaylistPage({ slug, initial }: { slug: string; in
     | { status: 'upstream-error'; playlist: PublicPlaylist; snapshotCount: number }
     | { status: 'ready'; playlist: PublicPlaylist; tracks: SCTrack[] }
   >({ status: 'loading' });
-  const { playQueue, toggle, status, source, shuffle, toggleShuffle } = usePlayer();
+  const { playQueue, toggle, status, source, current, shuffle, toggleShuffle } = usePlayer();
 
   useEffect(() => {
     let alive = true;
@@ -75,14 +74,20 @@ export default function PublicPlaylistPage({ slug, initial }: { slug: string; in
 
   if (state.status === 'loading') {
     return (
-      <div className="page container playlist-layout" aria-busy="true">
-        <div className="playlist-side">
-          <div className="skel" style={{ width: '100%', aspectRatio: '1', borderRadius: 4 }} />
-          <div className="skel" style={{ width: '70%', height: 24, marginTop: 16 }} />
+      <div className="page container pl-one" aria-busy="true">
+        <div className="pl-head">
+          <div className="pl-head-art">
+            <div className="skel" style={{ width: '100%', aspectRatio: '1' }} />
+          </div>
+          <div className="pl-head-body">
+            <div className="skel" style={{ width: 120, height: 12 }} />
+            <div className="skel" style={{ width: '60%', height: 30, marginTop: 12 }} />
+            <div className="skel" style={{ width: 200, height: 12, marginTop: 12 }} />
+          </div>
         </div>
-        <div className="playlist-main">
-          {Array.from({ length: 8 }).map((_, i) => (
-            <div key={i} className="track-row"><div className="skel" style={{ width: '90%', height: 40 }} /></div>
+        <div className="pl-body">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="skel" style={{ width: '100%', height: 52, marginBottom: 6 }} />
           ))}
         </div>
       </div>
@@ -122,9 +127,6 @@ export default function PublicPlaylistPage({ slug, initial }: { slug: string; in
   }
 
   const { playlist, tracks } = state;
-  const total = tracks.reduce((sum, t) => sum + (t.duration || 0), 0);
-  const firstArt = playlist.tracks[0]?.artwork_url;
-  const art = artwork(firstArt, 't500x500');
   const shareUrl = `https://jac-os.pages.dev/playlist/${playlist.slug}`;
 
   const copyLink = async () => {
@@ -136,58 +138,54 @@ export default function PublicPlaylistPage({ slug, initial }: { slug: string; in
     }
   };
 
+  const playOne = (track: SCTrack, index: number) => {
+    if (current?.id === track.id) {
+      toggle();
+      return;
+    }
+    playQueue(tracks, index, sourceInfo);
+  };
+
   return (
-    <div className="page container playlist-layout">
-      <aside className="playlist-side">
-        <div className="playlist-art">
-          <Artwork src={art} title={playlist.name} fluid />
-          <button className="playlist-art-play" onClick={playAll} aria-label={isPlaying ? 'Pause' : 'Play playlist'} disabled={tracks.length === 0}>
-            {isLoading ? (
-              <span className="card-play-spinner" aria-hidden="true" />
-            ) : isPlaying ? (
-              <svg viewBox="0 0 24 24" width="34" height="34" fill="#fff" aria-hidden="true"><rect x="7" y="5.5" width="3.8" height="13" rx="1"/><rect x="13.2" y="5.5" width="3.8" height="13" rx="1"/></svg>
-            ) : (
-              <svg viewBox="0 0 24 24" width="34" height="34" fill="#fff" aria-hidden="true"><path d="M9 6.4v11.2a.85.85 0 0 0 1.3.72l8.9-5.6a.85.85 0 0 0 0-1.44l-8.9-5.6A.85.85 0 0 0 9 6.4Z"/></svg>
-            )}
+    <div className="page container pl-one">
+      <nav className="pl-crumbs" aria-label="Breadcrumb">
+        <a href="/playlists">Playlists</a>
+        <span aria-hidden="true">/</span>
+        <span>{playlist.name}</span>
+      </nav>
+
+      <PlaylistHeader
+        name={playlist.name}
+        tracks={tracks}
+        isPlaying={isPlaying}
+        isLoading={isLoading}
+        publicSlug={playlist.slug}
+        onPlay={playAll}
+        onShuffle={shuffleAll}
+      >
+        <button type="button" className="pl-btn pl-btn-ghost" onClick={() => void copyLink()}>
+          Copy link
+        </button>
+      </PlaylistHeader>
+
+      <section className="pl-body" aria-label="Songs">
+        <PlaylistTrackList tracks={tracks} currentId={current?.id} playing={isPlaying} onPlay={playOne} />
+        <p className="pl-total">
+          Anyone with the link can listen. Songs stream from SoundCloud’s CDN. “Fork” makes your own private copy.
+        </p>
+      </section>
+
+      <section className="pl-side" aria-label="Playlist actions">
+        <h2 className="pl-side-title">This list</h2>
+        <p className="pl-side-note">
+          Published at <strong>/playlist/{playlist.slug}</strong>. It updates when the owner edits it.
+        </p>
+        <div className="pl-side-actions is-column">
+          <button type="button" className="pl-btn pl-btn-ghost" onClick={() => void copyLink()}>
+            Copy link
           </button>
+          <ForkButton name={playlist.name} tracks={tracks} className="pl-btn pl-btn-ghost" />
         </div>
-
-        <h1 className="playlist-title">{playlist.name}</h1>
-
-        <div className="playlist-stats">
-          <span className="public-chip">Public playlist</span>
-          <span className="dot-sep" aria-hidden="true" />
-          <span>{tracks.length} track{tracks.length === 1 ? '' : 's'}</span>
-          <span className="dot-sep" aria-hidden="true" />
-          <span>{fmtTotalDuration(total)}</span>
-        </div>
-
-        <div className="playlist-cta">
-          <button className="btn btn-orange-solid btn-block" onClick={playAll} disabled={tracks.length === 0}>
-            {isLoading ? 'Loading…' : isPlaying ? 'Pause' : 'Play playlist'}
-          </button>
-          <button className="btn btn-outline btn-block" onClick={shuffleAll} disabled={tracks.length === 0}>
-            Shuffle play
-          </button>
-          <ForkButton name={playlist.name} tracks={tracks} />
-        </div>
-        <div className="playlist-links">
-          <button className="linkish" onClick={() => void copyLink()}>Copy link</button>
-          <a className="linkish" href={`/playlist/${encodeURIComponent(playlist.slug)}/raw`}>Raw text</a>
-        </div>
-      </aside>
-
-      <section className="playlist-main" aria-label="Tracklist">
-        {tracks.map((track, i) => (
-          <TrackRow key={`${track.id}-${i}`} track={track} index={i} queueTracks={tracks} source={sourceInfo} />
-        ))}
-        {tracks.length === 0 && (
-          <div className="empty-panel">
-            <h2>This playlist is empty</h2>
-            <p>The curator hasn&rsquo;t added anything yet — fork it and make it yours.</p>
-          </div>
-        )}
-        <p className="list-note">Public playlist — anyone with the link can listen. Tracks stream from SoundCloud&rsquo;s CDN. Fork makes your private copy.</p>
       </section>
     </div>
   );

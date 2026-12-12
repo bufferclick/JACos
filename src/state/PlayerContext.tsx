@@ -529,6 +529,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
       const play = async () => {
         try {
+          // the effect chain must be running before sound goes through it
+          attachEffects(audio);
+          resumeEffects();
           await audio.play();
           if (typeof opts.startAt === 'number' && opts.startAt > 1) {
             const at = opts.startAt;
@@ -1071,6 +1074,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       void loadAndPlay(current, { startAt: at });
       return;
     }
+    // the click is also the gesture that lets the effect graph run
+    resumeEffects();
     // resume in place; if the browser started blocked, this click is the
     // user gesture that unblocks it (no reload needed)
     if (blockedRef.current) {

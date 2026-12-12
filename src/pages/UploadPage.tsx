@@ -6,14 +6,15 @@ import { toast } from '../lib/toast';
 import { getSession } from '../lib/supabase';
 import { uploadSong } from '../lib/jacosSongs';
 import { SLUG_RE, slugProblem } from '../lib/publicPlaylists';
+import { currentUsername } from '../lib/account';
 
 /**
  * Upload a song to JACo's.
  *
  * The file, a title, a slug, a description, and — as the artwork — one of the
  * songs you already liked. Then it goes into @buffer's review queue: approved
- * songs appear on your profile at `/<you>/<slug>` and earn +1 fame (+10 more if
- * the file stands in for a blocked SoundCloud song).
+ * songs appear on your profile at `/<you>/<slug>` and earn +1 fame — or +10 if
+ * the file stands in for a blocked SoundCloud song.
  *
  * SoundCloud ids and JACo's ids share the URL space the same way SoundCloud's
  * own site does: `/soundcloud/<artist>/<track>` vs `/<you>/<song>`.
@@ -24,6 +25,8 @@ export default function UploadPage() {
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState('');
   const [slug, setSlug] = useState('');
+  /** the song's own address, shown once the upload is accepted */
+  const [uploadedHref, setUploadedHref] = useState<string | null>(null);
   const [slugTouched, setSlugTouched] = useState(false);
   const [description, setDescription] = useState('');
   const [artworkTrack, setArtworkTrack] = useState<SCTrack | null>(null);
@@ -184,9 +187,10 @@ export default function UploadPage() {
       return;
     }
     setDone(true);
+    setUploadedHref(`/${encodeURIComponent(currentUsername() ?? '')}/${encodeURIComponent(slug)}`);
     toast(
       isUnblock && unblockPicks.length > 0
-        ? 'Uploaded — waiting for review. Accepting it earns you +11 fame.'
+        ? 'Uploaded — waiting for review. An accepted unblock earns you +10 fame.'
         : 'Uploaded — waiting for review. Accepting it earns you +1 fame.',
     );
   };
@@ -197,10 +201,16 @@ export default function UploadPage() {
         <div className="empty-state">
           <h2>Waiting for review</h2>
           <p>
-            “{title}” is in @buffer’s queue. Once it is accepted it appears at{' '}
-            <code>/{session.user.username}/{slug}</code> and you earn fame.
+            “{title}” is in @buffer’s queue. Once it is accepted it has its own page at{' '}
+            <code>{uploadedHref ?? `/${session.user.username}/${slug}`}</code> — that link then works for anyone, like
+            any other song.
           </p>
           <div className="hero-actions">
+            {uploadedHref && (
+              <a className="btn btn-outline" href={uploadedHref}>
+                Open its page
+              </a>
+            )}
             <a className="btn btn-orange-solid" href={`/${encodeURIComponent(session.user.username ?? '')}/songs`}>
               See my songs
             </a>
@@ -218,8 +228,8 @@ export default function UploadPage() {
       <header className="upload-head">
         <h1>Upload a song</h1>
         <p>
-          Your own audio file, on JACo’s. Every accepted song earns <strong>+1 fame</strong>; an accepted unblock of a
-          blocked song earns <strong>+10</strong>.
+          Your own audio file, on JACo’s. An accepted song earns <strong>+1 fame</strong>; if it stands in for a blocked
+          song (an unblock) it earns <strong>+10</strong> instead.
         </p>
       </header>
 
@@ -352,7 +362,7 @@ export default function UploadPage() {
         <span>
           <strong>This is an unblock of a blocked song</strong>
           <small>
-            If the song is blocked on SoundCloud, your file plays instead — and accepted unblocks earn +10 fame.
+            If the song is blocked on SoundCloud, your file plays instead — an accepted unblock earns +10 fame.
           </small>
         </span>
       </label>

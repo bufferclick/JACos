@@ -34,7 +34,7 @@ export function useUnblockCount(track: SCTrack | null | undefined): number {
     let pending = inflight.get(key);
     if (!pending) {
       pending = getUnblockedVersions(track.id, track.title, track.user?.username ?? '')
-        .then((rows) => rows.length)
+        .then((rows) => (Array.isArray(rows) ? rows.length : 0))
         .catch(() => 0);
       inflight.set(key, pending);
       void pending.then((n) => {

@@ -19,8 +19,6 @@ interface RecentUser {
   avatar: string | null;
 }
 
-const EXAMPLES = ['soundcloud.com/bfrend'];
-
 export default function Home() {
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
@@ -166,15 +164,6 @@ export default function Home() {
             </button>
           </form>
 
-          <div className="hero-examples">
-            <span>Try:</span>
-            {EXAMPLES.map((ex) => (
-              <button key={ex} className="chip" onClick={() => { setQuery(ex); void go(ex); }}>
-                {ex}
-              </button>
-            ))}
-          </div>
-
           {recents.length > 0 && (
             <div className="hero-recents">
               <span>Recently viewed:</span>
@@ -241,7 +230,7 @@ export default function Home() {
       {/* -------------------------------------------------- pick up where you left off */}
       {(queued.length > 0 || recentTracks.length > 0 || liked.length > 0) && (
         <section className="shelf-section" aria-label="Jump back in">
-          <div className="section-head"><h2>Jump back in</h2></div>
+          <div className="section-head shelf-head"><h2>Jump back in</h2></div>
           <div className="shelf-row">
             {recentTracks.length > 0 && (
               <a className="shelf-card" href="/recent">

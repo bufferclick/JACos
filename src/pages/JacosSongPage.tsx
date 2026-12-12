@@ -9,6 +9,7 @@ import TrackMenu from '../components/TrackMenu';
 import AddToPlaylistButton from '../components/AddToPlaylistButton';
 import UnblockedVersions from '../components/UnblockedVersions';
 import { getSong, songToTrack, type JacosSong } from '../lib/jacosSongs';
+import TrackPage from './TrackPage';
 
 /**
  * One JACo's song: `/<username>/<song>`.
@@ -80,20 +81,9 @@ export default function JacosSongPage({ username, slug }: { username: string; sl
   }
 
   if (missing || !song || !track) {
-    return (
-      <div className="page container">
-        <div className="empty-state">
-          <h2>No song here</h2>
-          <p>
-            <code>/{username}/{slug}</code> is not one of JACo’s songs. It may still be waiting for review, or it was
-            never uploaded.
-          </p>
-          <a className="btn btn-outline" href={`/${encodeURIComponent(username)}/songs`}>
-            See {username}’s songs
-          </a>
-        </div>
-      </div>
-    );
+    // Not one of ours. Old SoundCloud track links look exactly like this, so try
+    // the SoundCloud page before saying there is nothing here.
+    return <div className="page container"><SoundcloudFallback username={username} slug={slug} /></div>;
   }
 
   const art = artwork(song.artwork_url, 't500x500');
@@ -147,6 +137,53 @@ export default function JacosSongPage({ username, slug }: { username: string; sl
         {/* a JACo's song can itself stand in for a blocked SoundCloud song */}
         <UnblockedVersions title={song.title} artist={song.username} trackId={null} />
       </div>
+    </div>
+  );
+}
+
+
+/**
+ * The bridge for `/artist/track` links that were always SoundCloud tracks.
+ * If SoundCloud knows it, show its page; otherwise say so plainly.
+ */
+function SoundcloudFallback({ username, slug }: { username: string; slug: string }) {
+  const [state, setState] = useState<'loading' | 'found' | 'missing'>('loading');
+  useEffect(() => {
+    let alive = true;
+    void import('../lib/soundcloud')
+      .then((sc) => sc.resolveUrl(`https://soundcloud.com/${username}/${slug}`))
+      .then((target) => {
+        if (alive) setState(target.kind === 'track' ? 'found' : 'missing');
+      })
+      .catch(() => {
+        if (alive) setState('missing');
+      });
+    return () => {
+      alive = false;
+    };
+  }, [username, slug]);
+
+  if (state === 'loading') {
+    return (
+      <div className="track-page" aria-busy="true">
+        <div className="track-page-art skel" />
+        <div className="track-page-info">
+          <div className="skel skel-line" style={{ width: '50%', height: 24 }} />
+        </div>
+      </div>
+    );
+  }
+  if (state === 'found') {
+    return <TrackPage permalink={username} trackSlug={slug} />;
+  }
+  return (
+    <div className="empty-state">
+      <h2>No song here</h2>
+      <p>
+        <code>/{username}/{slug}</code> is not one of JACo’s songs, and SoundCloud does not know it either. It may still
+        be waiting for review.
+      </p>
+      <a className="btn btn-outline" href={`/${encodeURIComponent(username)}`}>See {username}’s profile</a>
     </div>
   );
 }

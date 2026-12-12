@@ -12,7 +12,7 @@ import { usePlayer } from '../state/PlayerContext';
 import { playlistSlug, type LocalPlaylist } from '../lib/localLibrary';
 import { useUnblockCount } from '../hooks/useUnblockCount';
 import UnblockedSheet from '../components/UnblockedSheet';
-import { getSongsBy, hypeProfile, unhypeProfile, getMyHypes, songToTrack, type JacosSong } from '../lib/jacosSongs';
+import { deleteMySong, getSongsBy, hypeProfile, unhypeProfile, getMyHypes, songToTrack, type JacosSong } from '../lib/jacosSongs';
 import { fmtDuration } from '../lib/format';
 
 /**
@@ -259,8 +259,8 @@ export default function AccountPage({ username }: { username: string }) {
             </div>
           </dl>
           <p className="fame-hint">
-            Fame comes from uploading songs to JACo’s: <strong>+1</strong> per accepted song, <strong>+10</strong> for an
-            accepted unblock. {profile.username === 'buffer' ? '' : ''}
+            Fame comes from uploading songs to JACo’s: <strong>+1</strong> per accepted song, <strong>+10</strong> if it
+            stands in for a blocked one.
           </p>
           <div className="account-actions">
             {isMe ? (
@@ -395,7 +395,12 @@ export default function AccountPage({ username }: { username: string }) {
           </div>
           {tab === 'songs' && (
             <div id="account-songs">
-              <SongsSection songs={songs} username={profile.username} isMe />
+              <SongsSection
+                songs={songs}
+                username={profile.username}
+                isMe
+                onDeleted={(id) => setSongs((prev) => prev.filter((x) => x.id !== id))}
+              />
             </div>
           )}
 
@@ -480,9 +485,18 @@ export default function AccountPage({ username }: { username: string }) {
  * The JACo's songs on a profile. These are the tracks the person uploaded
  * themselves — they play, like, queue and download exactly like any other.
  */
-function SongsSection({ songs, username, isMe }: { songs: JacosSong[]; username: string; isMe: boolean }) {
-  const { playQueue } = usePlayer();
-  const { current, status } = usePlayer();
+function SongsSection({
+  songs,
+  username,
+  isMe,
+  onDeleted,
+}: {
+  songs: JacosSong[];
+  username: string;
+  isMe: boolean;
+  onDeleted?: (id: string) => void;
+}) {
+  const { playQueue, current, status, toggle } = usePlayer();
 
   if (songs.length === 0) {
     return (
@@ -518,7 +532,12 @@ function SongsSection({ songs, username, isMe }: { songs: JacosSong[]; username:
                 type="button"
                 className="jacos-song-play"
                 aria-label={playing ? 'Pause' : `Play ${song.title}`}
-                onClick={() => playQueue([track], 0, { type: 'single', id: track.id, title: song.title })}
+                /* pressing again pauses; the old handler reloaded from the start,
+                   so "pause" looked like a restart with no sound */
+                onClick={() => {
+                  if (current?.id === track.id) toggle();
+                  else playQueue([track], 0, { type: 'single', id: track.id, title: song.title });
+                }}
               >
                 {playing ? (
                   <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
@@ -536,7 +555,32 @@ function SongsSection({ songs, username, isMe }: { songs: JacosSong[]; username:
                   {typeof song.plays === 'number' ? ` · ${fmtFullCount(song.plays)} plays` : ''}
                 </span>
               </span>
-              <span className="jacos-song-url">/{song.username}/{song.slug}</span>
+              <a className="jacos-song-url" href={`/${encodeURIComponent(song.username)}/${encodeURIComponent(song.slug)}`} title="Open this song's page">
+                /{song.username}/{song.slug}
+              </a>
+              {isMe && (
+                <button
+                  type="button"
+                  className="jacos-song-del"
+                  aria-label={`Delete ${song.title}`}
+                  title="Delete this song"
+                  onClick={() => {
+                    if (!window.confirm(`Delete “${song.title}” from JACo’s? This cannot be undone.`)) return;
+                    void deleteMySong(song.id).then((ok) => {
+                      if (!ok) {
+                        toast('Could not delete that song.');
+                        return;
+                      }
+                      onDeleted?.(song.id);
+                      toast(`Deleted “${song.title}”.`);
+                    });
+                  }}
+                >
+                  <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+                    <path d="M3 4.5h10M6.4 4.5V3.2h3.2v1.3M4.6 4.5l.6 8.1h5.6l.6-8.1" />
+                  </svg>
+                </button>
+              )}
             </li>
           );
         })}
@@ -555,7 +599,8 @@ function CardUnblocks({ track }: { track: { id: number | string; title: string; 
     artwork_url: track.artwork_url,
     user: { id: 0, username: track.username ?? '', permalink: track.username ?? '', permalink_url: '', avatar_url: null },
   } as Parameters<typeof useUnblockCount>[0];
-  const count = useUnblockCount(asTrack);
+  const rawCount = useUnblockCount(asTrack);
+  const count = Number.isFinite(rawCount) ? rawCount : 0;
   const [open, setOpen] = useState(false);
   if (count === 0) return null;
   return (

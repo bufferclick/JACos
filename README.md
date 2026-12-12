@@ -2,7 +2,7 @@
 
 **Just Another Copy of Sweden's Soundcloud** — paste a public SoundCloud profile or playlist URL and stream what they publish, straight from SoundCloud's own CDN.
 
-[![version](https://img.shields.io/badge/version-0.4.2-ff5500.svg)](package.json)
+[![version](https://img.shields.io/badge/version-0.4.3-ff5500.svg)](package.json)
 [![license](https://img.shields.io/badge/license-MIT-ff5500.svg)](LICENSE)
 
 Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all audio belongs to its uploaders.
@@ -114,6 +114,23 @@ Settings, **About**: version and build timestamp of the running build, GitHub li
 The version in the footer comes from `package.json` at build time (see `src/lib/buildInfo.ts`) — if the live site shows an older number, the deploy is stale, not the code.
 
 ## Changelog
+
+### 0.4.3
+
+**Playlists rebuilt, JACo's songs get their own links, and effects you can hear.**
+
+- **The playlist UI is new.** Cards for the list screen (search, Public / On device filters, select-and-delete), one header for any playlist page, one dialog for creating, publishing and importing, a search box that adds songs without leaving the page, and up/down reordering that works with a thumb and a keyboard. The old screens were patched three times; they are replaced, not adjusted.
+- **A JACo's song has its own URL** at `/<user>/<song>`, exactly like any other song, and old `/artist/track` links still resolve (JACo's first, then SoundCloud).
+- **The author name knows which site it is on**: `/soundcloud/<artist>` for SoundCloud tracks, `/<name>` for JACo's accounts.
+- **Bass boost and reverb go much further**: 100 % bass is a +24 dB shelf plus a resonant 65 Hz kick, with a limiter so it stays musical; 100 % reverb is a full wet room. Percentages unchanged, ceilings audible.
+- **The visualiser follows the effects graph again** — it was tapping the audio element a second time, which throws, and died silently.
+- **The first press on a profile song has sound, and the second press pauses** instead of restarting.
+- **Songs you uploaded can be deleted**, from your profile and from the song page.
+- **The "unblocks" button no longer crashes the page**: every count is guarded and a failed lookup is a zero, not an exception.
+- **Fame is +10 for an accepted unblock, +1 for an accepted song** — all copy says so.
+- **JACo's icon has a transparent background**, and it is the only mark used (favicon, app icon, the wordmark).
+- **"Try: soundcloud.com/bfrend" is gone** from the main menu, and **"Jump back in" sits a little further right**.
+- Version 0.4.3.
 
 ### 0.4.2
 

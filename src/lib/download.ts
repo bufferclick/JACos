@@ -19,7 +19,7 @@
 import { buildAudioChain, type AudioSource } from './mediaSources';
 import { getCachedAudio } from './audioCache';
 import type { SCTrack } from './soundcloud';
-import { MAX_BASS, MAX_REVERB } from './audioEffects';
+import { bassKickDb, bassShelfDb, reverbDry, reverbWet } from './audioEffects';
 
 export type DownloadResult =
   | { ok: true; fromCache: boolean; bytes: number; speed?: number; pitch?: boolean }
@@ -136,7 +136,7 @@ function encodeWav(channels: Float32Array[], sampleRate: number): Blob {
 }
 
 /** A short decay-shaped noise tail — the same room the player uses. */
-function makeImpulse(ctx: BaseAudioContext, seconds = 2.2, decay = 2.6): AudioBuffer {
+function makeImpulse(ctx: BaseAudioContext, seconds = 3.1, decay = 2.1): AudioBuffer {
   const rate = ctx.sampleRate;
   const length = Math.floor(rate * seconds);
   const buffer = ctx.createBuffer(2, length, rate);
@@ -185,25 +185,42 @@ async function renderAtSpeed(
   let tail: AudioNode = offline.destination;
   const bass = offline.createBiquadFilter();
   bass.type = 'lowshelf';
-  bass.frequency.value = 90;
-  bass.gain.value = (Math.max(0, Math.min(MAX_BASS, effects.bass ?? 0)) / MAX_BASS) * 18;
+  bass.frequency.value = 110;
+  bass.gain.value = bassShelfDb(effects.bass ?? 0);
+  const kick = offline.createBiquadFilter();
+  kick.type = 'peaking';
+  kick.frequency.value = 65;
+  kick.Q.value = 0.9;
+  kick.gain.value = bassKickDb(effects.bass ?? 0);
   src.connect(bass);
+  bass.connect(kick);
 
-  const reverbAmount = Math.max(0, Math.min(MAX_REVERB, effects.reverb ?? 0)) / MAX_REVERB;
+  // A limiter of the same shape the player uses, so a downloaded bass-boosted
+  // file matches what was heard and does not clip on someone else's speakers.
+  const limiter = offline.createDynamicsCompressor();
+  limiter.threshold.value = -2;
+  limiter.knee.value = 0;
+  limiter.ratio.value = 20;
+  limiter.attack.value = 0.003;
+  limiter.release.value = 0.16;
+
+  const reverbAmount = reverbWet(effects.reverb ?? 0);
   if (reverbAmount > 0) {
     const dry = offline.createGain();
     const wet = offline.createGain();
     const convolver = offline.createConvolver();
     convolver.buffer = makeImpulse(offline);
-    dry.gain.value = 1 - reverbAmount * 0.25;
-    wet.gain.value = reverbAmount * 0.85;
-    bass.connect(dry);
-    dry.connect(offline.destination);
-    bass.connect(convolver);
+    dry.gain.value = reverbDry(effects.reverb ?? 0);
+    wet.gain.value = reverbAmount;
+    kick.connect(dry);
+    dry.connect(limiter);
+    kick.connect(convolver);
     convolver.connect(wet);
-    wet.connect(offline.destination);
+    wet.connect(limiter);
+    limiter.connect(tail);
   } else {
-    bass.connect(tail);
+    kick.connect(limiter);
+    limiter.connect(tail);
   }
 
   src.start(0);
@@ -241,7 +258,7 @@ export async function downloadTrack(
   }
 
   try {
-    onProgress?.(hasEffects ? `Rendering your custom version (${speed}×${(effects.bass ?? 0) > 0 ? `, bass +${Math.round(effects.bass ?? 0)} dB` : ''}${(effects.reverb ?? 0) > 0 ? `, reverb ${Math.round(effects.reverb ?? 0)}%` : ''})…` : `Re-rendering at ${speed}×…`);
+    onProgress?.(hasEffects ? `Rendering your custom version (${speed}×${(effects.bass ?? 0) > 0 ? `, bass ${Math.round(effects.bass ?? 0)} %` : ''}${(effects.reverb ?? 0) > 0 ? `, reverb ${Math.round(effects.reverb ?? 0)}%` : ''})…` : `Re-rendering at ${speed}×…`);
     const rendered = await renderAtSpeed(fetched.blob, speed, effects);
     const fxTag = hasEffects
       ? `${(effects.bass ?? 0) > 0 ? ` bass+${Math.round(effects.bass ?? 0)}` : ''}${(effects.reverb ?? 0) > 0 ? ` reverb${Math.round(effects.reverb ?? 0)}` : ''}`
