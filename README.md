@@ -2,7 +2,7 @@
 
 **Just Another Copy of Sweden's Soundcloud** — paste a public SoundCloud profile or playlist URL and stream what they publish, straight from SoundCloud's own CDN.
 
-[![version](https://img.shields.io/badge/version-0.2.7-ff5500.svg)](package.json)
+[![version](https://img.shields.io/badge/version-0.2.8-ff5500.svg)](package.json)
 [![license](https://img.shields.io/badge/license-MIT-ff5500.svg)](LICENSE)
 
 Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all audio belongs to its uploaders.
@@ -82,7 +82,22 @@ npx wrangler pages dev dist
 
 ## Routes
 
-Real paths, no `#`: `/`, `/search/<query>`, `/library`, `/likes`, `/recent`, `/playlists`, `/playlists/<id>`, `/playlist/<soundcloud-id>`, `/user/<permalink>`, `/public/<slug>`, `/signin`, and **`/<username>`** for JACo's accounts. A single path segment tries: account → public playlist → SoundCloud profile. Old `#/…` links are migrated silently on first load.
+Real paths, no `#`:
+
+| URL | What it is |
+| --- | --- |
+| `/` | Home |
+| `/search/<query>` | Search results |
+| `/library`, `/likes`, `/recent`, `/playlists` | Your library |
+| **`/<username>`** | A JACo's profile — always a profile, never a redirect |
+| `/<username>/most-played` | Every track you've played, with its play count |
+| **`/playlist/<slug>`** | A playlist: yours if it's on this device, otherwise the shared one |
+| `/playlist/<slug>/raw` | That playlist as plain text you can copy and paste back |
+| `/playlist/<soundcloud-id>` | A SoundCloud playlist |
+| `/soundcloud/<artist>`, `/soundcloud/<artist>/<track>` | SoundCloud content |
+| `/signin` | Sign up / sign in |
+
+`/most-played` and `/public/<slug>` still work — they redirect to the canonical `/…/most-played` and `/playlist/<slug>` — and old `#/…` links are migrated on first load. Old `/playlists/<id>` links resolve too.
 
 ## Accounts
 
@@ -99,6 +114,26 @@ Settings, **About**: version and build timestamp of the running build, GitHub li
 The version in the footer comes from `package.json` at build time (see `src/lib/buildInfo.ts`) — if the live site shows an older number, the deploy is stale, not the code.
 
 ## Changelog
+
+### 0.2.8
+
+**Playlist URLs, raw snapshots, and the end of the grey screen.**
+
+- **`/public/<name>` is gone as a concept.** Playlists are `/playlist/<slug>` — one URL space that answers your own playlist first and the shared one after, so a link works for whoever made it *and* whoever was sent it. `/public/<x>` is rewritten to `/playlist/<x>` in the address bar on arrival.
+- **`/<username>` is always a profile again.** It used to fall through to a published playlist with the same name, which is why `/buffer` looked like a playlist page and not a profile. No route redirects now: if there is no profile, the page says so and *offers* the same-named playlist as a link.
+- **`/playlist/<slug>/raw`** shows the playlist as plain text (or JSON): name, and one numbered line per track with title, artist, duration and id. It is the answer to "is this page being built from nothing?" — a playlist page is a lookup, and this is the lookup's source. Nothing in it expires.
+- **Dev mode when creating a playlist** — paste a raw block (or a JSON snapshot, a bare list of ids, or SoundCloud links) and the copy is rebuilt exactly: same tracks, same order. Because the text holds ids only, a copy taken today still rebuilds after any update or a full data wipe.
+- **`/<username>/most-played`**: every song with its play count. `/most-played` now rewrites to that address.
+- **"N online" actually falls.** Leaving is explicit — hiding or closing the tab sends a `jacos_leave` beacon — and the active window dropped from 70 s to 45 s, so a closed tab stops counting immediately instead of lingering for a minute.
+- **You can scroll to the bottom again.** The fixed player bar used to overlap the end of the page; the page now reserves its height, on desktop and above the phone tab bar.
+- **Timeline clicks never pause.** A track's waveform seeks; it no longer doubles as play/pause.
+- **Hovering a track's timeline shows the seconds** under the cursor.
+- **Visualiser fixed for real.** The two halves are mirrored — left channel growing left, right channel growing right, low frequencies at the seam — and mono uploads (most of SoundCloud) are detected and driven partly by RMS with a phase offset, so they no longer render as two identical, static clones.
+- **No more selection block.** Tabs, buttons, sliders and waveforms are chrome: no text selection, no drag highlight, no tap flash.
+- **Jump back in** shows Recently played once (it was twice), then Most played, queue and likes.
+- **Most played in the sidebar** under your library.
+- **A boot guard for grey screens**: if the app shell never mounts (a stale cached page pointing at deleted asset hashes), it clears the cached shell, unregisters the worker and reloads once; if that also fails it says so instead of showing an empty rectangle.
+- Version 0.2.8.
 
 ### 0.2.7
 

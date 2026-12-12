@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { getPublicProfile, type RemoteProfile, pullLibrary, updateProfile } from '../lib/supabase';
 import { currentUsername, isSignedIn } from '../lib/account';
 import { getPublicPlaylist } from '../lib/publicPlaylists';
+import { getLocalPlaylist } from '../lib/localLibrary';
 import { useDocumentTitle, navigate, soundcloudArtistPath, soundcloudTrackPath } from '../lib/router';
 import { toast } from '../lib/toast';
 import { fmtFullCount } from '../lib/format';
@@ -17,8 +18,10 @@ import { playlistSlug, type LocalPlaylist } from '../lib/localLibrary';
  * (a half grid when they've played fewer than four), likes, playlists and a
  * play counter. The owner additionally gets profile settings inline.
  *
- * The same path also serves public playlist links, so when no account matches
- * we fall back: public playlist → SoundCloud permalink → not found.
+ * A playlist no longer hijacks this path: `/<name>` is always an account, and
+ * `/playlist/<name>` is always a playlist. When no account matches, the page
+ * says so and *offers* the playlist with the same name instead of silently
+ * replacing the profile.
  */
 export default function AccountPage({ username }: { username: string }) {
   const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading');
@@ -30,6 +33,8 @@ export default function AccountPage({ username }: { username: string }) {
   const [displayName, setDisplayName] = useState('');
   const [bio, setBio] = useState('');
   const [isPublic, setIsPublic] = useState(true);
+  /** a playlist with the same name, offered as a link — never auto-redirected to */
+  const [sameName, setSameName] = useState<{ kind: 'local' | 'public'; slug: string } | null>(null);
   useDocumentTitle(username);
 
   const me = currentUsername();
@@ -43,13 +48,17 @@ export default function AccountPage({ username }: { username: string }) {
       const p = await getPublicProfile(username);
       if (cancelled) return;
       if (!p) {
-        // not an account — maybe a public playlist link, maybe a SoundCloud handle
-        const playlist = await getPublicPlaylist(username).catch(() => null);
-        if (cancelled) return;
-        if (playlist) {
-          navigate(`/public/${encodeURIComponent(username)}`, { replace: true });
+        // Not an account. Do NOT jump to a playlist with the same name — that
+        // is what made /buffer feel broken. Offer it as a choice instead.
+        const local = getLocalPlaylist(username);
+        if (local) {
+          if (!cancelled) setSameName({ kind: 'local', slug: username });
+          if (!cancelled) setState('missing');
           return;
         }
+        const playlist = await getPublicPlaylist(username).catch(() => null);
+        if (cancelled) return;
+        if (playlist) setSameName({ kind: 'public', slug: playlist.slug });
         setState('missing');
         return;
       }
@@ -110,9 +119,17 @@ export default function AccountPage({ username }: { username: string }) {
             Usernames are 2–24 characters: letters, digits and <code>. _ - ? !</code>, no spaces.
             {!isSignedIn() && <> Want it? <button className="linkish" onClick={() => navigate('/signin')}>Create an account</button>.</>}
           </p>
-          <a className="btn btn-outline btn-sm" href={`/soundcloud/${encodeURIComponent(username)}`}>
-            Look for “{username}” on SoundCloud instead
-          </a>
+          {sameName && (
+            <p className="empty-aside">
+              There is a <strong>playlist</strong> called “{username}” though —{' '}
+              <a className="linkish" href={`/playlist/${encodeURIComponent(sameName.slug)}`}>open /playlist/{sameName.slug}</a>.
+            </p>
+          )}
+          <div className="empty-actions">
+            <a className="btn btn-outline btn-sm" href={`/soundcloud/${encodeURIComponent(username)}`}>
+              Look for “{username}” on SoundCloud instead
+            </a>
+          </div>
         </div>
       </div>
     );
@@ -177,7 +194,9 @@ export default function AccountPage({ username }: { username: string }) {
       <section className="account-section" aria-label="Most played">
         <div className="section-head">
           <h2>Most played</h2>
-          <span className="section-note">Top {Math.max(1, topTracks.length)} of {fmtFullCount(plays)} play{plays === 1 ? '' : 's'}</span>
+          <a className="section-link" href={`/${encodeURIComponent(profile.username)}/most-played`}>
+            See every song and its play count
+          </a>
         </div>
         {topTracks.length === 0 ? (
           <div className="empty-panel">

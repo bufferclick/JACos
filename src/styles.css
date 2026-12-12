@@ -2144,13 +2144,22 @@ a.track-title:hover { color: var(--orange); text-decoration: underline; text-und
 /* Never paint a slab of orange behind the player bar or a slider. The browser
    highlights a range input while it is being dragged, which is what showed up
    as a big selected block under the timeline. */
-::selection { background: rgba(255, 85, 0, .28); color: inherit; }
-.pb-seek, .pb-seek * , .pb-seek-input,
-.volume-slider, .speed-slider { background: transparent !important; }
-.pb-seek-input::-moz-range-track { background: transparent; }
-.pb-seek-input::-webkit-slider-runnable-track { background: transparent; }
-.pb-seek { user-select: none; -webkit-user-select: none; }
-.pb-seek * { user-select: none; }
+::selection { background: rgba(255, 85, 0, .22); color: inherit; }
+
+/* Anything you press, drag or scrub is chrome, not text: no highlight, no
+   text cursor, no orange sludge behind it. Only real prose stays selectable. */
+.pb-seek, .pb-seek *, .pb-seek-input,
+.waveform, .waveform *,
+.volume-slider, .speed-slider,
+.tabs, .tab, .tab *,
+.btn, .icon-btn, .badge-btn, .rail-link, .shelf-card, .card-play,
+.pb-controls, .pb-icon, .track-actions, .playerbar button,
+.nlp-dev-toggle, .active-sessions, .wipe-option, .most-played-rank {
+  user-select: none; -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.waveform { touch-action: none; }
+.tab::-moz-selection, .tab::selection { background: transparent; }
 
 /* The player bar and its popovers sit on a translucent plate so the page shows
    through instead of a hard black band. */
@@ -2230,3 +2239,87 @@ a.track-title:hover { color: var(--orange); text-decoration: underline; text-und
 .wipe-option input { margin-top: 2px; accent-color: var(--orange); }
 .wipe-option strong { display: block; font-size: 12.5px; color: var(--text); }
 .wipe-option-desc { display: block; margin-top: 2px; font-size: 11.5px; line-height: 1.5; color: var(--text-secondary); }
+
+/* ==========================================================================
+   v0.2.8 — playlist URLs, raw snapshots, dev mode, scroll clearance
+   ========================================================================== */
+
+/* ---- room to scroll ----
+   The fixed player bar (64px) + phone tab bar (56px) used to overlap the end of
+   the page, so the last row and the footer could never be scrolled to. The
+   page now reserves the bar's height plus breathing room on every route. */
+:root {
+  --playerbar-h: 64px;
+  --tabbar-h: 0px;
+}
+body { padding-bottom: 0; }
+.page { padding-bottom: calc(var(--playerbar-h) + 48px); }
+body:not(.has-player) .page { padding-bottom: 48px; }
+.app-main { padding-bottom: 0; }
+body.has-player .app-main { padding-bottom: 0; }
+.footer { padding-bottom: calc(var(--playerbar-h) + 24px); }
+body:not(.has-player) .footer { padding-bottom: 24px; }
+@media (max-width: 1023px) {
+  :root { --tabbar-h: 56px; }
+  .page { padding-bottom: calc(var(--playerbar-h) + var(--tabbar-h) + 40px); }
+  body:not(.has-player) .page { padding-bottom: calc(var(--tabbar-h) + 32px); }
+}
+
+/* ---- hover clock on a row's waveform ---- */
+.waveform { position: relative; cursor: pointer; }
+.wave-hover {
+  position: absolute; bottom: 100%; margin-bottom: 4px;
+  transform: translateX(-50%);
+  padding: 1px 6px; border-radius: 4px;
+  background: rgba(20, 20, 20, .92); color: #fff;
+  font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums;
+  white-space: nowrap; pointer-events: none; z-index: 4;
+}
+.track-wave { position: relative; }
+
+/* ---- page eyebrow ---- */
+.page-eyebrow {
+  margin: 0 0 2px; font-size: 11px; font-weight: 800; letter-spacing: .09em;
+  text-transform: uppercase; color: var(--text-faint);
+}
+
+/* ---- /playlist/<slug>/raw ---- */
+.raw-page .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.raw-box {
+  width: 100%; display: block; margin: 8px 0 14px;
+  padding: 16px 18px; border-radius: 10px;
+  border: 1px solid var(--border); background: var(--panel);
+  color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px; line-height: 1.65; resize: vertical;
+  white-space: pre; overflow-x: auto; tab-size: 2;
+}
+.raw-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+
+/* ---- dev mode (New playlist) ---- */
+.nlp-dev-toggle {
+  display: flex; align-items: center; gap: 8px;
+  margin: 14px 0 4px; padding: 8px 12px; width: 100%;
+  border: 1px dashed var(--border); border-radius: 8px;
+  background: transparent; color: var(--text-secondary);
+  font-size: 12px; font-weight: 700; text-align: left; cursor: pointer;
+}
+.nlp-dev-toggle:hover { color: var(--text); border-color: var(--text-faint); }
+.nlp-dev-toggle.is-on { border-style: solid; border-color: var(--orange); color: var(--orange); background: var(--orange-tint); }
+.nlp-dev-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: .7; }
+.nlp-dev { margin: 8px 0 6px; }
+.nlp-dev-help { margin: 0 0 8px; font-size: 11.5px; line-height: 1.6; color: var(--text-secondary); }
+.nlp-dev-help code { font-size: 11px; }
+.nlp-dev-input {
+  width: 100%; padding: 10px 12px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--bg); color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px; line-height: 1.6; resize: vertical;
+}
+.nlp-dev-status { margin: 6px 0 0; font-size: 11.5px; color: var(--text-faint); }
+.nlp-dev-status.is-ok { color: #37b26b; }
+.nlp-dev-status.is-bad { color: var(--orange); }
+
+/* empty-state extras (a second action, or a "same name, different thing" note) */
+.empty-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+.empty-aside { margin: 0 0 12px; font-size: 13px; color: var(--text-secondary); }
+.empty-aside a { color: var(--orange); }

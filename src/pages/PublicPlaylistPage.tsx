@@ -16,7 +16,7 @@ import { hashPlaylistId } from '../lib/localLibrary';
  * If the slug doesn't exist, we bounce to the SoundCloud resolver so bare
  * URLs like /bfrend keep working.
  */
-export default function PublicPlaylistPage({ slug }: { slug: string }) {
+export default function PublicPlaylistPage({ slug, initial }: { slug: string; initial?: PublicPlaylist }) {
   const [state, setState] = useState<
     | { status: 'loading' }
     | { status: 'missing' }
@@ -29,7 +29,7 @@ export default function PublicPlaylistPage({ slug }: { slug: string }) {
     let alive = true;
     (async () => {
       setState({ status: 'loading' });
-      const playlist = await getPublicPlaylist(slug);
+      const playlist = initial ?? (await getPublicPlaylist(slug));
       if (!alive) return;
       if (!playlist) {
         setState({ status: 'missing' });
@@ -50,14 +50,9 @@ export default function PublicPlaylistPage({ slug }: { slug: string }) {
     return () => {
       alive = false;
     };
+    // `initial` only ever arrives with the same slug; it is not a dependency
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug]);
-
-  // missing slug → try SoundCloud (bare links like /bfrend land here)
-  useEffect(() => {
-    if (state.status !== 'missing') return;
-    const t = window.setTimeout(() => navigate(`/resolve/${encodeURIComponent(slug)}`), 1200);
-    return () => window.clearTimeout(t);
-  }, [state.status, slug]);
 
   const sourceId = hashPlaylistId(`public:${slug}`);
   const isThisList = source?.type === 'local' && source.id === sourceId;
@@ -110,11 +105,17 @@ export default function PublicPlaylistPage({ slug }: { slug: string }) {
     return (
       <div className="page container">
         <div className="empty-panel" style={{ marginTop: 48 }}>
-          <h2>No public playlist at “{slug}”</h2>
-          <p>It may have been made private — or it might be a SoundCloud link. Taking you to SoundCloud…</p>
-          <button className="btn btn-orange-solid btn-sm" onClick={() => navigate(`/resolve/${encodeURIComponent(slug)}`)}>
-            Search SoundCloud for “{slug}”
-          </button>
+          <h2>No playlist at “{slug}”</h2>
+          <p>
+            It may have been made private, or it belongs to someone else’s account. Nothing is broken — there is
+            simply no playlist here.
+          </p>
+          <div className="empty-actions">
+            <a className="btn btn-orange-solid btn-sm" href="/playlists">Your playlists</a>
+            <a className="btn btn-outline btn-sm" href={`/soundcloud/${encodeURIComponent(slug)}`}>
+              Look for “{slug}” on SoundCloud
+            </a>
+          </div>
         </div>
       </div>
     );
@@ -124,7 +125,7 @@ export default function PublicPlaylistPage({ slug }: { slug: string }) {
   const total = tracks.reduce((sum, t) => sum + (t.duration || 0), 0);
   const firstArt = playlist.tracks[0]?.artwork_url;
   const art = artwork(firstArt, 't500x500');
-  const shareUrl = `https://jac-os.pages.dev/${playlist.slug}`;
+  const shareUrl = `https://jac-os.pages.dev/playlist/${playlist.slug}`;
 
   const copyLink = async () => {
     try {
@@ -172,7 +173,7 @@ export default function PublicPlaylistPage({ slug }: { slug: string }) {
         </div>
         <div className="playlist-links">
           <button className="linkish" onClick={() => void copyLink()}>Copy link</button>
-          <span className="slug-line" title={shareUrl}>{shareUrl.replace('https://', '')}</span>
+          <a className="linkish" href={`/playlist/${encodeURIComponent(playlist.slug)}/raw`}>Raw text</a>
         </div>
       </aside>
 

@@ -24,6 +24,8 @@ export default function Waveform({
   const bars = useMemo(() => waveformBars(trackId, barCount), [trackId, barCount]);
   const { audio, seekTo, duration } = usePlayer();
   const [progress, setProgress] = useState(0);
+  // seconds under the cursor, so the row's timeline answers "where am I?"
+  const [hover, setHover] = useState<{ x: number; t: number } | null>(null);
   const rafRef = useRef<number>(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const draggingRef = useRef(false);
@@ -69,16 +71,34 @@ export default function Waveform({
   const onPointerUp = () => {
     draggingRef.current = false;
   };
+  const durationForHover = (): number => (Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : duration);
+  const onHover = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = durationForHover();
+    const rect = rootRef.current?.getBoundingClientRect();
+    if (!rect || rect.width === 0) return;
+    const x = Math.min(rect.width, Math.max(0, e.clientX - rect.left));
+    setHover({ x, t: (x / rect.width) * d });
+  };
 
   const playedWidth = W * progress;
+  const clock = (seconds: number): string => {
+    const s = Math.max(0, Math.floor(seconds || 0));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  };
 
   return (
     <div
       ref={rootRef}
       className={`waveform ${live ? 'is-live' : ''} ${className}`}
       style={{ height }}
+      /* a seek is a seek: the row's play/pause must never fire from here */
+      data-no-play=""
       onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
+      onPointerMove={(e) => {
+        onHover(e);
+        onPointerMove(e);
+      }}
+      onPointerLeave={() => setHover(null)}
       onPointerUp={onPointerUp}
       role={live ? 'slider' : undefined}
       aria-label={live ? 'Seek' : undefined}
@@ -103,6 +123,11 @@ export default function Waveform({
           })}
         </g>
       </svg>
+      {hover && durationForHover() > 0 && (
+        <span className="wave-hover" style={{ left: `${hover.x}px` }} aria-hidden="true">
+          {clock(hover.t)}
+        </span>
+      )}
     </div>
   );
 }

@@ -41,7 +41,8 @@ export default function NavRail() {
     route.name === 'library' ||
     route.name === 'likes' ||
     route.name === 'playlists' ||
-    route.name === 'recent';
+    route.name === 'recent' ||
+    route.name === 'mostplayed';
 
   return (
     <aside className="rail" aria-label="Browse and your library">
@@ -78,6 +79,12 @@ export default function NavRail() {
             <path d="M10 6v4.4l2.8 1.8" />
           </svg>
           <span>Recently played</span>
+        </a>
+        <a className={`rail-link rail-link-sm${route.name === 'mostplayed' ? ' is-active' : ''}`} href={me ? `/${encodeURIComponent(me)}/most-played` : '/most-played'}>
+          <svg width={18} height={18} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M3 14.5V9.2M7.6 14.5V5.4M12.2 14.5v-3.6M16.8 14.5V7" />
+          </svg>
+          <span>Most played</span>
         </a>
       </div>
 

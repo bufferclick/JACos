@@ -137,7 +137,7 @@ export default function TrackRow({
           <button className="track-title" onClick={onPlay} title={track.title}>{track.title}</button>
         )}
 
-        <div className="track-wave">
+        <div className="track-wave" data-no-play>
           <Waveform trackId={track.id} barCount={128} height={44} live={active} />
           <span className="track-wave-time">{fmtDuration(track.duration)}</span>
         </div>

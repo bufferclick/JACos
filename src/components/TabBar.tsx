@@ -13,7 +13,10 @@ export default function TabBar() {
     route.name === 'likes' ||
     route.name === 'playlists' ||
     route.name === 'localplaylist' ||
-    route.name === 'publicplaylist';
+    route.name === 'publicplaylist' ||
+    route.name === 'anyplaylist' ||
+    route.name === 'mostplayed' ||
+    route.name === 'recent';
 
   const tabs = [
     { key: 'home', href: '/', label: 'Home', icon: <HomeIcon size={22} />, active: route.name === 'home' },

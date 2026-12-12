@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getMostPlayed, onLocalLibraryChange, totalQualifiedPlays } from '../lib/localLibrary';
 import { usePlayer } from '../state/PlayerContext';
-import { useDocumentTitle } from '../lib/router';
+import { navigate, useDocumentTitle } from '../lib/router';
+import { currentUsername } from '../lib/account';
 import { fmtFullCount } from '../lib/format';
 import TrackRow from '../components/TrackRow';
 
@@ -11,15 +12,27 @@ import TrackRow from '../components/TrackRow';
  *
  * Only *qualified* plays count: at least half the track had to actually be
  * heard. Dragging the timeline to the end does not count, by design.
+ *
+ * The canonical URL is `/<username>/most-played`; `/most-played` is shorthand
+ * that reads this device's counts. Asking for someone else's list says so
+ * plainly instead of silently showing yours.
  */
-export default function MostPlayedPage() {
+export default function MostPlayedPage({ username }: { username?: string }) {
   const [tick, setTick] = useState(0);
   const { playQueue } = usePlayer();
-  useDocumentTitle('Most played');
+  const me = currentUsername();
+  useDocumentTitle(username ? `${username} — most played` : 'Most played');
+  const isSomeoneElse = !!username && !!me && username.toLowerCase() !== me.toLowerCase();
+
+  // `/most-played` is shorthand; the address should read `/<you>/most-played`
+  useEffect(() => {
+    if (username || !me) return;
+    window.history.replaceState(null, '', `/${encodeURIComponent(me)}/most-played`);
+  }, [username, me]);
 
   useEffect(() => onLocalLibraryChange(() => setTick((t) => t + 1)), []);
 
-  const rows = useMemo(() => getMostPlayed(), [tick]);
+  const rows = useMemo(() => (isSomeoneElse ? [] : getMostPlayed()), [tick, isSomeoneElse]);
   const tracks = useMemo(() => rows.map((r) => r.track), [rows]);
   const total = useMemo(() => totalQualifiedPlays(), [tick]);
 
@@ -27,6 +40,7 @@ export default function MostPlayedPage() {
     <div className="page container">
       <header className="page-head">
         <div>
+          <p className="page-eyebrow">{isSomeoneElse || (username && me) ? `/${username}` : 'Your listening'}</p>
           <h1 className="page-title">Most played</h1>
           <p className="page-sub">
             {rows.length === 0
@@ -46,7 +60,15 @@ export default function MostPlayedPage() {
         )}
       </header>
 
-      {rows.length === 0 ? (
+      {isSomeoneElse ? (
+        <div className="empty-panel">
+          <h2>@{username}&rsquo;s most played is theirs to see</h2>
+          <p>Play counts live in your own library. Here is yours instead.</p>
+          <button className="btn btn-orange-solid btn-sm" onClick={() => navigate('/most-played')}>
+            My most played
+          </button>
+        </div>
+      ) : rows.length === 0 ? (
         <div className="empty-panel">
           <h2>No plays counted yet</h2>
           <p>

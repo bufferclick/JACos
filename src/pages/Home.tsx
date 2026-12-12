@@ -6,6 +6,7 @@ import { getFollowedArtists, getLikedTracks, getRecentlyPlayed,
 import { usePlayer } from '../state/PlayerContext';
 import { fmtDuration } from '../lib/format';
 import { navigate, openSettings } from '../lib/router';
+import { currentUsername } from '../lib/account';
 import { toast } from '../lib/toast';
 import { readJSON } from '../lib/storage';
 import Logo from '../components/Logo';
@@ -28,6 +29,7 @@ export default function Home() {
   const [feedState, setFeedState] = useState<'idle' | 'loading' | 'error'>('idle');
   const [tick, setTick] = useState(0);
   const { playQueue, current, status } = usePlayer();
+  const me = currentUsername();
 
   useEffect(() => {
     setRecents(readJSON<RecentUser[]>('recent', []));
@@ -247,7 +249,7 @@ export default function Home() {
               </a>
             )}
             {mostPlayed.length > 0 && (
-              <a className="shelf-card" href="/most-played">
+              <a className="shelf-card" href={me ? `/${encodeURIComponent(me)}/most-played` : '/most-played'}>
                 <span className="shelf-art">
                   {artwork(mostPlayed[0].track.artwork_url, 't200x200') ? (
                     <img src={artwork(mostPlayed[0].track.artwork_url, 't200x200') ?? ''} alt="" loading="lazy" />
@@ -271,24 +273,6 @@ export default function Home() {
                   <span className="shelf-sub">{queued.length} queued track{queued.length === 1 ? '' : 's'}</span>
                 </span>
               </button>
-            )}
-            {recentTracks.length > 0 && (
-              /* the card opens the full Recently played page, where a play button
-                 starts the whole list — pressing the shelf used to jump straight
-                 into playback and felt like it ignored the click */
-              <a className="shelf-card" href="/recent">
-                <span className="shelf-art">
-                  {artwork(recentTracks[0].artwork_url, 't200x200') ? (
-                    <img src={artwork(recentTracks[0].artwork_url, 't200x200') ?? ''} alt="" loading="lazy" />
-                  ) : (
-                    <span className="shelf-art-fallback" aria-hidden="true">♪</span>
-                  )}
-                </span>
-                <span className="shelf-meta">
-                  <span className="shelf-title">Recently played</span>
-                  <span className="shelf-sub">{recentTracks.length} track{recentTracks.length === 1 ? '' : 's'}</span>
-                </span>
-              </a>
             )}
             {liked.length > 0 && (
               <a className="shelf-card" href="/likes">
