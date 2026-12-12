@@ -3393,3 +3393,51 @@ body.has-player .footer { padding-bottom: calc(var(--playerbar-h) + var(--tabbar
   display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
   gap: 8px; overflow-y: auto; scrollbar-gutter: auto;
 }
+
+/* ==========================================================================
+   v0.4.5 — playlist page: one front section, then the tracklist
+   The old page was 312px of artwork + title + a stack of buttons on the left
+   and rows on the right, with no shared top edge: it read as two pages glued
+   together. It is now a single block — artwork, title, facts and actions side
+   by side — with the tracklist as one full-width list under it.
+   ========================================================================== */
+.playlist-page { padding-top: 24px; }
+.playlist-front {
+  display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 28px;
+  align-items: start; padding: 22px; border-radius: 14px;
+  background: var(--panel); border: 1px solid var(--border-soft);
+}
+.playlist-front .playlist-side { position: static; display: contents; }
+/* artwork owns the left column; title, facts, actions and links stack beside it */
+.playlist-front .playlist-art {
+  grid-column: 1; grid-row: 1 / span 8; align-self: start;
+  border-radius: 10px; box-shadow: var(--shadow-card);
+}
+.playlist-front .playlist-side > *:not(.playlist-art) { grid-column: 2; }
+.playlist-front .playlist-art-play { width: 58px; height: 58px; }
+.playlist-front .playlist-title { margin: 0 0 2px; font-size: clamp(24px, 3vw, 34px); line-height: 1.15; }
+.playlist-front .playlist-stats { margin-top: 10px; }
+.playlist-front .playlist-cta {
+  display: flex; flex-direction: row; flex-wrap: wrap; gap: 8px; margin-top: 18px;
+}
+.playlist-front .playlist-cta .btn { width: auto; min-width: 132px; }
+.playlist-front .playlist-links {
+  display: flex; flex-wrap: wrap; gap: 16px; margin-top: 14px;
+  padding-top: 12px; border-top: 1px solid var(--border-soft);
+}
+.playlist-front .rename-row { margin-top: 0; }
+
+/* everything after the front block is a normal full-width list */
+.playlist-page .playlist-main { margin-top: 22px; }
+.playlist-page .playlist-main .track-row:first-child { border-top-left-radius: 10px; border-top-right-radius: 10px; }
+.playlist-page .reorder-hint { margin: 0 0 12px; }
+.playlist-page .empty-panel { margin-top: 4px; }
+.playlist-page .list-note { margin-top: 14px; }
+
+@media (max-width: 860px) {
+  .playlist-front { grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 16px; }
+  .playlist-front .playlist-art { grid-column: 1; grid-row: auto; width: min(62vw, 240px); }
+  .playlist-front .playlist-side > *:not(.playlist-art) { grid-column: 1; }
+  .playlist-front .playlist-cta { flex-direction: column; }
+  .playlist-front .playlist-cta .btn { width: 100%; }
+}

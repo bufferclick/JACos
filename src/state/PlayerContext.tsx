@@ -11,7 +11,7 @@ import {
 import type Hls from 'hls.js';
 import { getTrackById, hydrateTrack, type SCTrack } from '../lib/soundcloud';
 import { toast } from '../lib/toast';
-import { applyEffects, attachEffects, cutEffects, DEFAULT_EFFECTS, isNeutral, MAX_BASS, MAX_REVERB, resumeEffects, resumeEffectsAsync, type TrackEffects } from '../lib/audioEffects';
+import { applyEffects, attachEffects, cutEffects, DEFAULT_EFFECTS, isNeutral, MAX_BASS, MAX_REVERB, resumeEffects, resumeEffectsAsync, detachEffects, effectAnalysers, type TrackEffects } from '../lib/audioEffects';
 import { readString, writeString } from '../lib/storage';
 import {
   recordQualifiedPlay,
@@ -26,7 +26,7 @@ import {
   clearResumeEntry,
 } from '../lib/localLibrary';
 import { getMirrorUrl, soundCloudHasStream } from '../lib/mirrors';
-import { recordPlayForAccount } from '../lib/account';
+import { isSignedIn, recordPlayForAccount } from '../lib/account';
 import { getCachedAudio, putCachedAudio, removeCachedAudio } from '../lib/audioCache';
 import { getUnblockedVersions, songToTrack } from '../lib/jacosSongs';
 import { buildAudioChain, cacheTrackAudio, forgetTrackSource, rememberSourceResult, type AudioSource } from '../lib/mediaSources';
@@ -546,6 +546,25 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setErrorMessage(null);
       setDuration((track.duration || 0) / 1000);
 
+      /**
+       * Is this element already pointed at the source we just attached?
+       *
+       * A load that raced another one (our own probe, a stop, a second press)
+       * can be left with `src === ""`; `play()` then rejects with NotSupportedError
+       * and the whole press looks like "nothing happens, press again". Re-arming
+       * once is cheap and turns that into a normal play.
+       */
+      const rearm = async () => {
+        const src = audio.currentSrc || audio.getAttribute('src') || '';
+        if (src) return;
+        const chain = await buildAudioChain(track).catch(() => []);
+        const first = chain[0];
+        if (!first) throw new Error('lost the stream while preparing it');
+        const url = await first.resolveUrl();
+        activeKeyRef.current = first.key;
+        await attachSource(track, url, first.kind, first.key, token, skip, attempt, opts.patient === true);
+      };
+
       const play = async (override?: { startAt?: number }) => {
         try {
           // the effect chain must be running before sound goes through it, and
@@ -555,7 +574,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           attachEffects(audio);
           resumeEffects();
           await resumeEffectsAsync();
-          await audio.play();
+          try {
+            await audio.play();
+          } catch (playErr) {
+            const name = playErr instanceof Error ? playErr.name : '';
+            // Nothing attached (raced load) and not an autoplay refusal → re-arm.
+            if ((name === 'NotSupportedError' || name === 'AbortError') && !isAutoplayBlock(playErr)) {
+              await rearm();
+              await resumeEffectsAsync();
+              await audio.play();
+            } else {
+              throw playErr;
+            }
+          }
           const startAt = override?.startAt ?? opts.startAt;
           if (typeof startAt === 'number' && startAt > 1) {
             const at = startAt;
@@ -990,7 +1021,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const t = currentTrackRef.current;
       if (!t || !Number.isFinite(audio.currentTime) || audio.currentTime < 5) return;
       if (audio.ended) return;
-      saveResumeEntry(t.id, audio.currentTime, Number.isFinite(audio.duration) ? audio.duration : (t.duration || 0) / 1000);
+      saveResumeEntry(
+        t.id,
+        audio.currentTime,
+        Number.isFinite(audio.duration) ? audio.duration : (t.duration || 0) / 1000,
+        t,
+      );
     };
     const timer = window.setInterval(save, 1_000);
     window.addEventListener('pagehide', save);
@@ -1055,7 +1091,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       return;
     }
     try {
-      const track = await getTrackById(entry.trackId).catch(() => null);
+      // Prefer the stored copy: a JACo's upload cannot be looked up on
+      // SoundCloud at all, and its id is negative, so the old lookup always
+      // failed for exactly the songs that most needed restoring.
+      const stored = entry.track && entry.track.id === entry.trackId ? entry.track : null;
+      const track = stored ?? (await getTrackById(entry.trackId).catch(() => null));
       if (!track) return;
       setCurrent(track);
       currentTrackRef.current = track;
@@ -1070,7 +1110,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setPendingStart(at);
       setQueue([track]);
       setIndex(0);
-      setSource({ type: 'single', title: 'Resumed' });
+      setSource({ type: 'single', id: track.id, title: 'Resumed' });
       // load the audio (paused) so seeking and the duration are real
       void primeAt(track, at);
     } catch {
@@ -1311,6 +1351,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       lastProgressRef.current = Date.now();
     };
     const onPause = () => setStatus((s) => (s === 'loading' ? s : 'paused'));
+    /**
+     * Playing but producing nothing.
+     *
+     * A cross-origin media element routed through Web Audio without CORS plays
+     * silently: the element's clock runs and the graph outputs zeros. If the
+     * song is making progress but the analysers see nothing for a few seconds,
+     * take the element out of the effects graph for this session and reload the
+     * source plainly — audible without the shelf beats silent with it.
+     */
+    const silenceFrames = { count: 0, reloaded: false };
     const onProgress = () => {
       lastProgressRef.current = Date.now();
     };
@@ -1324,6 +1374,28 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const t = currentTrackRef.current;
       if (!t || attemptingRef.current) return;
       if (audio.paused || audio.ended || audio.readyState === 0) return;
+      // silence check: the clock advances, the graph sees nothing
+      if (!audio.paused && !silenceFrames.reloaded && audio.currentTime > 2) {
+        const reading = effectAnalysers();
+        if (reading) {
+          const buf = new Uint8Array(reading.mono.frequencyBinCount);
+          reading.mono.getByteFrequencyData(buf as Uint8Array<ArrayBuffer>);
+          let peak = 0;
+          for (let i = 0; i < buf.length; i += 4) peak = Math.max(peak, buf[i]);
+          silenceFrames.count = peak > 0 ? 0 : silenceFrames.count + 1;
+          if (silenceFrames.count >= 3) {
+            // Three quiet checks (~15 s) while the song moves: the graph is not
+            // carrying this sound. Play it plainly instead of silently.
+            silenceFrames.reloaded = true;
+            silenceFrames.count = 0;
+            detachEffects(audio);
+            const at = audio.currentTime;
+            toast('Sound was being swallowed by the effects — playing it directly.', { ttl: 6000 });
+            void loadRef.current(t, { startAt: at, attempt: fallbackDepthRef.current });
+          }
+        }
+      }
+
       const idle = Date.now() - lastProgressRef.current;
       if (Number.isFinite(audio.currentTime) && idle > STALL_TIMEOUT_MS) {
         lastProgressRef.current = Date.now();
@@ -1486,8 +1558,24 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     // Restoring where you were is the default (the user asked for exactly this:
     // refresh → same track, same second, paused). Settings can still turn it off.
     if (readString('resume_on') === '0') return;
-    const timer = window.setTimeout(() => void resumeLastSession(), 350);
-    return () => window.clearTimeout(timer);
+    const boot = () => void resumeLastSession();
+
+    // Wait for the saved session to come back before deciding there was no
+    // last session: `initAccount()` restores it asynchronously and swaps the
+    // per-account library in. Booting in 350 ms meant a refresh while signed in
+    // read the *guest* library, found no resume entry, and forgot the song.
+    let waited = 0;
+    const tick = window.setInterval(() => {
+      waited += 250;
+      const hasSession = isSignedIn();
+      if (hasSession || waited >= 4_000) {
+        window.clearInterval(tick);
+        // one more beat so the account's snapshot is applied
+        window.setTimeout(boot, 300);
+      }
+    }, 250);
+
+    return () => window.clearInterval(tick);
   }, [resumeLastSession]);
 
   const value: PlayerContextValue = {

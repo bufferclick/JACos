@@ -421,17 +421,35 @@ export interface ResumeEntry {
   /** seconds */
   duration: number;
   updatedAt: number;
+  /**
+   * The track itself.
+   *
+   * A JACo's upload has a negative id that SoundCloud has never heard of, so
+   * looking it up by id after a refresh silently failed and the bar came back
+   * empty — the "it doesn't remember what I was listening to" bug. Keeping the
+   * slimmed track with the entry means any song, ours or theirs, comes back.
+   */
+  track?: SCTrack;
 }
 
 export function getResumeEntry(): ResumeEntry | null {
   const entry = readJSON<ResumeEntry | null>(RESUME_KEY, null);
   if (!entry || typeof entry.trackId !== 'number' || !Number.isFinite(entry.position)) return null;
+  if (entry.track && typeof entry.track.id !== 'number') delete entry.track;
   return entry;
 }
 
-export function saveResumeEntry(trackId: number, position: number, duration: number): void {
+export function saveResumeEntry(trackId: number, position: number, duration: number, track?: SCTrack | null): void {
   if (!Number.isFinite(trackId) || !Number.isFinite(position)) return;
-  writeJSON(RESUME_KEY, { trackId, position, duration, updatedAt: Date.now() } satisfies ResumeEntry);
+  const entry: ResumeEntry = { trackId, position, duration, updatedAt: Date.now() };
+  const source = track ?? null;
+  if (source && source.id === trackId) entry.track = slimForStorage(source);
+  else {
+    // keep whatever we already stored for this track (the caller may not have it)
+    const prev = readJSON<ResumeEntry | null>(RESUME_KEY, null);
+    if (prev?.trackId === trackId && prev.track) entry.track = prev.track;
+  }
+  writeJSON(RESUME_KEY, entry);
 }
 
 export function clearResumeEntry(): void {

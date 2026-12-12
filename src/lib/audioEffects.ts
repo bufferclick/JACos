@@ -98,6 +98,8 @@ interface Graph {
 
 let graph: Graph | null = null;
 let impulse: AudioBuffer | null = null;
+/** set when the element had to be taken back out of the graph (see below) */
+let bypassed = false;
 /** last settings applied, so resuming restores exactly them */
 let currentEffects: TrackEffects = { ...DEFAULT_EFFECTS };
 
@@ -123,6 +125,7 @@ function makeImpulse(ctx: AudioContext, seconds = 3.1, decay = 2.1): AudioBuffer
  */
 export function attachEffects(audio: HTMLAudioElement): Graph | null {
   if (graph) return graph;
+  if (bypassed) return null;
   try {
     const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctor) return null;
@@ -210,7 +213,7 @@ export function attachEffects(audio: HTMLAudioElement): Graph | null {
 /** Apply one track's settings. Silently does nothing without Web Audio. */
 export function applyEffects(effects: TrackEffects): void {
   currentEffects = { ...effects };
-  if (!graph) return;
+  if (!graph || bypassed) return;
   // An AudioContext created before the first gesture starts *suspended*, and a
   // suspended context silences everything routed through it — including a song
   // that is otherwise playing. Resuming here (from play/pause/seek handlers,
@@ -270,7 +273,7 @@ export function effectAnalysers(): {
   right: AnalyserNode;
   mono: AnalyserNode;
 } | null {
-  if (!graph) return null;
+  if (!graph || bypassed) return null;
   return { ctx: graph.ctx, left: graph.analyserL, right: graph.analyserR, mono: graph.analyser };
 }
 
@@ -300,4 +303,33 @@ export async function resumeEffectsAsync(): Promise<void> {
       /* autoplay policy — the next gesture will do it */
     }
   }
+}
+
+/**
+ * Take the audio element back out of the effects graph.
+ *
+ * `createMediaElementSource` cannot be undone, but it can be **bypassed**: the
+ * element is re-attached to the destination directly, so sound comes out
+ * untouched. That is the last resort when the graph is producing silence for
+ * something that is definitely playing (media fetched without CORS is the usual
+ * cause) — plain sound beats a silent "enhanced" one.
+ *
+ * The graph itself is kept alive so a later track can still use it.
+ */
+export function detachEffects(audio: HTMLAudioElement): void {
+  if (!graph) return;
+  bypassed = true;
+  try {
+    graph.source.disconnect();
+    graph.source.connect(graph.ctx.destination);
+    void graph.ctx.resume().catch(() => undefined);
+  } catch {
+    /* nothing to bypass — plain playback continues */
+  }
+  void audio;
+}
+
+/** True after `detachEffects` — the analysers no longer receive audio. */
+export function effectsBypassed(): boolean {
+  return bypassed;
 }

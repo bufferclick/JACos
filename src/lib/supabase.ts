@@ -257,6 +257,18 @@ export async function adoptRefreshToken(refreshToken: string): Promise<boolean> 
   }
 }
 
+/** Refresh unconditionally — for calls that must not use a stale identity. */
+export async function forceRefreshSession(): Promise<boolean> {
+  if (!session) return false;
+  try {
+    const data = await authFetch('/token?grant_type=refresh_token', { refresh_token: session.refresh_token });
+    persist(toSession(data));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function refreshSession(): Promise<boolean> {
   if (!session) return false;
   if (session.expires_at > Date.now()) return true;
@@ -315,7 +327,29 @@ export interface RemoteProfile {
  * from the JWT, so this cannot be triggered by anyone else even with the URL.
  */
 export async function ownerWipeDatabase(confirm: string): Promise<Record<string, number>> {
-  return rpc<Record<string, number>>('jacos_owner_wipe', { p_confirm: confirm });
+  // A wipe is the one call that must not be made with an almost-expired token:
+  // the server identifies the owner from the JWT, and a token minted an hour ago
+  // in another tab used to come back as "only @buffer can wipe" while @buffer
+  // was the one pressing the button.
+  if (!session) {
+    throw new Error('This tab has no signed-in session, so the server cannot tell who is asking. Sign in again as @buffer, then wipe.');
+  }
+  const fresh = await forceRefreshSession().catch(() => false);
+  if (!fresh) {
+    throw new Error('Your sign-in expired. Sign in again as @buffer, then wipe — nothing was deleted.');
+  }
+  try {
+    return await rpc<Record<string, number>>('jacos_owner_wipe', { p_confirm: confirm });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/only @buffer can wipe/i.test(msg)) {
+      throw new Error(
+        `The server did not recognise this session as @buffer (signed in as ${session.user.username || session.user.email || 'unknown'}). ` +
+          'Sign out, sign in as @buffer, and wipe again. Nothing was deleted.',
+      );
+    }
+    throw err;
+  }
 }
 
 /** Exposed for the visit counter; same transport, same auth, same errors. */
@@ -332,12 +366,25 @@ async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
   // `keepalive` is a fetch option, not an RPC argument: it lets a beacon
   // outlive the page.
   const { keepalive, ...payload } = args as Record<string, unknown> & { keepalive?: boolean };
-  const res = await fetch(`${RPC}/${name}`, {
+  let res = await fetch(`${RPC}/${name}`, {
     method: 'POST',
     headers: jsonHeaders(),
     body: JSON.stringify(payload),
     ...(keepalive ? { keepalive: true } : {}),
   });
+  if (res.status === 401 && session) {
+    // expired token: refresh once and repeat, instead of reporting the call as
+    // "not allowed" when the caller was allowed all along
+    const ok = await forceRefreshSession().catch(() => false);
+    if (ok) {
+      res = await fetch(`${RPC}/${name}`, {
+        method: 'POST',
+        headers: jsonHeaders(),
+        body: JSON.stringify(payload),
+        ...(keepalive ? { keepalive: true } : {}),
+      });
+    }
+  }
   const text = await res.text();
   let data: unknown = null;
   try {

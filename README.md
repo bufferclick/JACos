@@ -2,7 +2,7 @@
 
 **Just Another Copy of Sweden's Soundcloud** — paste a public SoundCloud profile or playlist URL and stream what they publish, straight from SoundCloud's own CDN.
 
-[![version](https://img.shields.io/badge/version-0.4.4-ff5500.svg)](package.json)
+[![version](https://img.shields.io/badge/version-0.4.5-ff5500.svg)](package.json)
 [![license](https://img.shields.io/badge/license-MIT-ff5500.svg)](LICENSE)
 
 Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all audio belongs to its uploaders.
@@ -114,6 +114,17 @@ Settings, **About**: version and build timestamp of the running build, GitHub li
 The version in the footer comes from `package.json` at build time (see `src/lib/buildInfo.ts`) — if the live site shows an older number, the deploy is stale, not the code.
 
 ## Changelog
+
+### 0.4.5
+
+**The playlist page, actually put back — plus a player that remembers and a wipe that knows who you are.**
+
+- **The playlist page looks like a playlist page again.** 0.4.4 swapped the components back but left the 0.4.3 stylesheet in charge, so the page still rendered as a giant orange square with two full-width buttons under it. The page now has one front section — artwork, title, facts and actions side by side in a single block — and the tracklist as one full-width list beneath it. Local and public playlists share the layout.
+- **"31 tracks · 0 min" fixed**: a hydrated track that comes back from SoundCloud without a length keeps the length the playlist remembered, and the total falls back to the snapshot. The header no longer claims a playlist is zero minutes long.
+- **A refresh keeps what you were listening to.** Two separate reasons it used to forget, both fixed: the resume entry only stored a track id, so a JACo's upload (which SoundCloud has never heard of) could not be looked up again — the track is now stored with the entry; and the restore ran 350 ms after boot, before the signed-in account's saved library came back, so it read the empty guest list and gave up.
+- **The first press plays.** If the source was lost to a race (a stopped load, a second press), `play()` used to reject and the press did nothing — the button now re-arms the stream once and plays. And if the effects graph is swallowing a cross-origin song (the clock runs, the graph outputs silence), the player takes the song *out* of the graph and plays it plainly rather than staying silent.
+- **Wiping as @buffer, while signed in as @buffer, no longer says "only @buffer can wipe".** The server now identifies the owner from the JWT and the account row, not from a profile row — and a wipe deletes every profile, so after the first wipe the old check failed for the owner too. The client also renews the token immediately before a wipe, retries a 401 once, and if it still refuses, says exactly who the server saw and that nothing was deleted.
+- Version 0.4.5.
 
 ### 0.4.4
 
