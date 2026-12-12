@@ -32,6 +32,8 @@ interface PlayerContextValue {
   current: SCTrack | null;
   status: PlayerStatus;
   errorMessage: string | null;
+  /** autoplay policy blocked the start — one click on play fixes it */
+  blocked: boolean;
   duration: number;
   volume: number;
   muted: boolean;
@@ -50,6 +52,8 @@ interface PlayerContextValue {
   cycleRepeat: () => void;
   toggleLike: (track: SCTrack) => void;
   isCurrent: (trackId: number) => boolean;
+  /** re-run the whole source chain for the current track (the Retry button) */
+  retry: () => void;
 }
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
@@ -67,6 +71,15 @@ function noSourceReason(track: SCTrack): string {
   }
   return 'SoundCloud listed no stream formats for this track (it may be region-locked or unavailable).';
 }
+
+/** True when play() failed because of the browser's autoplay policy. */
+function isAutoplayBlock(err: unknown): boolean {
+  const e = err as { name?: string; message?: string } | null;
+  return !!e && (e.name === 'NotAllowedError' || /not allowed|user gesture|gesture/i.test(e.message ?? ''));
+}
+
+/** A stalled stream gets this long to resume before we switch sources. */
+const STALL_TIMEOUT_MS = 15_000;
 
 /** How long a source gets to produce audio before the next one is tried. */
 const SOURCE_TIMEOUT_MS = 12_000;
@@ -130,6 +143,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [current, setCurrent] = useState<SCTrack | null>(null);
   const [status, setStatus] = useState<PlayerStatus>('idle');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  /** autoplay policy is holding the audio — needs one click, not a reload */
+  const [blocked, setBlockedState] = useState(false);
+  const blockedRef = useRef(false);
+  const setBlocked = useCallback((v: boolean) => {
+    blockedRef.current = v;
+    setBlockedState(v);
+  }, []);
   const [duration, setDuration] = useState(0);
   const [volume, setVolumeState] = useState<number>(() => {
     const raw = readString('volume');
@@ -162,6 +182,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const attemptingRef = useRef(false);
   /** the source currently attached, e.g. `hls:aac_160k` or `cache` */
   const activeKeyRef = useRef<string | null>(null);
+  /** last time the media element made progress (for stall recovery) */
+  const lastProgressRef = useRef<number>(0);
+  /** stall watchdog: fires when a playing stream silently stops advancing */
+  const stallTimerRef = useRef<number>(0);
   const currentTrackRef = useRef<SCTrack | null>(null);
   const skipRef = useRef<Set<string>>(new Set());
   const fallbackDepthRef = useRef(0);
@@ -335,8 +359,21 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           await audio.play();
           // playback actually started — remember it for the Library page
           recordPlayedTrack(track);
-        } catch {
-          if (!superseded()) setStatus('paused');
+          setBlocked(false);
+        } catch (err) {
+          if (superseded()) return;
+          // Browsers block audio that starts without a user gesture (autoplay
+          // policy) and that used to be indistinguishable from "this track is
+          // broken": the bar said paused forever until the page was reloaded,
+          // which is the one refresh that regrants activation. Name it instead.
+          const blocked = isAutoplayBlock(err);
+          if (blocked) {
+            setBlocked(true);
+            setStatus('paused');
+            setErrorMessage('Press play to start audio.');
+          } else {
+            setStatus('paused');
+          }
         }
       };
 
@@ -551,9 +588,31 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       void loadAndPlay(current);
       return;
     }
-    if (status === 'playing') audio.pause();
-    else void audio.play().catch(() => setStatus('paused'));
-  }, [audio, current, status, loadAndPlay]);
+    if (status === 'playing') {
+      audio.pause();
+      return;
+    }
+    // resume in place; if the browser blocked the start, this click is the
+    // user gesture that unblocks it (no reload needed)
+    if (blockedRef.current) {
+      void loadAndPlay(current);
+      return;
+    }
+    void audio.play().then(
+      () => setBlocked(false),
+      (err) => {
+        if (isAutoplayBlock(err)) {
+          setBlocked(true);
+          setErrorMessage('Press play to start audio.');
+        }
+        setStatus('paused');
+      },
+    );
+  }, [audio, current, status, loadAndPlay, setBlocked]);
+
+  const retry = useCallback(() => {
+    if (current) void loadAndPlay(current, { forceFresh: true });
+  }, [current, loadAndPlay]);
 
   const seekTo = useCallback(
     (seconds: number) => {
@@ -625,8 +684,38 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
-    const onPlay = () => setStatus('playing');
+    const onPlay = () => {
+      setStatus('playing');
+      setBlocked(false);
+      lastProgressRef.current = Date.now();
+    };
     const onPause = () => setStatus((s) => (s === 'loading' ? s : 'paused'));
+    const onProgress = () => {
+      lastProgressRef.current = Date.now();
+    };
+    // A stream that stops advancing without firing `error` used to hang the
+    // player forever (spinner, no sound, no message). Watch it and recover.
+    const onWaiting = () => {
+      lastProgressRef.current = lastProgressRef.current || Date.now();
+    };
+    window.clearInterval(stallTimerRef.current);
+    stallTimerRef.current = window.setInterval(() => {
+      const t = currentTrackRef.current;
+      if (!t || attemptingRef.current) return;
+      if (audio.paused || audio.ended || audio.readyState === 0) return;
+      const idle = Date.now() - lastProgressRef.current;
+      if (Number.isFinite(audio.currentTime) && idle > STALL_TIMEOUT_MS) {
+        lastProgressRef.current = Date.now();
+        const key = activeKeyRef.current;
+        if (key) {
+          const nextSkip = new Set(skipRef.current);
+          nextSkip.add(key);
+          skipRef.current = nextSkip;
+        }
+        toast('Stream stalled — switching to a backup source…');
+        void loadRef.current(t, { skip: new Set(skipRef.current), attempt: fallbackDepthRef.current + 1 });
+      }
+    }, 5_000);
     const onDurationChange = () => {
       if (Number.isFinite(audio.duration)) setDuration(audio.duration);
     };
@@ -666,14 +755,44 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     audio.addEventListener('durationchange', onDurationChange);
     audio.addEventListener('ended', onEnded);
     audio.addEventListener('error', onError);
+    audio.addEventListener('timeupdate', onProgress);
+    audio.addEventListener('progress', onProgress);
+    audio.addEventListener('waiting', onWaiting);
     return () => {
+      window.clearInterval(stallTimerRef.current);
       audio.removeEventListener('play', onPlay);
       audio.removeEventListener('pause', onPause);
       audio.removeEventListener('durationchange', onDurationChange);
       audio.removeEventListener('ended', onEnded);
       audio.removeEventListener('error', onError);
+      audio.removeEventListener('timeupdate', onProgress);
+      audio.removeEventListener('progress', onProgress);
+      audio.removeEventListener('waiting', onWaiting);
     };
   }, [audio, next, scSourceUrl]);
+
+  // Autoplay policy blocked the start: the very next tap/keypress anywhere
+  // starts the music, because that gesture is exactly what the browser wants.
+  useEffect(() => {
+    if (!blocked) return;
+    const resume = () => {
+      void audio.play().then(
+        () => {
+          setBlocked(false);
+          setErrorMessage(null);
+        },
+        () => {
+          /* still not allowed — wait for the explicit play button */
+        },
+      );
+    };
+    window.addEventListener('pointerdown', resume, { capture: true, once: true });
+    window.addEventListener('keydown', resume, { capture: true, once: true });
+    return () => {
+      window.removeEventListener('pointerdown', resume, { capture: true });
+      window.removeEventListener('keydown', resume, { capture: true });
+    };
+  }, [blocked, audio, setBlocked]);
 
   // Media Session API — lock-screen / OS-media-key integration
   useEffect(() => {
@@ -740,6 +859,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     current,
     status,
     errorMessage,
+    blocked,
     duration,
     volume,
     muted,
@@ -758,6 +878,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     cycleRepeat,
     toggleLike,
     isCurrent,
+    retry,
   };
 
   return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;

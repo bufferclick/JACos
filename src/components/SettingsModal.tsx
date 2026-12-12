@@ -10,6 +10,9 @@ import {
   clearCustomClientId,
   resolveUrl,
   getActiveRouteLabel,
+  probeBridge,
+  resetBridgeState,
+  getBridgeState,
   ClientIdUnavailableError,
 } from '../lib/soundcloud';
 import {
@@ -42,6 +45,8 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
   const [downloadApi, setDownloadApiState] = useState('');
   const [sourceMemory, setSourceMemory] = useState<SourceMemory | null>(null);
   const [clearingCache, setClearingCache] = useState(false);
+  const [diagnosing, setDiagnosing] = useState(false);
+  const [diagnosis, setDiagnosis] = useState<string | null>(null);
 
   const refreshPlaybackInfo = () => {
     void getAudioCacheStats().then(setCacheStats).catch(() => setCacheStats(null));
@@ -112,9 +117,34 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
   const resetConnection = () => {
     removeKey('client_id_cache');
     removeKey('api_route');
+    resetBridgeState();
+    setDiagnosis(null);
     toast('Connection state cleared — the bridge and routes will be re-probed on the next request. Your likes and playlists are untouched.');
     setSource(getClientIdSource());
     setRoute(getActiveRouteLabel());
+  };
+
+  /** One tap that says whether the bridge is live and SoundCloud is reachable. */
+  const diagnose = async () => {
+    setDiagnosing(true);
+    setDiagnosis('Checking the bridge…');
+    try {
+      const probe = await probeBridge(true);
+      let line = probe.message;
+      if (probe.ok) {
+        try {
+          const target = await resolveUrl('https://soundcloud.com/soundcloud');
+          line += target.kind === 'user' ? ` An api-v2 resolve also worked (“${target.user.username}”).` : ' An api-v2 resolve also worked.';
+        } catch (err) {
+          line += ` But an api-v2 resolve failed: ${err instanceof Error ? err.message : String(err)}.`;
+        }
+      }
+      setDiagnosis(`${line} Bridge state: ${getBridgeState()}.`);
+      setSource(getClientIdSource());
+      setRoute(getActiveRouteLabel());
+    } finally {
+      setDiagnosing(false);
+    }
   };
 
   const toggleCache = (on: boolean) => {
@@ -195,9 +225,15 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
               corsproxy.io &rarr; api.cors.lol &rarr; api.allorigins.win. The one that answers first is
               <strong> remembered</strong>; if it stops working, JACos falls back automatically.
             </p>
-            <button className="btn btn-ghost btn-sm" onClick={resetConnection} style={{ marginBottom: 4 }}>
-              Reset connection (fixes a stuck state)
-            </button>
+            <div className="field-row" style={{ marginBottom: 4 }}>
+              <button className="btn btn-ghost btn-sm" onClick={resetConnection}>
+                Reset connection (fixes a stuck state)
+              </button>
+              <button className="btn btn-ghost btn-sm" onClick={() => void diagnose()} disabled={diagnosing}>
+                {diagnosing ? 'Checking…' : 'Run connection check'}
+              </button>
+            </div>
+            {diagnosis && <p className="modal-status" role="status">{diagnosis}</p>}
             <p className="modal-help" style={{ marginTop: 10 }}>
               SoundCloud has no public API keys, so JACos detects the same client_id the web player uses.
               Detection normally just works. If it doesn&rsquo;t (or expires), open soundcloud.com in a tab,

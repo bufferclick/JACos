@@ -17,6 +17,7 @@ import PlaylistCard from '../components/PlaylistCard';
 import ErrorPanel from '../components/ErrorPanel';
 import { UserHeaderSkeleton, CardGridSkeleton } from '../components/Skeleton';
 import { toast } from '../lib/toast';
+import { describeFailure } from '../lib/failures';
 import type { PlaySource } from '../state/PlayerContext';
 
 type LoadState =
@@ -49,15 +50,11 @@ export default function UserPage({ permalink }: { permalink: string }) {
         /* non-fatal */
       }
     } catch (err) {
-      const isClientIdIssue = err instanceof ClientIdUnavailableError;
+      const failure = describeFailure(err, { what: 'profile', permalink });
       setState({
         status: 'error',
-        message: isClientIdIssue
-          ? 'JACos could not detect a SoundCloud client_id automatically. Open Settings and paste one to connect.'
-          : err instanceof Error
-            ? err.message
-            : 'Something went wrong while loading this profile.',
-        isClientIdIssue,
+        message: failure.message,
+        isClientIdIssue: err instanceof ClientIdUnavailableError,
       });
     }
   }, [permalink]);
@@ -83,6 +80,7 @@ export default function UserPage({ permalink }: { permalink: string }) {
           title="Couldn't load this profile"
           message={state.message}
           onRetry={() => void load()}
+          showSettings={state.isClientIdIssue}
           externalHref={`https://soundcloud.com/${permalink}`}
           externalLabel="Open on soundcloud.com"
         />

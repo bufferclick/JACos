@@ -4,8 +4,6 @@ import {
   searchPlaylists,
   searchUsers,
   avatar,
-  ApiError,
-  ClientIdUnavailableError,
   type SCTrack,
   type SCPlaylist,
   type SCUser,
@@ -17,6 +15,7 @@ import PlaylistCard from '../components/PlaylistCard';
 import Artwork from '../components/Artwork';
 import ErrorPanel from '../components/ErrorPanel';
 import { hashString } from '../lib/waveform';
+import { describeFailure } from '../lib/failures';
 import type { PlaySource } from '../state/PlayerContext';
 
 type Tab = 'tracks' | 'playlists' | 'people';
@@ -60,8 +59,7 @@ export default function SearchPage({ q }: { q: string }) {
           setHasMore((h) => ({ ...h, people: r.hasMore }));
         }
       } catch (err) {
-        const isCreds = err instanceof ClientIdUnavailableError || (err instanceof ApiError && [0, 401, 403].includes(err.status));
-        setError(isCreds ? 'SoundCloud rejected the connection. Open Settings to fix it.' : err instanceof Error ? err.message : 'Search failed.');
+        setError(describeFailure(err, { what: 'search' }).message);
       } finally {
         setLoading(false);
       }
