@@ -121,7 +121,9 @@ export default function AccountPage({ username }: { username: string }) {
     <div className="page container account-page">
       {/* ---------------- hero ---------------- */}
       <header className="account-hero">
-        <div className={`account-avatar${topTracks.length === 0 ? ' is-empty' : ''}`}>
+        {/* 1 fully-listened track fills the circle, 2 halves it, 3 thirds it,
+            4 quarters it — the grid follows the plays, not a fixed 2×2. */}
+        <div className={`account-avatar grid-${Math.min(4, topTracks.length) || 0}${topTracks.length === 0 ? ' is-empty' : ''}`}>
           {topTracks.slice(0, 4).map((t, i) => {
             const art = artwork(t.artwork_url, 't300x300');
             return (

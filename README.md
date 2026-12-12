@@ -2,7 +2,7 @@
 
 **Just Another Copy of Sweden's Soundcloud** — paste a public SoundCloud profile or playlist URL and stream what they publish, straight from SoundCloud's own CDN.
 
-[![version](https://img.shields.io/badge/version-0.2.3-ff5500.svg)](package.json)
+[![version](https://img.shields.io/badge/version-0.2.4-ff5500.svg)](package.json)
 [![license](https://img.shields.io/badge/license-MIT-ff5500.svg)](LICENSE)
 
 Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all audio belongs to its uploaders.
@@ -99,6 +99,21 @@ Settings, **About**: version and build timestamp of the running build, GitHub li
 The version in the footer comes from `package.json` at build time (see `src/lib/buildInfo.ts`) — if the live site shows an older number, the deploy is stale, not the code.
 
 ## Changelog
+
+### 0.2.4
+
+**No more grey screens, one dialog language, and an account menu.**
+
+- **Fixed: a refresh sometimes left a grey page with nothing on it.** Three causes, all removed:
+  1. **A crashing render unmounted the whole app.** There was no error boundary anywhere, so one bad value → empty page. Every route now renders inside a boundary that shows *what* broke, keeps the nav and player alive, and re-mounts cleanly when you navigate.
+  2. **Corrupted local data.** A playlist written by an older build (no `tracks`, a null name, a number where a string belonged) threw inside the sidebar render. Playlists are now sanitised on read, so stored junk can never crash anything.
+  3. **The service worker cached a 404 page as the app shell.** After one bad visit every later load served that page — the grey screen. Only a real HTML 200 may become the shell now.
+  If React itself fails to mount, there is finally a visible message with a working Reload button instead of a blank rectangle.
+- **The sign-in screen was ugly; now it speaks the same language as everything else.** A brand header, real Sign in / Create account tabs (instead of a text link), the same buttons, inputs and radii as every other dialog, `/username` previewed live under the field, and a proper merge choice. Dialogs across the app share one padding and field style — that was why they looked unrelated.
+- **New: account menu.** Pressing your name in the top right opens Profile · Profile settings · Your likes · Your playlists · Switch account · Sign out. *Profile settings* opens Settings scrolled to the account section, where display name, bio and the **public / private** switch live.
+- **Profile artwork follows your plays**: one fully-listened track fills the circle, two split it in half, three become a large tile plus two halves, four is the 2×2 grid — it grows with the account instead of always showing four cells.
+- **Blocked-track downloads, honestly.** A blocked track has no stream SoundCloud will hand out — no client can invent one. The sites that *do* get them resolve the song through a **second provider**. JACos now supports exactly that: point it at a resolver endpoint (Settings → Blocked tracks) and blocked tracks play and save to Offline Play through it. It is **off by default** — nothing is sent anywhere until you configure it, and the contract is documented in the app (`GET ?id=&url=&q=` → `{ "url": … }`).
+- Version 0.2.4.
 
 ### 0.2.3
 

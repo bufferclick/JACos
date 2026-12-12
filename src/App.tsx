@@ -25,9 +25,21 @@ import SignInSheet from './components/SignInSheet';
 import NavRail from './components/NavRail';
 import TabBar from './components/TabBar';
 import { migrateLegacyLikes } from './lib/localLibrary';
+import AppErrorBoundary from './components/AppErrorBoundary';
 
 function Routed() {
   const route = useRoute();
+  // Every route renders inside its own boundary, keyed by the path, so one
+  // broken page shows a message instead of an empty grey screen — and walking
+  // away from it (or back) mounts a clean tree.
+  return (
+    <AppErrorBoundary resetKey={JSON.stringify(route)}>
+      <RouteSwitch route={route} />
+    </AppErrorBoundary>
+  );
+}
+
+function RouteSwitch({ route }: { route: ReturnType<typeof useRoute> }) {
   switch (route.name) {
     case 'home':
       return <Home />;
@@ -95,19 +107,21 @@ export default function App() {
   }, []);
 
   return (
-    <PlayerProvider>
-      <TopNav />
-      <div className="app-shell">
-        <NavRail />
-        <main className="app-main">
-          <Routed />
-        </main>
-      </div>
-      <Footer />
-      <TabBar />
-      <PlayerBar />
-      <Toasts />
-      <SignInSheet />
-    </PlayerProvider>
+    <AppErrorBoundary resetKey="app" scope="app">
+      <PlayerProvider>
+        <TopNav />
+        <div className="app-shell">
+          <NavRail />
+          <main className="app-main">
+            <Routed />
+          </main>
+        </div>
+        <Footer />
+        <TabBar />
+        <PlayerBar />
+        <Toasts />
+        <SignInSheet />
+      </PlayerProvider>
+    </AppErrorBoundary>
   );
 }

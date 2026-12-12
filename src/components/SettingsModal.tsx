@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   detectClientId,
   getApiProxy,
@@ -31,16 +31,27 @@ import { currentUsername, isSignedIn, signOutAccount, onAccountChange } from '..
 import { openSignIn } from '../lib/router';
 import { canPromptInstall, isIOS, isStandalone, promptInstall } from '../lib/pwa';
 import { getMirrorUrl, setMirrorUrl, probeMirror, MIRROR_WORKER_PATH } from '../lib/mirrors';
+import { getFallbackProvider, setFallbackProvider, hasFallbackProvider, resolveFallbackAudio } from '../lib/ytFallback';
 import { readString, writeString } from '../lib/storage';
 import { usePlayer } from '../state/PlayerContext';
 import { getThemePref, setThemePref, type ThemePref } from '../lib/theme';
 import { removeKey } from '../lib/storage';
 import { toast } from '../lib/toast';
 import GitHubMark from './GitHubMark';
+import ProfileSettingsSection from './ProfileSettingsSection';
 
 const GITHUB_URL = 'https://github.com/bufferclick/JACos';
 
-export default function SettingsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export default function SettingsModal({
+  open,
+  onClose,
+  initialSection,
+}: {
+  open: boolean;
+  onClose: () => void;
+  /** jump straight to a section — the account menu opens "account" */
+  initialSection?: 'account';
+}) {
   const [clientId, setClientId] = useState('');
   const [source, setSource] = useState<string | null>(null);
   const [proxy, setProxy] = useState('');
@@ -61,6 +72,9 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
   const { speed, setSpeed } = usePlayer();
   const [diagLines, setDiagLines] = useState<string[]>([]);
   const [diagBusy, setDiagBusy] = useState(false);
+  const [fallback, setFallbackState] = useState(() => getFallbackProvider());
+  const [fallbackStatus, setFallbackStatus] = useState<string | null>(null);
+  const [fallbackTesting, setFallbackTesting] = useState(false);
   const [signedIn, setSignedIn] = useState(() => isSignedIn());
   const [accountName, setAccountName] = useState<string | null>(() => currentUsername());
 
@@ -68,6 +82,14 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
     setSignedIn(isSignedIn());
     setAccountName(currentUsername());
   }), []);
+
+  const accountRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!open || initialSection !== 'account') return;
+    const t = window.setTimeout(() => accountRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60);
+    return () => window.clearTimeout(t);
+  }, [open, initialSection]);
 
   const refreshPlaybackInfo = () => {
     void getAudioCacheStats().then(setCacheStats).catch(() => setCacheStats(null));

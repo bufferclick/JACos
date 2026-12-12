@@ -129,9 +129,12 @@ export function installLinkInterceptor(): void {
   });
 }
 
-/** Ask the TopNav to open the settings modal (used by banners on pages). */
-export function openSettings(): void {
-  window.dispatchEvent(new CustomEvent('jacos:open-settings'));
+/**
+ * Ask the TopNav to open the settings modal (used by banners on pages and by
+ * the account menu). Pass `'account'` to land on the account section.
+ */
+export function openSettings(section?: 'account'): void {
+  window.dispatchEvent(new CustomEvent('jacos:open-settings', { detail: { section } }));
 }
 
 /** Ask the shell to open the sign-in sheet. */

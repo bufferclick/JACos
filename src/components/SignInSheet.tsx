@@ -4,6 +4,7 @@ import { signIn, signUp, usernameProblem, normalizeUsername } from '../lib/supab
 import { mergeAccountIntoLocal, startLibrarySync, currentUsername } from '../lib/account';
 import { toast } from '../lib/toast';
 import { navigate } from '../lib/router';
+import Logo from './Logo';
 
 type Mode = 'signin' | 'signup';
 
@@ -82,22 +83,55 @@ export default function SignInSheet() {
 
   return createPortal(
     <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}>
-      <div className="modal signin-modal" role="dialog" aria-modal="true" aria-label={mode === 'signin' ? 'Sign in' : 'Create an account'}>
-        <div className="modal-head">
-          <h2>{mode === 'signin' ? 'Sign in' : 'Create your JACo’s account'}</h2>
-          <button className="icon-btn" onClick={() => setOpen(false)} aria-label="Close">
+      <div className="modal signin-modal" role="dialog" aria-modal="true" aria-labelledby="signin-title">
+        <div className="signin-hero">
+          <div className="signin-brand">
+            <Logo size={30} />
+            <span className="signin-wordmark">JACo&rsquo;s</span>
+          </div>
+          <button className="icon-btn signin-close" onClick={() => setOpen(false)} aria-label="Close">
             <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M4 4l10 10M14 4L4 14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+          </button>
+          <h2 id="signin-title" className="signin-title">
+            {mode === 'signin' ? 'Welcome back' : 'Claim your username'}
+          </h2>
+          <p className="signin-subtitle">
+            {mode === 'signin'
+              ? 'Sign in to keep your likes, playlists and plays in sync.'
+              : 'Your profile is public by default — likes, playlists and your most-played four as the artwork.'}
+          </p>
+        </div>
+
+        <div className="signin-tabs" role="tablist" aria-label="Sign in or create an account">
+          <button
+            role="tab"
+            aria-selected={mode === 'signin'}
+            className={`signin-tab${mode === 'signin' ? ' is-active' : ''}`}
+            onClick={() => { setMode('signin'); setError(null); }}
+          >
+            Sign in
+          </button>
+          <button
+            role="tab"
+            aria-selected={mode === 'signup'}
+            className={`signin-tab${mode === 'signup' ? ' is-active' : ''}`}
+            onClick={() => { setMode('signup'); setError(null); setMerge(null); }}
+          >
+            Create account
           </button>
         </div>
 
-        <div className="modal-body signin-body">
-          <p className="modal-help">
-            Your profile lives at <code>/username</code> — public by default, with your likes, playlists and the
-            four tracks you play most.
-            {currentUsername() ? ` You are signed in as ${currentUsername()}.` : ''}
-          </p>
+        <div className="signin-body">
+          {currentUsername() && (
+            <p className="signin-note">
+              Signed in as <strong>@{currentUsername()}</strong> — signing in again switches account.
+            </p>
+          )}
 
-          <label className="field-label" htmlFor="signin-username">Username</label>
+          <label className="field-label" htmlFor="signin-username">
+            Username
+            <span className="field-hint">/{(username ? normalizeUsername(username) : 'yourname')}</span>
+          </label>
           <input
             id="signin-username"
             className="text-input"
@@ -171,16 +205,9 @@ export default function SignInSheet() {
             {busy ? 'Working…' : mode === 'signin' ? 'Sign in' : 'Create account'}
           </button>
 
-          <p className="signin-switch">
-            {mode === 'signin' ? (
-              <>No account yet?{' '}
-                <button className="linkish" onClick={() => { setMode('signup'); setError(null); setMerge(null); }}>Create one</button>
-              </>
-            ) : (
-              <>Already have one?{' '}
-                <button className="linkish" onClick={() => { setMode('signin'); setError(null); }}>Sign in</button>
-              </>
-            )}
+          <p className="signin-fineprint">
+            Usernames are lowercase addresses at <code>/username</code>. Passwords need 6 characters and nothing
+            else. Likes and playlists live in this browser until you sign in, then mirror to the account.
           </p>
         </div>
       </div>

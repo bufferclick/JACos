@@ -9,6 +9,7 @@ import { toast } from '../lib/toast';
 import { getThemePref, setThemePref, type ThemePref } from '../lib/theme';
 import { openSignIn } from '../lib/router';
 import { currentUsername, isSignedIn, onAccountChange } from '../lib/account';
+import AccountMenu from './AccountMenu';
 
 export const GITHUB_URL = 'https://github.com/bufferclick/JACos';
 
@@ -16,6 +17,7 @@ export default function TopNav() {
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<'account' | null>(null);
   const [theme, setTheme] = useState<ThemePref>(() => getThemePref());
   const [signedIn, setSignedIn] = useState(() => isSignedIn());
   const me = currentUsername();
@@ -23,7 +25,11 @@ export default function TopNav() {
   useEffect(() => onAccountChange(() => setSignedIn(isSignedIn())), []);
 
   useEffect(() => {
-    const open = () => setSettingsOpen(true);
+    const open = (e: Event) => {
+      const section = (e as CustomEvent<{ section?: 'account' }>).detail?.section;
+      setSettingsSection(section ?? null);
+      setSettingsOpen(true);
+    };
     window.addEventListener('jacos:open-settings', open);
     return () => window.removeEventListener('jacos:open-settings', open);
   }, []);
@@ -99,10 +105,7 @@ export default function TopNav() {
 
           <div className="topnav-right">
             {signedIn && me ? (
-              <a className="topnav-account" href={`/${encodeURIComponent(me)}`} title={`Your profile — /${me}`}>
-                <span className="topnav-avatar" aria-hidden="true">{me.slice(0, 1).toUpperCase()}</span>
-                <span className="topnav-username">@{me}</span>
-              </a>
+              <AccountMenu />
             ) : (
               <button className="btn btn-ghost btn-sm topnav-signin" onClick={() => openSignIn()}>
                 Sign in
@@ -138,7 +141,7 @@ export default function TopNav() {
           </div>
         </div>
       </header>
-      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} initialSection={settingsSection ?? undefined} />
     </>
   );
 }

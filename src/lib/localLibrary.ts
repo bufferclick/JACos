@@ -68,7 +68,19 @@ function isQuotaError(err: unknown): boolean {
 
 export function getLocalPlaylists(): LocalPlaylist[] {
   const list = readJSON<LocalPlaylist[]>(PLAYLISTS_KEY, []);
-  return Array.isArray(list) ? list.filter((p) => p && typeof p.id === 'string' && Array.isArray(p.tracks)) : [];
+  // Sanitising here (not just filtering) means a playlist written by an older
+  // build — no tracks, a numeric name, an icon that no longer exists — can
+  // never crash a render and leave the app on a grey screen.
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((p): p is LocalPlaylist => !!p && typeof p === 'object' && typeof p.id === 'string')
+    .map((p) => ({
+      ...p,
+      id: String(p.id),
+      name: typeof p.name === 'string' && p.name.trim() ? p.name : 'Untitled playlist',
+      tracks: Array.isArray(p.tracks) ? p.tracks.filter((t) => t && typeof t.id === 'number') : [],
+      updatedAt: Number.isFinite(p.updatedAt) ? p.updatedAt : Date.now(),
+    }));
 }
 
 function savePlaylists(list: LocalPlaylist[]): boolean {

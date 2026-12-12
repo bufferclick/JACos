@@ -22,6 +22,7 @@
 import { getStreamCandidates, hydrateTrack, type SCTrack } from './soundcloud';
 import { downloadMirrorAudio, getMirrorUrl, resolveMirrorAudio } from './mirrors';
 import { getCachedAudio, hasCachedAudio, isAudioCacheEnabled, putCachedAudio, MAX_TRACK_BYTES } from './audioCache';
+import { getFallbackProvider, resolveFallbackAudio, downloadFallbackAudio } from './ytFallback';
 import { readJSON, readString, removeKey, writeJSON, writeString } from './storage';
 
 export interface AudioSource {
@@ -350,6 +351,19 @@ export async function buildAudioChain(track: SCTrack): Promise<AudioSource[]> {
       cacheRank: 2,
       resolveUrl: async () => (await resolveMirrorAudio(full)).url,
       download: () => downloadMirrorAudio(full),
+    });
+  }
+
+  // Blocked/geo-locked tracks: SoundCloud has no stream at all for these, so a
+  // second provider is the only honest way to play or save them.
+  if (getFallbackProvider()) {
+    sources.push({
+      key: 'fallback-provider',
+      label: 'fallback provider',
+      kind: 'file',
+      cacheRank: 3,
+      resolveUrl: async () => (await resolveFallbackAudio(full)).url,
+      download: () => downloadFallbackAudio(full),
     });
   }
 
