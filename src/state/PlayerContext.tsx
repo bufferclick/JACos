@@ -9,10 +9,20 @@ import {
   type ReactNode,
 } from 'react';
 import type Hls from 'hls.js';
-import { hydrateTrack, type SCTrack } from '../lib/soundcloud';
+import { getTrackById, hydrateTrack, type SCTrack } from '../lib/soundcloud';
 import { toast } from '../lib/toast';
 import { readString, writeString } from '../lib/storage';
-import { getLikedTracks, recordPlayedTrack, toggleLikedTrack } from '../lib/localLibrary';
+import {
+  getLikedTracks,
+  recordPlayedTrack,
+  toggleLikedTrack,
+  getUpNext,
+  setUpNext as persistUpNext,
+  saveResumeEntry,
+  getResumeEntry,
+  clearResumeEntry,
+} from '../lib/localLibrary';
+import { getMirrorUrl, soundCloudHasStream } from '../lib/mirrors';
 import { getCachedAudio, putCachedAudio, removeCachedAudio } from '../lib/audioCache';
 import { buildAudioChain, cacheTrackAudio, rememberSourceResult, type AudioSource } from '../lib/mediaSources';
 
@@ -36,17 +46,34 @@ interface PlayerContextValue {
   blocked: boolean;
   duration: number;
   volume: number;
+  /** playback rate (0.5–2) — podcasts, mixes, slowed-down listens */
+  speed: number;
   muted: boolean;
   shuffle: boolean;
   repeat: RepeatMode;
   liked: Set<number>;
   source: PlaySource | null;
+  /** tracks after the current one — what the Up next panel shows */
+  upNext: SCTrack[];
+  /** a resumable spot was restored from the last visit */
+  resumedFrom: number | null;
   playQueue: (tracks: SCTrack[], startIndex: number, source: PlaySource) => void;
+  /** play this track right after the current one */
+  playNext: (track: SCTrack) => void;
+  /** append this track to the end of the queue */
+  addToQueue: (track: SCTrack) => void;
+  removeFromQueue: (index: number) => void;
+  /** jump to a queue position (also used by the Up next panel) */
+  jumpTo: (index: number) => void;
+  clearUpNext: () => void;
+  /** drop a half-listened-to track so "resume" stops offering it */
+  dismissResume: () => void;
   toggle: () => void;
   next: () => void;
   prev: () => void;
   seekTo: (seconds: number) => void;
   setVolume: (v: number) => void;
+  setSpeed: (v: number) => void;
   toggleMute: () => void;
   toggleShuffle: () => void;
   cycleRepeat: () => void;
@@ -62,14 +89,16 @@ const isFullTrack = (t: SCTrack | { kind?: string; id: number }): t is SCTrack =
   !!t && typeof t === 'object' && typeof (t as SCTrack).duration === 'number';
 
 /** Precise wording for "we tried nothing because SoundCloud offered nothing". */
-function noSourceReason(track: SCTrack): string {
-  if (track.streamable === false) {
-    return 'The uploader disabled streaming for this track.';
-  }
-  if (track.policy === 'BLOCK' || track.policy === 'DENY') {
-    return 'SoundCloud blocks streaming for this track in your region.';
-  }
-  return 'SoundCloud listed no stream formats for this track (it may be region-locked or unavailable).';
+function noSourceReason(track: SCTrack, mirrorConfigured: boolean): string {
+  const why =
+    track.streamable === false
+      ? 'The uploader disabled streaming for this track'
+      : track.policy === 'BLOCK' || track.policy === 'DENY'
+        ? 'SoundCloud blocks this track in your region'
+        : 'SoundCloud lists no stream for this track (removed or unavailable)';
+  return mirrorConfigured
+    ? `${why}, and the mirror couldn\u2019t fetch it either.`
+    : `${why}. A mirror can fetch it — Settings \u2192 Mirror audio.`;
 }
 
 /** True when play() failed because of the browser's autoplay policy. */
@@ -93,6 +122,8 @@ interface LoadOptions {
   attempt?: number;
   /** the stored copy of this track already failed — re-fetch it from the API */
   forceFresh?: boolean;
+  /** seek here (seconds) as soon as playback starts — used by "continue" */
+  startAt?: number;
 }
 
 /** Resolve as soon as the media element can actually play, reject on error/timeout. */
@@ -158,6 +189,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     return Number.isFinite(v) && v >= 0 && v <= 1 ? v : 0.5;
   });
   const [muted, setMuted] = useState<boolean>(() => readString('muted') === '1');
+  const [speed, setSpeedState] = useState<number>(() => {
+    const raw = readString('speed');
+    const v = raw === null ? NaN : Number(raw);
+    return Number.isFinite(v) && v >= 0.5 && v <= 2 ? v : 1;
+  });
   const [shuffle, setShuffle] = useState<boolean>(() => readString('shuffle') === '1');
   const [repeat, setRepeat] = useState<RepeatMode>(() => {
     const r = readString('repeat');
@@ -165,6 +201,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   });
   const [likedArr, setLikedArr] = useState<number[]>(() => getLikedTracks().map((t) => t.id));
   const [source, setSource] = useState<PlaySource | null>(null);
+  const [upNext, setUpNextState] = useState<SCTrack[]>(() => getUpNext());
+  const [resumedFrom, setResumedFrom] = useState<number | null>(null);
+  const upNextRef = useRef(upNext);
+  upNextRef.current = upNext;
+  const resumeAppliedRef = useRef(false);
 
   const liked = useMemo(() => new Set(likedArr), [likedArr]);
   const hlsRef = useRef<Hls | null>(null);
@@ -357,9 +398,17 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const play = async () => {
         try {
           await audio.play();
+          if (typeof opts.startAt === 'number' && opts.startAt > 1) {
+            try {
+              audio.currentTime = opts.startAt;
+            } catch {
+              /* seeking before metadata is best-effort */
+            }
+          }
           // playback actually started — remember it for the Library page
           recordPlayedTrack(track);
           setBlocked(false);
+          setResumedFrom(null);
         } catch (err) {
           if (superseded()) return;
           // Browsers block audio that starts without a user gesture (autoplay
@@ -432,7 +481,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         if (superseded()) return;
         if (chain.length === 0) {
           if (retryWithFreshTrack()) return;
-          reportFailure(track, noSourceReason(full));
+          reportFailure(track, noSourceReason(full, !!getMirrorUrl()));
           return;
         }
 
@@ -526,6 +575,68 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   loadRef.current = loadAndPlay;
 
+
+  /* ---------------- up next (the editable tail of the queue) ---------------- */
+
+  const setUpNext = useCallback((tracks: SCTrack[]) => {
+    setUpNextState(tracks);
+    persistUpNext(tracks);
+  }, []);
+
+  const playNext = useCallback(
+    (track: SCTrack) => {
+      if (!isFullTrack(track)) return;
+      if (currentTrackRef.current?.id === track.id) return;
+      const next = [track, ...upNextRef.current];
+      setUpNext(next);
+      toast(`Playing “${track.title}” next.`);
+    },
+    [setUpNext],
+  );
+
+  const addToQueue = useCallback(
+    (track: SCTrack) => {
+      if (!isFullTrack(track)) return;
+      if (upNextRef.current.some((t) => t.id === track.id)) {
+        toast(`“${track.title}” is already in the queue.`);
+        return;
+      }
+      setUpNext([...upNextRef.current, track]);
+      toast(`Added “${track.title}” to the queue.`);
+    },
+    [setUpNext],
+  );
+
+  const removeFromQueue = useCallback(
+    (index: number) => {
+      setUpNext(upNextRef.current.filter((_, i) => i !== index));
+    },
+    [setUpNext],
+  );
+
+  const clearUpNext = useCallback(() => setUpNext([]), [setUpNext]);
+
+  const jumpTo = useCallback(
+    (index: number) => {
+      const tail = upNextRef.current;
+      if (index < 0 || index >= tail.length) return;
+      const track = tail[index];
+      setUpNext(tail.slice(index + 1));
+      // Splice the picked track in as the queue's *current* entry so next/prev
+      // and the source label keep pointing at the right list. The old current
+      // track stays in history (index - 1) so Prev still works.
+      const q = queueRef.current;
+      const cut = Math.max(0, indexRef.current + 1);
+      const extended = [...q.slice(0, cut), track, ...q.slice(cut)];
+      setQueue(extended);
+      setIndex(cut);
+      queueRef.current = extended;
+      indexRef.current = cut;
+      void loadAndPlay(track);
+    },
+    [loadAndPlay, setUpNext],
+  );
+
   const playQueue = useCallback(
     (tracks: SCTrack[], startIndex: number, src: PlaySource) => {
       const playable = tracks.filter(isFullTrack);
@@ -538,6 +649,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setQueue(playable);
       setIndex(clamped);
       setSource(src);
+      // a new list replaces whatever was queued by hand from the old one
+      setUpNextState([]);
+      persistUpNext([]);
       void loadAndPlay(playable[clamped]);
     },
     [loadAndPlay],
@@ -557,7 +671,21 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (n < q.length) {
       setIndex(n);
       void loadAndPlay(q[n]);
-    } else if (repeatRef.current === 'all') {
+      return;
+    }
+    // queue finished: play the hand-queued tail before repeating anything
+    const tail = upNextRef.current;
+    if (tail.length > 0) {
+      const [head, ...rest] = tail;
+      setUpNextState(rest);
+      persistUpNext(rest);
+      const extended = [...q, head];
+      setQueue(extended);
+      setIndex(extended.length - 1);
+      void loadAndPlay(head);
+      return;
+    }
+    if (repeatRef.current === 'all') {
       setIndex(0);
       void loadAndPlay(q[0]);
     } else {
@@ -581,6 +709,57 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
   }, [audio, loadAndPlay]);
 
+  /* ---------------- continue where you left off ---------------- */
+
+  // Save the spot (throttled by the audio element's own timeupdate cadence).
+  useEffect(() => {
+    const save = () => {
+      const t = currentTrackRef.current;
+      if (!t || !Number.isFinite(audio.currentTime) || audio.currentTime < 5) return;
+      if (audio.ended) return;
+      saveResumeEntry(t.id, audio.currentTime, Number.isFinite(audio.duration) ? audio.duration : (t.duration || 0) / 1000);
+    };
+    const timer = window.setInterval(save, 5_000);
+    window.addEventListener('pagehide', save);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('pagehide', save);
+      save();
+    };
+  }, [audio]);
+
+  /** Offer the last session's track again — paused, at the saved second. */
+  const resumeLastSession = useCallback(async () => {
+    if (resumeAppliedRef.current) return;
+    resumeAppliedRef.current = true;
+    const entry = getResumeEntry();
+    if (!entry) return;
+    const ageDays = (Date.now() - entry.updatedAt) / 86_400_000;
+    if (ageDays > 30) {
+      clearResumeEntry();
+      return;
+    }
+    try {
+      const track = await getTrackById(entry.trackId).catch(() => null);
+      if (!track) return;
+      setCurrent(track);
+      currentTrackRef.current = track;
+      setDuration(Number.isFinite(entry.duration) && entry.duration > 0 ? entry.duration : (track.duration || 0) / 1000);
+      setStatus('paused');
+      setResumedFrom(entry.position);
+      setQueue([track]);
+      setIndex(0);
+      setSource({ type: 'single', title: 'Resumed' });
+    } catch {
+      /* offline — nothing to resume into */
+    }
+  }, []);
+
+  const dismissResume = useCallback(() => {
+    clearResumeEntry();
+    setResumedFrom(null);
+  }, []);
+
   const toggle = useCallback(() => {
     if (!current) return;
     // pressing play on a failed track retries the whole source chain
@@ -592,7 +771,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       audio.pause();
       return;
     }
-    // resume in place; if the browser blocked the start, this click is the
+    // resuming a restored session: load the source, then jump to the saved second
+    if (resumedFrom !== null) {
+      const at = resumedFrom;
+      void loadAndPlay(current, { startAt: at });
+      return;
+    }
+    // resume in place; if the browser started blocked, this click is the
     // user gesture that unblocks it (no reload needed)
     if (blockedRef.current) {
       void loadAndPlay(current);
@@ -608,7 +793,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         setStatus('paused');
       },
     );
-  }, [audio, current, status, loadAndPlay, setBlocked]);
+  }, [audio, current, status, loadAndPlay, setBlocked, resumedFrom]);
 
   const retry = useCallback(() => {
     if (current) void loadAndPlay(current, { forceFresh: true });
@@ -630,6 +815,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setMuted(false);
       writeString('muted', '0');
     }
+  }, []);
+
+  const setSpeed = useCallback((v: number) => {
+    const clamped = Math.round(Math.max(0.5, Math.min(2, v)) * 20) / 20; // 0.05 steps
+    setSpeedState(clamped);
+    writeString('speed', String(clamped));
   }, []);
 
   const toggleMute = useCallback(() => {
@@ -666,6 +857,17 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     audio.volume = muted ? 0 : volume;
   }, [audio, volume, muted]);
+
+  useEffect(() => {
+    // Some browsers drop the rate when a new source is attached, so this runs
+    // on every speed change *and* whenever a track starts.
+    audio.playbackRate = speed;
+    audio.defaultPlaybackRate = speed;
+    // Pitch correction keeps voices natural at 1.25×/1.5×.
+    const withPitch = audio as HTMLAudioElement & { preservesPitch?: boolean; mozPreservesPitch?: boolean };
+    withPitch.preservesPitch = true;
+    withPitch.mozPreservesPitch = true;
+  }, [audio, speed, current]);
 
   // release the object URL / hls instance when the app unmounts
   useEffect(
@@ -852,6 +1054,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [audio, toggle, seekTo, setVolume, volume, current, toggleLike]);
 
+
+  // "Continue where you left off": put last session's track back in the bar,
+  // paused at the saved second, so one press resumes exactly there.
+  useEffect(() => {
+    if (!readString('resume_on') || readString('resume_on') === '0') return;
+    const timer = window.setTimeout(() => void resumeLastSession(), 400);
+    return () => window.clearTimeout(timer);
+  }, [resumeLastSession]);
+
   const value: PlayerContextValue = {
     audio,
     queue,
@@ -862,17 +1073,27 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     blocked,
     duration,
     volume,
+    speed,
     muted,
     shuffle,
     repeat,
     liked,
     source,
+    upNext,
+    resumedFrom,
     playQueue,
+    playNext,
+    addToQueue,
+    removeFromQueue,
+    jumpTo,
+    clearUpNext,
+    dismissResume,
     toggle,
     next,
     prev,
     seekTo,
     setVolume,
+    setSpeed,
     toggleMute,
     toggleShuffle,
     cycleRepeat,

@@ -56,6 +56,9 @@ export interface SCTrack {
   favoritings_count?: number;
   policy?: string;
   streamable?: boolean;
+  genre?: string | null;
+  tag_list?: string | null;
+  description?: string | null;
   track_authorization?: string;
   user?: SCUser;
   media?: { transcodings?: SCTranscoding[] };

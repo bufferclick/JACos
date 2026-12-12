@@ -26,6 +26,8 @@ import {
 } from '../lib/audioCache';
 import { forgetSourceMemory, getDownloadApi, getSourceMemory, setDownloadApi, type SourceMemory } from '../lib/mediaSources';
 import { appVersion, buildLabel } from '../lib/buildInfo';
+import { getMirrorUrl, setMirrorUrl, probeMirror, MIRROR_WORKER_PATH } from '../lib/mirrors';
+import { readString, writeString } from '../lib/storage';
 import { getThemePref, setThemePref, type ThemePref } from '../lib/theme';
 import { removeKey } from '../lib/storage';
 import { toast } from '../lib/toast';
@@ -47,6 +49,10 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
   const [clearingCache, setClearingCache] = useState(false);
   const [diagnosing, setDiagnosing] = useState(false);
   const [diagnosis, setDiagnosis] = useState<string | null>(null);
+  const [mirror, setMirrorState] = useState('');
+  const [mirrorStatus, setMirrorStatus] = useState<string | null>(null);
+  const [mirrorTesting, setMirrorTesting] = useState(false);
+  const [resumeOn, setResumeOn] = useState(() => readString('resume_on') !== '0');
 
   const refreshPlaybackInfo = () => {
     void getAudioCacheStats().then(setCacheStats).catch(() => setCacheStats(null));
@@ -61,6 +67,9 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
     setSource(getClientIdSource());
     setRoute(getActiveRouteLabel());
     setDownloadApiState(getDownloadApi());
+    setMirrorState(getMirrorUrl());
+    setMirrorStatus(null);
+    setResumeOn(readString('resume_on') !== '0');
     refreshPlaybackInfo();
     // warm detection in the background so the status line is truthful
     detectClientId()
@@ -319,6 +328,19 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
               </button>
             </div>
 
+            <label className="modal-check" style={{ marginTop: 14, display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}>
+              <input
+                type="checkbox"
+                checked={resumeOn}
+                onChange={(e) => {
+                  setResumeOn(e.target.checked);
+                  writeString('resume_on', e.target.checked ? '1' : '0');
+                  toast(e.target.checked ? 'Resume on — JACos will offer the last spot.' : 'Resume off — every visit starts clean.');
+                }}
+              />
+              <span>Offer <strong>Continue where you left off</strong> on the next visit</span>
+            </label>
+
             <label className="field-label" htmlFor="download-api-input" style={{ marginTop: 18 }}>
               Download API (optional)
             </label>
@@ -342,6 +364,61 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
                 Save
               </button>
             </div>
+          </section>
+
+          {/* ---- Mirror audio ---- */}
+          <section className="modal-section">
+            <h3>Mirror audio (plays blocked songs)</h3>
+            <p className="modal-help">
+              Some tracks are listed on SoundCloud but have <strong>no stream</strong>: the uploader turned off
+              off-platform playback, the track is region-locked, or it was removed and only metadata is left. No
+              proxy or client_id can play those — the audio simply isn&rsquo;t offered. A mirror fetches the audio
+              server-side instead, once, then it plays and is cached like any other track.
+            </p>
+            <p className="modal-help">
+              JACos ships a free-to-deploy mirror worker (<code>{MIRROR_WORKER_PATH}</code> — Cloudflare Workers,
+              no keys, no account, ~2 minutes to deploy). Paste its URL below, or any endpoint that answers
+              <code> ?url=&lt;track url&gt;</code> with JSON containing <code>downloadUrl</code>/<code>url</code>, or
+              with the audio itself when <code>&amp;file=1</code> is appended. Empty = off; blocked tracks simply
+              report that they&rsquo;re blocked.
+            </p>
+            <div className="field-row">
+              <input
+                id="mirror-input"
+                className="text-input mono"
+                placeholder="https://jacos-mirror.your-name.workers.dev/?url="
+                value={mirror}
+                onChange={(e) => setMirrorState(e.target.value)}
+                spellCheck={false}
+                autoComplete="off"
+              />
+              <button
+                className="btn btn-orange-solid btn-sm"
+                onClick={() => {
+                  setMirrorUrl(mirror);
+                  toast(mirror.trim() ? 'Mirror saved — blocked tracks will try it first.' : 'Mirror removed.');
+                  setMirrorStatus(null);
+                }}
+              >
+                Save
+              </button>
+            </div>
+            <div className="field-row" style={{ marginTop: 10 }}>
+              <button
+                className="btn btn-ghost btn-sm"
+                disabled={!mirror.trim() || mirrorTesting}
+                onClick={async () => {
+                  setMirrorTesting(true);
+                  setMirrorStatus('Asking the mirror…');
+                  const probe = await probeMirror(mirror.trim(), 'https://soundcloud.com/forss/flickermood');
+                  setMirrorStatus(probe.message);
+                  setMirrorTesting(false);
+                }}
+              >
+                {mirrorTesting ? 'Testing…' : 'Test mirror'}
+              </button>
+            </div>
+            {mirrorStatus && <p className="modal-status" role="status">{mirrorStatus}</p>}
           </section>
 
           {/* ---- Appearance ---- */}

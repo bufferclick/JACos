@@ -2,7 +2,7 @@
 
 **Just Another Copy of Sweden's Soundcloud** — paste a public SoundCloud profile or playlist URL and stream what they publish, straight from SoundCloud's own CDN.
 
-[![version](https://img.shields.io/badge/version-0.2.1-ff5500.svg)](package.json)
+[![version](https://img.shields.io/badge/version-0.3.0-ff5500.svg)](package.json)
 [![license](https://img.shields.io/badge/license-MIT-ff5500.svg)](LICENSE)
 
 Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all audio belongs to its uploaders.
@@ -19,6 +19,13 @@ Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all
 - **Zero-config connection** — on Cloudflare Pages a tiny built-in **Pages Function** (`functions/api/sc`) talks to SoundCloud server-side and handles the web player's `client_id` handshake automatically. Nothing to paste, nothing to sign up for.
 - **Static-host fallback** — if the build is hosted somewhere without Functions, JACos falls back to a browser route chain with an auto-detected, verified `client_id` (and remembers the route that works). A custom `client_id` and CORS proxy can be set in Settings as an escape hatch. Stuck connection? Settings → **Reset connection** clears the remembered state.
 - **Never trusts one stream** — every track gets a source chain: cached copy → each SoundCloud transcoding (progressive MP3, then every HLS preset) → your own download API, if you configured one. Search rows are hydrated to their full track object first, because api-v2 search results ship without stream formats. The first source that plays wins, is remembered for that track *and* for the tracks that follow, and its audio is downloaded in the background into the browser cache. A track that failed yesterday starts from the source that worked today.
+- **Save any track as MP3** — the … menu on every row (and in the player) saves the track to your downloads folder. It uses the copy already in the offline cache when there is one, otherwise it fetches through the same source chain playback uses (progressive MP3 straight, HLS joined segment by segment).
+- **Mirror tier for blocked songs** — some tracks are listed but have *no stream* (uploader disabled off-platform playback, region-locked, or Go+-only). No proxy fixes that, because SoundCloud offers nothing. Deploy the tiny mirror worker in `infra/mirror-worker` (free Cloudflare Workers, no keys), paste its URL in Settings → **Mirror audio**, and those tracks are fetched server-side, played through the normal chain and cached in the browser — so the second play never needs it again.
+- **Queue you can see and edit** — “Play next” and “Add to queue” from any row's … menu, an **Up next** panel in the player (badge shows the count), jump to any queued track, remove one, or clear the tail. Your hand-built queue survives a reload.
+- **Continue where you left off** — the last track and second are saved as you listen; the next visit puts it back in the player paused, with a **Continue** button that resumes exactly there (toggle in Settings).
+- **Playback speed** — 0.75× to 2× in the player bar, pitch-corrected, remembered.
+- **Artist pages that work** — search inside an artist's tracks, sort by newest / oldest / most played / most liked / A–Z, and **Follow** an artist (stored in this browser) so their newest uploads appear on Home as **New from people you follow**.
+- **Home that isn't empty** — new uploads from artists you follow, a **Jump back in** shelf (your queue, recently played, likes), and the usual search box.
 - **Downloads what it can** — when a format won't stream in `<audio>`, JACos downloads it through the API instead (progressive files directly, HLS by fetching the playlist plus every segment and joining them), verifies the result, and stores it in Cache Storage. Replays never touch the network.
 - **Tracklist parity** — plays, duration, likes and waveform-style seeks, just like the real thing. Because it is a copy of the real thing.
 
@@ -88,6 +95,22 @@ Settings, **About**: version and build timestamp of the running build, GitHub li
 The version in the footer comes from `package.json` at build time (see `src/lib/buildInfo.ts`) — if the live site shows an older number, the deploy is stale, not the code.
 
 ## Changelog
+
+### 0.3.0
+
+**Playback that survives the browser, and the features a player needs.**
+
+- **Fixed: “it says it's playing but there's no sound, until I refresh”.** Browsers refuse audio that starts without a user gesture; `play()` failed, the rejection was swallowed, and the player sat at *paused* looking broken. The player now detects the autoplay block, says **“Press play to start audio”**, and the very next tap or keypress anywhere resumes — no reload.
+- **Fixed: streams that silently stall.** If a stream stops advancing without firing `error` (a dead CDN connection), a watchdog switches to the next source after 15 s instead of spinning forever.
+- **Fixed: “only search works, everything else errors until refresh”.** The bridge (`functions/api/sc`) cached *rejections* for ten minutes, so one 403 made every profile/playlist fail in that edge isolate. It now caches only successes, re-scrapes the `client_id` and retries on 401/403/429/5xx, sends the `Referer`/`Origin` api-v2 expects, exposes `?probe=1` health, and the client distinguishes “bridge missing” from “bridge flaky” instead of blacklisting it for 5 minutes. Bridge verdicts (404, region block) pass straight through — no more re-trying a blocked track through public CORS proxies.
+- **Save as MP3** from any row or the player bar (`src/lib/download.ts`).
+- **Mirror audio** for tracks with no stream at all: `infra/mirror-worker` (Cloudflare Worker, free, no keys) plus a Settings field. Blocked track → mirror → plays → cached (`src/lib/mirrors.ts`).
+- **Up next panel** with Play next / Add to queue / remove / jump / clear, persisted across reloads.
+- **Continue where you left off**, opt-out in Settings.
+- **Playback speed** 0.75×–2×, pitch-corrected.
+- **Artist page**: search within, five sort orders, and a local Follow that feeds Home.
+- **Home**: “New from people you follow” and a “Jump back in” shelf.
+- A shared failure translator (`src/lib/failures.ts`) so no screen ever prints “HTTP 403” again; Settings gained **Run connection check** and a mirror test.
 
 ### 0.2.1
 

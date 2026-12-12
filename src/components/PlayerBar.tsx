@@ -4,6 +4,8 @@ import { artwork } from '../lib/soundcloud';
 import { navigate } from '../lib/router';
 import { TrackArtwork } from './TrackRow';
 import AddToPlaylistButton from './AddToPlaylistButton';
+import QueuePanel from './QueuePanel';
+import TrackMenu from './TrackMenu';
 
 /** seconds -> "m:ss" */
 function fmtClock(total: number): string {
@@ -30,6 +32,11 @@ export default function PlayerBar() {
     liked,
     source,
     audio,
+    speed,
+    setSpeed,
+    upNext,
+    resumedFrom,
+    dismissResume,
     toggle,
     next,
     prev,
@@ -42,6 +49,8 @@ export default function PlayerBar() {
   } = usePlayer();
 
   const [progress, setProgress] = useState(0);
+  const [queueOpen, setQueueOpen] = useState(false);
+  const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2];
   /** fraction while the user is dragging the seek bar; null otherwise */
   const [seeking, setSeeking] = useState<number | null>(null);
   const progressRef = useRef<HTMLDivElement>(null);
@@ -158,6 +167,18 @@ export default function PlayerBar() {
             <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7.5h11l-2.8-2.8M17 12.5H6l2.8 2.8"/></svg>
             {repeat === 'one' && <span className="repeat-one-badge" aria-hidden="true">1</span>}
           </button>
+          <button
+            className={`pb-icon pb-queue${upNext.length > 0 ? ' is-on' : ''}`}
+            onClick={() => setQueueOpen(true)}
+            aria-label={`Up next (${upNext.length} queued)`}
+            title={`Up next${upNext.length ? ` — ${upNext.length} queued` : ''}`}
+          >
+            <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+              <path d="M3 5h9M3 10h9M3 15h5" />
+              <path d="M15.5 9.5v5.2a1.6 1.6 0 1 1-1.1-1.5" />
+            </svg>
+            {upNext.length > 0 && <span className="pb-badge" aria-hidden="true">{upNext.length > 9 ? '9+' : upNext.length}</span>}
+          </button>
         </div>
 
         {/* ---- track meta ---- */}
@@ -174,13 +195,32 @@ export default function PlayerBar() {
                 <span className="pb-artist">{artistName ?? 'Unknown artist'}</span>
               )}
             </div>
+            {resumedFrom !== null && (
+              <div className="pb-resume">
+                <span>Resuming at {fmtClock(resumedFrom)}</span>
+                <button onClick={toggle}>Continue</button>
+                <button onClick={dismissResume} aria-label="Dismiss resume">✕</button>
+              </div>
+            )}
             {status === 'error' && errorMessage && <div className="pb-error" role="alert">{errorMessage}</div>}
           </div>
         </div>
 
         {/* ---- right side: like, clock, volume ---- */}
         <div className="pb-right">
+          <select
+            className="pb-speed"
+            value={speed}
+            onChange={(e) => setSpeed(Number(e.target.value))}
+            aria-label="Playback speed"
+            title="Playback speed"
+          >
+            {[...new Set([...SPEEDS, speed])].sort((a, b) => a - b).map((v) => (
+              <option key={v} value={v}>{v === 1 ? '1×' : `${v}×`}</option>
+            ))}
+          </select>
           <AddToPlaylistButton track={current} size="bar" />
+          <TrackMenu track={current} size="bar" align="right" />
           <button className={`pb-icon${isLiked ? ' is-on' : ''}`} onClick={() => toggleLike(current)} aria-label={isLiked ? 'Unlike' : 'Like'} aria-pressed={isLiked} title={isLiked ? 'Unlike' : 'Like'}>
             <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
               <path
@@ -214,6 +254,7 @@ export default function PlayerBar() {
           </div>
         </div>
       </div>
+      <QueuePanel open={queueOpen} onClose={() => setQueueOpen(false)} />
     </div>
   );
 }

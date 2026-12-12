@@ -5,6 +5,7 @@
  */
 
 import { ApiError, BridgeUnavailableError, ClientIdUnavailableError } from './soundcloud';
+import { getMirrorUrl } from './mirrors';
 
 export interface FriendlyFailure {
   title: string;
@@ -52,9 +53,12 @@ export function describeFailure(err: unknown, context: { what: string; permalink
       };
     }
     if (err.status === 401 || err.status === 403) {
+      const mirror = getMirrorUrl();
       return {
         title: `Blocked by SoundCloud`,
-        message: `SoundCloud refused this ${what} for this connection. It can be a private or region-locked item, or an expired session — Settings → Reset connection usually clears the second case.`,
+        message: mirror
+          ? `SoundCloud refused this ${what} — even the configured mirror couldn't get it. It may be private or taken down.`
+          : `SoundCloud refused this ${what} (private, region-locked, or an expired session). Settings → Reset connection fixes the session case; Settings → Mirror audio can fetch blocked tracks.`,
         retryLabel: 'Try again',
         showSettings: true,
         externalLabel: 'Open on soundcloud.com',
