@@ -28,6 +28,7 @@ import { forgetSourceMemory, getDownloadApi, getSourceMemory, setDownloadApi, ty
 import { appVersion, buildLabel } from '../lib/buildInfo';
 import { getMirrorUrl, setMirrorUrl, probeMirror, MIRROR_WORKER_PATH } from '../lib/mirrors';
 import { readString, writeString } from '../lib/storage';
+import { usePlayer } from '../state/PlayerContext';
 import { getThemePref, setThemePref, type ThemePref } from '../lib/theme';
 import { removeKey } from '../lib/storage';
 import { toast } from '../lib/toast';
@@ -53,6 +54,7 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
   const [mirrorStatus, setMirrorStatus] = useState<string | null>(null);
   const [mirrorTesting, setMirrorTesting] = useState(false);
   const [resumeOn, setResumeOn] = useState(() => readString('resume_on') !== '0');
+  const { speed, setSpeed } = usePlayer();
 
   const refreshPlaybackInfo = () => {
     void getAudioCacheStats().then(setCacheStats).catch(() => setCacheStats(null));
@@ -340,6 +342,20 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
               />
               <span>Offer <strong>Continue where you left off</strong> on the next visit</span>
             </label>
+
+            <label className="field-label" htmlFor="speed-select" style={{ marginTop: 18 }}>Playback speed</label>
+            <p className="modal-help">Also on the player bar on wide screens; here so phones can set it too.</p>
+            <select
+              id="speed-select"
+              className="text-input"
+              value={speed}
+              onChange={(e) => setSpeed(Number(e.target.value))}
+              style={{ marginTop: 6, maxWidth: 140 }}
+            >
+              {[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((v) => (
+                <option key={v} value={v}>{v === 1 ? '1× (normal)' : `${v}×`}</option>
+              ))}
+            </select>
 
             <label className="field-label" htmlFor="download-api-input" style={{ marginTop: 18 }}>
               Download API (optional)

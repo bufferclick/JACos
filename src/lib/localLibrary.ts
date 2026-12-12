@@ -389,6 +389,7 @@ export function setUpNext(tracks: SCTrack[]): void {
   } catch {
     /* best effort */
   }
+  emitChange();
 }
 
 /* -------------------------------------------------------------------------- */
