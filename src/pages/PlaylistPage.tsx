@@ -184,14 +184,6 @@ export default function PlaylistPage({ id }: { id: number }) {
 
       {/* ---------- right: tracklist ---------- */}
       <section className="playlist-main" aria-label="Tracklist">
-        <div className="tracklist-head" aria-hidden="true">
-          <span>#</span>
-          <span />
-          <span>Track</span>
-          <span className="th-wave">Waveform</span>
-          <span>Likes</span>
-          <span>Time</span>
-        </div>
         {tracks.map((track, i) => (
           <TrackRow key={`${track.id}-${i}`} track={track} index={i} queueTracks={tracks} source={{ type: 'playlist', id, title: playlist.title }} />
         ))}

@@ -24,8 +24,6 @@ export interface LocalPlaylist {
   createdAt: number;
   updatedAt: number;
   tracks: SCTrack[];
-  /** optional glyph shown when the playlist has no artwork yet */
-  icon?: string;
   /** 'public' playlists keep a snapshot on JACo's servers at jac-os.pages.dev/<slug> */
   visibility?: 'private' | 'public';
   slug?: string;
@@ -177,19 +175,6 @@ export async function markPlaylistPrivate(id: string): Promise<boolean> {
   delete target.publishedAt;
   target.updatedAt = Date.now();
   return savePlaylists(list);
-}
-
-/** Change the icon (or clear it with null). Persists + re-syncs public links. */
-export function setLocalPlaylistIcon(id: string, icon: string | null): boolean {
-  const list = getLocalPlaylists();
-  const target = list.find((p) => p.id === id);
-  if (!target) return false;
-  if (icon) target.icon = icon;
-  else delete target.icon;
-  target.updatedAt = Date.now();
-  const ok = savePlaylists(list);
-  if (ok) schedulePublicSync(target);
-  return ok;
 }
 
 export function renameLocalPlaylist(id: string, name: string): boolean {

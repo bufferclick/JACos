@@ -8,6 +8,7 @@ import {
 import { artwork } from '../lib/soundcloud';
 import CreatePlaylistModal from './CreatePlaylistModal';
 import InstallAppButton from './InstallAppButton';
+import VisitCounter from './VisitCounter';
 import { openSignIn } from '../lib/router';
 import { currentUsername, isSignedIn, onAccountChange } from '../lib/account';
 import { ChevronRightIcon, HeartIcon, HomeIcon, LibraryIcon, PlaylistIcon, SearchIcon } from './NavIcons';
@@ -143,6 +144,7 @@ export default function NavRail() {
         <div className="rail-install">
           <InstallAppButton compact />
         </div>
+        <VisitCounter />
       </div>
 
       <p className="rail-note">

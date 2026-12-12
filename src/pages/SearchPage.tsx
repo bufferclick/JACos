@@ -97,7 +97,11 @@ export default function SearchPage({ q }: { q: string }) {
     <div className="page container search-page">
       <div className="search-head">
         <h1>Results for “{q}”</h1>
-        <p className="search-sub">From the whole SoundCloud catalog — tracks, playlists and people.</p>
+        <p className="search-sub">
+          {current !== null
+            ? `Found ${tracks?.length ?? 0}${hasMore.tracks ? '+' : ''} tracks, ${playlists?.length ?? 0}${hasMore.playlists ? '+' : ''} playlists, ${people?.length ?? 0}${hasMore.people ? '+' : ''} people`
+            : 'From the whole SoundCloud catalog — tracks, playlists and people.'}
+        </p>
       </div>
 
       <div className="search-tabs" role="tablist" aria-label="Result type">

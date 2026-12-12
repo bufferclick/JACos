@@ -11,7 +11,6 @@ import { openSettings } from '../lib/router';
 import { usePlayer } from '../state/PlayerContext';
 import Artwork from '../components/Artwork';
 import { ChevronRightIcon, GearIcon, HeartIcon, PlaylistIcon } from '../components/NavIcons';
-import { PLAYLIST_ICONS, isPlaylistIcon } from '../lib/playlistIcons';
 import InstallAppButton from '../components/InstallAppButton';
 
 /**
@@ -116,12 +115,8 @@ export default function LibraryPage() {
               return (
                 <li key={p.id}>
                   <a className="lib-item" href={`/playlist/${encodeURIComponent(p.id)}`}>
-                    <span className={`lib-item-art${p.icon && !art ? ' is-icon' : ''}`}>
-                      {p.icon && !art ? (
-                        <span className="playlist-icon-lg" aria-hidden="true">{isPlaylistIcon(p.icon) ? PLAYLIST_ICONS[p.icon].glyph : '♪'}</span>
-                      ) : (
-                        <Artwork src={art} title={p.name} fluid />
-                      )}
+                    <span className="lib-item-art">
+                      <Artwork src={art} title={p.name} fluid />
                     </span>
                     <span className="lib-item-meta">
                       <span className="lib-item-title">{p.name}</span>

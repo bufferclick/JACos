@@ -125,6 +125,8 @@ async function authFetch(path: string, body: Record<string, unknown>, token?: st
   }
   if (!res.ok) {
     const msg = String(data.error_description ?? data.msg ?? data.message ?? data.error ?? `HTTP ${res.status}`);
+    // /signup answers 422 for an existing address; treat it like the words.
+    if (res.status === 422 && /already/i.test(msg)) throw new Error('That username is taken.');
     throw new Error(friendlyAuthError(msg));
   }
   return data;
@@ -183,7 +185,8 @@ export async function signIn(username: string, password: string): Promise<Sessio
   const data = await authFetch('/token?grant_type=password', { email, password });
   const next = toSession(data);
   persist(next);
-  await ensureProfile(session?.user.username ?? u);
+  // The profile row is created by the signup trigger; never re-create it here,
+  // or a username typo silently produces a second identity.
   return next;
 }
 
@@ -250,6 +253,11 @@ export interface RemoteProfile {
   track_count: number;
   playlist_count: number;
   created_at: string;
+}
+
+/** Exposed for the visit counter; same transport, same auth, same errors. */
+export async function visitRpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
+  return rpc<T>(name, args);
 }
 
 async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
@@ -337,5 +345,31 @@ export async function recordRemotePlay(track: {
     await rpc('jacos_record_play', { p_track: track });
   } catch {
     /* offline / logged out — the local history already has it */
+  }
+}
+
+/**
+ * Is this username already taken? Called ~1s after typing stops in the sign-up
+ * form, so the answer arrives before the submit button is pressed.
+ *
+ * `jacos_public_profile` is readable without a session, so this works while
+ * signed out. A network failure returns `null` (unknown) rather than a lie.
+ */
+export async function usernameTaken(raw: string): Promise<boolean | null> {
+  const u = normalizeUsername(raw);
+  if (usernameProblem(u)) return null;
+  try {
+    const profile = await getPublicProfile(u);
+    if (profile) return true;
+    // A profile row can lag behind the auth user; ask the auth service too.
+    const res = await fetch(`${AUTH}/signup`, {
+      method: 'POST',
+      headers: { apikey: SUPABASE_KEY, 'content-type': 'application/json' },
+      body: JSON.stringify({ email: `${u}@users.jacos.local`, password: 'not-a-real-password-check' }),
+    });
+    if (res.status === 422) return true;
+    return false;
+  } catch {
+    return null;
   }
 }

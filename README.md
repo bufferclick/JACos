@@ -2,7 +2,7 @@
 
 **Just Another Copy of Sweden's Soundcloud** — paste a public SoundCloud profile or playlist URL and stream what they publish, straight from SoundCloud's own CDN.
 
-[![version](https://img.shields.io/badge/version-0.2.5-ff5500.svg)](package.json)
+[![version](https://img.shields.io/badge/version-0.2.6-ff5500.svg)](package.json)
 [![license](https://img.shields.io/badge/license-MIT-ff5500.svg)](LICENSE)
 
 Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all audio belongs to its uploaders.
@@ -99,6 +99,24 @@ Settings, **About**: version and build timestamp of the running build, GitHub li
 The version in the footer comes from `package.json` at build time (see `src/lib/buildInfo.ts`) — if the live site shows an older number, the deploy is stale, not the code.
 
 ## Changelog
+
+### 0.2.6
+
+**New accounts are actually new, the UI reads like SoundCloud, and the counter is alive.**
+
+- **Fixed: a new account inherited the last one's likes and playlists.** Every account shared one browser library, so signing up cloned whatever was on the device. Each account now has its **own library namespace**: signing up starts empty, the anonymous library is parked and returns when you sign out, and the only way data moves between them is the explicit **merge** choice. Switching accounts switches libraries too.
+- **Fixed: grey page after a refresh mid-song.** Two causes: the router could throw on an odd path (it can't now — any malformed URL falls back to Home), and the song-restore step could throw during boot (it can't now). The whole audio element tap for the visualiser is also created **once per page**, never torn down — that was the remaining way a refresh could kill both the picture and the sound.
+- **Track rows now look like SoundCloud**: 112px artwork on the left, a round play button, artist + "1 year ago" + genre above the title, a full-width waveform with the duration tucked at its end, and the badge row underneath — ♥ likes, reposts, add, ⋯, then plays and comments on the right. The old #/Waveform/Time table header is gone.
+- **The player bar was cramped and the title sat too high**: taller bar (84px), vertically centred metadata, and the resume line now reads plainly — **"Resume at 0:37"** with a Continue button.
+- **Jump back in** gained **Recently played** as its first card and real spacing; cards open their pages instead of jumping into playback.
+- **Fixed: the wordmark rendered `[\\]`.** Escaping had doubled the backslashes; it reads `[\]` now.
+- **Playback speed 0.1×–10×**: presets, a slider and an exact input; pitch correction keeps voices natural up to 4× and steps aside above it.
+- **Visualiser rebuilt**: left half = left channel, right half = right channel (true stereo via a channel splitter), fast attack / slow release so it kicks on the beat instead of floating behind it, mirrored outward from the centre.
+- **Playlist icons removed** entirely — the picker, the glyphs and the stored field.
+- **Username availability is live**: one second after you stop typing, the sign-up form says "that username is free" or "taken" — before you press anything.
+- **Visit counter** in the main menu: unique visits (one per visitor per 6 hours, hashed IP + user agent, never stored raw), rolling animation as it changes, polling while the tab is open, and **a new account counts as a new visit**. SQL in `supabase/visits.sql`, RPCs already applied.
+- **`@buffer` only**: Settings has a wipe-everything panel requiring two separate confirmations (type `WIPE`, then confirm again). It is not rendered for any other account.
+- Version 0.2.6.
 
 ### 0.2.5
 

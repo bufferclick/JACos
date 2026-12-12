@@ -1,7 +1,7 @@
 {
   "name": "jacos",
   "private": true,
-  "version": "0.2.5",
+  "version": "0.2.6",
   "type": "module",
   "description": "JACo's Soundcloud — Just Another Copy of Sweden's Soundcloud",
   "license": "MIT",

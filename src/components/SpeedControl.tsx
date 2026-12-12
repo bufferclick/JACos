@@ -1,0 +1,110 @@
+import { useEffect, useRef, useState } from 'react';
+
+/**
+ * Playback speed with a custom value, 0.1× to 10×.
+ *
+ * The presets cover normal listening; the slider and the number field cover
+ * everything else (0.1× for learning a riff, 10× to skim a mix). Any typed
+ * value snaps to 0.05 steps, which is fine enough to "match the beat" without
+ * turning into a float mess.
+ */
+export default function SpeedControl({
+  speed,
+  setSpeed,
+  presets,
+}: {
+  speed: number;
+  setSpeed: (v: number) => void;
+  presets: number[];
+}) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState(String(speed));
+  const wrap = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => setDraft(String(speed)), [speed]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const commit = (raw: string) => {
+    const n = Number(raw.replace(',', '.'));
+    if (Number.isFinite(n)) setSpeed(n);
+  };
+
+  return (
+    <div className="speed-wrap" ref={wrap}>
+      <button
+        className={`pb-speed${speed !== 1 ? ' is-custom' : ''}`}
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={`Playback speed ${speed}×`}
+        title="Playback speed"
+      >
+        {speed}×
+      </button>
+
+      {open && (
+        <div className="speed-pop" role="dialog" aria-label="Playback speed">
+          <div className="speed-presets">
+            {presets.map((p) => (
+              <button
+                key={p}
+                className={`speed-preset${Math.abs(p - speed) < 0.001 ? ' is-active' : ''}`}
+                onClick={() => setSpeed(p)}
+              >
+                {p}×
+              </button>
+            ))}
+          </div>
+
+          <label className="speed-slider-label">
+            <span>Custom</span>
+            <input
+              className="speed-slider"
+              type="range"
+              min={0.1}
+              max={10}
+              step={0.05}
+              value={speed}
+              onChange={(e) => setSpeed(Number(e.target.value))}
+              aria-label="Custom playback speed"
+            />
+            <span className="speed-value">{speed}×</span>
+          </label>
+
+          <form
+            className="speed-exact"
+            onSubmit={(e) => {
+              e.preventDefault();
+              commit(draft);
+            }}
+          >
+            <input
+              className="text-input speed-input"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onBlur={() => commit(draft)}
+              inputMode="decimal"
+              aria-label="Exact speed"
+            />
+            <span className="speed-x">×</span>
+            <button className="btn btn-orange-solid btn-sm" type="submit">Set</button>
+          </form>
+          <p className="speed-hint">0.1× to 10×. Pitch is kept natural up to 4×.</p>
+        </div>
+      )}
+    </div>
+  );
+}

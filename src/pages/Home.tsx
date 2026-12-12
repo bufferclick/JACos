@@ -229,6 +229,21 @@ export default function Home() {
         <section className="shelf-section" aria-label="Jump back in">
           <div className="section-head"><h2>Jump back in</h2></div>
           <div className="shelf-row">
+            {recentTracks.length > 0 && (
+              <a className="shelf-card" href="/recent">
+                <span className="shelf-art">
+                  {artwork(recentTracks[0].artwork_url, 't200x200') ? (
+                    <img src={artwork(recentTracks[0].artwork_url, 't200x200') ?? ''} alt="" loading="lazy" />
+                  ) : (
+                    <span className="shelf-art-fallback" aria-hidden="true">♪</span>
+                  )}
+                </span>
+                <span className="shelf-meta">
+                  <span className="shelf-title">Recently played</span>
+                  <span className="shelf-sub">{recentTracks.length} track{recentTracks.length === 1 ? '' : 's'}</span>
+                </span>
+              </a>
+            )}
             {queued.length > 0 && (
               <button className="shelf-card" onClick={() => playQueue(queued, 0, { type: 'tracks', title: 'Up next' })}>
                 <span className="shelf-art is-queue" aria-hidden="true">

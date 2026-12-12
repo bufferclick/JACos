@@ -7,6 +7,7 @@ import AddToPlaylistButton from './AddToPlaylistButton';
 import QueuePanel from './QueuePanel';
 import TrackMenu from './TrackMenu';
 import Visualizer from './Visualizer';
+import SpeedControl from './SpeedControl';
 
 /** seconds -> "m:ss" */
 function fmtClock(total: number): string {
@@ -62,7 +63,7 @@ export default function PlayerBar() {
   /** null = not scrubbing; otherwise the second under the finger */
   const [scrub, setScrub] = useState<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
-  const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2];
+  const SPEED_PRESETS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
   const hasCurrent = !!current;
 
   // body class accounts for the fixed bar when laying out page + footer
@@ -237,10 +238,12 @@ export default function PlayerBar() {
             </div>
 
             {resumedFrom !== null && (
+              /* After a refresh this says exactly where you left off, in plain
+                 text, because that was unreadable before: "Picked up at 0:37". */
               <div className="pb-resume">
-                <span>Picked up at {fmtClock(resumedFrom)} · paused</span>
-                <button onClick={toggle}>Continue</button>
-                <button onClick={dismissResume} aria-label="Dismiss resume">✕</button>
+                <span className="pb-resume-label">Resume at <strong>{fmtClock(resumedFrom)}</strong></span>
+                <button className="pb-resume-go" onClick={toggle}>Continue</button>
+                <button className="pb-resume-x" onClick={dismissResume} aria-label="Dismiss resume">✕</button>
               </div>
             )}
             {status === 'error' && errorMessage && <div className="pb-error" role="alert">{errorMessage}</div>}
@@ -275,17 +278,7 @@ export default function PlayerBar() {
           </button>
           <AddToPlaylistButton track={current} size="bar" />
           <TrackMenu track={current} size="bar" align="right" />
-          <select
-            className="pb-speed"
-            value={speed}
-            onChange={(e) => setSpeed(Number(e.target.value))}
-            aria-label="Playback speed"
-            title="Playback speed"
-          >
-            {[...new Set([...SPEEDS, speed])].sort((a, b) => a - b).map((v) => (
-              <option key={v} value={v}>{v === 1 ? '1×' : `${v}×`}</option>
-            ))}
-          </select>
+          <SpeedControl speed={speed} setSpeed={setSpeed} presets={SPEED_PRESETS} />
           <div className="pb-volume">
             <button className="pb-icon" onClick={toggleMute} aria-label={muted || volume === 0 ? 'Unmute' : 'Mute'} title={muted || volume === 0 ? 'Unmute' : 'Mute'}>
               {muted || volume === 0 ? (
