@@ -208,6 +208,11 @@ export default function PlayerBar() {
                 )}
                 <input
                   className="pb-seek-input"
+                  onClick={(e) => e.stopPropagation()}
+                  onPointerDown={(e) => {
+                    // dragging the timeline must never toggle playback
+                    e.stopPropagation();
+                  }}
                   type="range"
                   min={0}
                   max={Math.max(1, Math.round(total))}

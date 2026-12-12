@@ -16,7 +16,6 @@ import {
 import { toast } from '../lib/toast';
 import { navigate } from '../lib/router';
 import Logo from './Logo';
-import { registerVisit } from '../lib/visits';
 
 type Mode = 'signin' | 'signup';
 
@@ -112,9 +111,6 @@ export default function SignInSheet() {
       } else {
         await signUp(username, password);
         rememberAccount(username);
-        // a brand-new account counts as a visit, even from a browser that has
-        // already been counted in this 6-hour window
-        void registerVisit(true);
         if (merge) {
           // keep what is on screen and mirror it to the new account
           keepLocalLibraryForAccount();

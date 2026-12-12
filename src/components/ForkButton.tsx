@@ -1,4 +1,4 @@
-import { forkLocalPlaylist } from '../lib/localLibrary';
+import { forkLocalPlaylist, playlistSlug } from '../lib/localLibrary';
 import { navigate } from '../lib/router';
 import { toast } from '../lib/toast';
 import type { SCTrack } from '../lib/soundcloud';
@@ -28,7 +28,7 @@ export default function ForkButton({
     }
     toast(`Forked “${name}” — edit away, it’s yours.`, {
       actionLabel: 'Open copy',
-      onAction: () => navigate(`/playlist/${encodeURIComponent(pl.id)}`),
+      onAction: () => navigate(`/playlist/${encodeURIComponent(playlistSlug(pl))}`),
     });
   };
 

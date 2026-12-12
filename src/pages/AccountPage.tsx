@@ -8,7 +8,7 @@ import { fmtFullCount } from '../lib/format';
 import { artwork, type SCTrack } from '../lib/soundcloud';
 import TrackRow from '../components/TrackRow';
 import { usePlayer } from '../state/PlayerContext';
-import type { LocalPlaylist } from '../lib/localLibrary';
+import { playlistSlug, type LocalPlaylist } from '../lib/localLibrary';
 
 /**
  * `/username` — someone's JACo's profile.
@@ -271,7 +271,7 @@ export default function AccountPage({ username }: { username: string }) {
             <ul className="lib-list">
               {library!.playlists!.map((p) => (
                 <li key={p.id}>
-                  <a className="lib-item" href={`/playlist/${encodeURIComponent(p.id)}`}>
+                  <a className="lib-item" href={`/playlist/${encodeURIComponent(playlistSlug(p))}`}>
                     <span className="lib-item-art">
                       {artwork(p.tracks[0]?.artwork_url, 't200x200') ? (
                         <img src={artwork(p.tracks[0]?.artwork_url, 't200x200') ?? ''} alt="" loading="lazy" />

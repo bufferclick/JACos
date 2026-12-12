@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { parseQuery, looksLikeSoundCloudInput } from '../lib/query';
 import { resolveUrl, getUserTracks, getUser, artwork, ClientIdUnavailableError, ApiError, type SCTrack } from '../lib/soundcloud';
-import { getFollowedArtists, getLikedTracks, getRecentlyPlayed, getUpNext, onLocalLibraryChange } from '../lib/localLibrary';
+import { getFollowedArtists, getLikedTracks, getRecentlyPlayed,
+  getMostPlayed, getUpNext, onLocalLibraryChange } from '../lib/localLibrary';
 import { usePlayer } from '../state/PlayerContext';
 import { fmtDuration } from '../lib/format';
 import { navigate, openSettings } from '../lib/router';
@@ -36,6 +37,7 @@ export default function Home() {
   const followList = useMemo(() => getFollowedArtists(), [tick]);
   const liked = useMemo(() => getLikedTracks(), [tick]);
   const recentTracks = useMemo(() => getRecentlyPlayed(), [tick]);
+  const mostPlayed = useMemo(() => getMostPlayed().slice(0, 3), [tick]);
   const queued = useMemo(() => getUpNext(), [tick]);
 
   // "New from people you follow": newest uploads, merged across artists.
@@ -241,6 +243,21 @@ export default function Home() {
                 <span className="shelf-meta">
                   <span className="shelf-title">Recently played</span>
                   <span className="shelf-sub">{recentTracks.length} track{recentTracks.length === 1 ? '' : 's'}</span>
+                </span>
+              </a>
+            )}
+            {mostPlayed.length > 0 && (
+              <a className="shelf-card" href="/most-played">
+                <span className="shelf-art">
+                  {artwork(mostPlayed[0].track.artwork_url, 't200x200') ? (
+                    <img src={artwork(mostPlayed[0].track.artwork_url, 't200x200') ?? ''} alt="" loading="lazy" />
+                  ) : (
+                    <span className="shelf-art-fallback" aria-hidden="true">★</span>
+                  )}
+                </span>
+                <span className="shelf-meta">
+                  <span className="shelf-title">Most played</span>
+                  <span className="shelf-sub">{mostPlayed[0].count}× {mostPlayed[0].track.title.slice(0, 22)}</span>
                 </span>
               </a>
             )}

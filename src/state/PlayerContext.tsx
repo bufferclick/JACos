@@ -13,6 +13,7 @@ import { getTrackById, hydrateTrack, type SCTrack } from '../lib/soundcloud';
 import { toast } from '../lib/toast';
 import { readString, writeString } from '../lib/storage';
 import {
+  recordQualifiedPlay,
   getLikedTracks,
   recordPlayedTrack,
   toggleLikedTrack,
@@ -726,6 +727,58 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       audio.currentTime = 0;
     }
   }, [audio, loadAndPlay]);
+
+  /* ---------------- honest play counting ---------------- */
+  /*
+   * A play counts only when at least half the track has actually been *heard*.
+   * We accumulate real elapsed playback time (wall clock while playing, capped
+   * so a stalled stream doesn't count) instead of looking at `currentTime`,
+   * because dragging the timeline to the end would otherwise register a play
+   * without a single second of listening.
+   */
+  const listenedRef = useRef<{ trackId: number; seconds: number; counted: boolean; last: number }>({
+    trackId: 0,
+    seconds: 0,
+    counted: false,
+    last: 0,
+  });
+
+  useEffect(() => {
+    const reset = () => {
+      listenedRef.current = {
+        trackId: currentTrackRef.current?.id ?? 0,
+        seconds: 0,
+        counted: false,
+        last: Date.now(),
+      };
+    };
+    reset();
+
+    const tick = () => {
+      const state = listenedRef.current;
+      const track = currentTrackRef.current;
+      if (!track) return;
+      if (state.trackId !== track.id) {
+        listenedRef.current = { trackId: track.id, seconds: 0, counted: false, last: Date.now() };
+        return;
+      }
+      const now = Date.now();
+      const delta = Math.min(1.5, Math.max(0, (now - state.last) / 1000));
+      state.last = now;
+      if (audio.paused || audio.ended || audio.readyState < 2) return;
+      state.seconds += delta;
+
+      const total =
+        Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : (track.duration || 0) / 1000;
+      if (!state.counted && total > 0 && state.seconds >= total * 0.5) {
+        state.counted = true;
+        recordQualifiedPlay(track);
+      }
+    };
+
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [audio, current]);
 
   /* ---------------- continue where you left off ---------------- */
 

@@ -16,7 +16,6 @@ import { usePlayer } from '../state/PlayerContext';
 import { navigate } from '../lib/router';
 import TrackRow from '../components/TrackRow';
 import Artwork from '../components/Artwork';
-import NotFound from './NotFound';
 import ForkButton from '../components/ForkButton';
 import CreatePlaylistModal from '../components/CreatePlaylistModal';
 import { toast } from '../lib/toast';
@@ -182,7 +181,27 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
     move(index, target);
   };
 
-  if (!playlist) return <NotFound />;
+  /**
+   * A playlist can be genuinely missing (deleted, or a slug from another
+   * device). It must never crash the page while the library is still warming
+   * up — that produced the grey screen on `/playlist/<slug>` refreshes. Show a
+   * real message with a way back instead.
+   */
+  if (!playlist) {
+    return (
+      <div className="page container empty-panel">
+        <h2>This playlist isn’t on this device</h2>
+        <p>
+          Playlists live in the browser they were made in (and in your account once you sign in).
+          Nothing here matches <code>{id}</code>.
+        </p>
+        <div className="crash-actions">
+          <a className="btn btn-orange-solid" href="/playlists">Your playlists</a>
+          <a className="btn btn-outline" href="/">Home</a>
+        </div>
+      </div>
+    );
+  }
 
   const first = playlist.tracks[0];
   const art = first ? artwork(first.artwork_url, 't500x500') : null;

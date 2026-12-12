@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { currentUsername } from '../lib/account';
+import { ownerWipeDatabase } from '../lib/supabase';
 import { toast } from '../lib/toast';
 
 /**
@@ -13,18 +14,35 @@ import { toast } from '../lib/toast';
  */
 const OWNER = 'buffer';
 
+type Scope = 'device' | 'database' | 'both';
+
 export default function WipeDataPanel() {
   const me = currentUsername();
   const [step, setStep] = useState<0 | 1 | 2>(0);
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
+  const [scope, setScope] = useState<Scope>('database');
 
   if (me !== OWNER) return null;
 
   const wipe = async () => {
     setBusy(true);
     try {
-      // Local device first: everything JACos wrote, including account snapshots.
+      // Server data first: profiles, libraries, visits, presence, every other
+      // account. The server refuses unless the JWT really belongs to @buffer.
+      if (scope === 'database' || scope === 'both') {
+        const report = await ownerWipeDatabase('WIPE JACOS');
+        const parts = Object.entries(report ?? {}).map(([k, v]) => `${v} ${k}`).join(', ');
+        toast(`JACo's database wiped${parts ? ` — ${parts}` : ''}.`, { ttl: 8000 });
+      }
+      if (scope === 'database') {
+        // database only: keep this device's own library intact
+        setStep(0);
+        setTyped('');
+        return;
+      }
+
+      // Local device: everything JACos wrote, including account snapshots.
       const keys: string[] = [];
       for (let i = 0; i < localStorage.length; i += 1) {
         const key = localStorage.key(i);
@@ -43,6 +61,11 @@ export default function WipeDataPanel() {
         await Promise.all(regs.map((r) => r.unregister().catch(() => false)));
       }
       toast('All JACos data on this device has been wiped.', { ttl: 6000 });
+      try {
+        localStorage.removeItem('jacos:asked_account');
+      } catch {
+        /* ignore */
+      }
       setStep(0);
       setTyped('');
       window.setTimeout(() => window.location.replace('/'), 800);
@@ -57,9 +80,28 @@ export default function WipeDataPanel() {
     <section className="modal-section wipe-panel">
       <h3>Owner tools</h3>
       <p className="modal-help">
-        This account (<code>@{OWNER}</code>) can wipe JACos data on this device: likes, playlists, history,
-        saved sessions, account snapshots and every cached audio file. It cannot be undone.
+        This account (<code>@{OWNER}</code>) can wipe JACo&rsquo;s data. Choose what goes — it cannot be undone.
       </p>
+      <div className="wipe-scope" role="radiogroup" aria-label="What to wipe">
+        {([
+          ['database', 'The whole database', 'Every profile, library, play count, visit and other account — frees usernames such as Buffer.'],
+          ['device', 'This device only', 'Likes, playlists, history, saved sessions and cached audio in this browser.'],
+          ['both', 'Database and this device', 'Everything, everywhere.'],
+        ] as [Scope, string, string][]).map(([id, label, desc]) => (
+          <label key={id} className={`wipe-option${scope === id ? ' is-active' : ''}`}>
+            <input
+              type="radio"
+              name="wipe-scope"
+              checked={scope === id}
+              onChange={() => setScope(id)}
+            />
+            <span>
+              <strong>{label}</strong>
+              <span className="wipe-option-desc">{desc}</span>
+            </span>
+          </label>
+        ))}
+      </div>
 
       {step === 0 && (
         <button className="btn btn-ghost btn-sm wipe-start" onClick={() => setStep(1)}>
@@ -92,8 +134,12 @@ export default function WipeDataPanel() {
       {step === 2 && (
         <div className="wipe-step">
           <p className="wipe-warn">
-            Verification 2 of 2 — final check. <strong>Everything</strong> goes: likes, playlists, history,
-            sessions on this device, cached audio.
+            Verification 2 of 2 — final check.{' '}
+            {scope === 'database'
+              ? 'Every profile, library, play count and visit is deleted, and every account except yours.'
+              : scope === 'device'
+                ? 'This browser loses its likes, playlists, history and cached audio.'
+                : 'The whole database and this device are cleared.'}
           </p>
           <div className="field-row" style={{ marginTop: 10 }}>
             <button className="btn btn-ghost btn-sm" onClick={() => setStep(0)} disabled={busy}>

@@ -1,33 +1,35 @@
 /**
  * Stereo visualiser for the now-playing bar.
  *
- * Two design rules, both learned the hard way:
+ * Three things it must get right, all of them learned from watching the last
+ * version behave badly:
  *
- *  1. **Never break playback.** Capturing a media element with Web Audio is
- *     permanent for that element's lifetime: once `createMediaElementSource`
- *     succeeds, all of its sound flows through the graph, and if the graph is
- *     ever torn down (the canvas unmounting, a re-render replacing the effect)
- *     the sound stops. That is why an earlier version could leave the app in a
- *     dead state after a refresh. So the graph is created exactly once, cached
- *     for the life of the page, never disconnected, and every failure path
+ *  1. **Never break playback.** Capturing a media element is permanent, so the
+ *     graph is created once per page and never disconnected. Every failure path
  *     leaves the plain `<audio>` untouched.
  *
- *  2. **Stereo means stereo.** The analyser is fed through a ChannelSplitter,
- *     so the left half of the bars responds to the left channel and the right
- *     half to the right. A mono upload shows both halves moving together,
- *     which is the honest result.
+ *  2. **Stereo, without a seam.** Left channel drives the left half, right
+ *     channel the right half, and the bars run as one continuous strip with no
+ *     gap or size difference in the middle — the earlier version mirrored
+ *     outward from the centre and looked like two charts stapled together.
  *
- * Smoothing is deliberately *low* (0.55): high smoothing looks nice but lags
- * behind the beat, and the visualiser should hit on the kick.
+ *  3. **It has to match the song.** Analyser settings are the honest ones for
+ *     music: a 1024-point FFT (~21 Hz bins at 44.1 kHz), a short smoothing
+ *     window so a kick is visible on the kick, and log-spaced bands so the bass
+ *     gets the space it deserves. Bars are peak-held on the way down so they
+ *     settle instead of flickering.
  */
 import { useEffect, useRef } from 'react';
 
 interface Tap {
   ctx: AudioContext;
+  splitter: ChannelSplitterNode;
   analyserL: AnalyserNode;
   analyserR: AnalyserNode;
   dataL: Uint8Array;
   dataR: Uint8Array;
+  timeL: Uint8Array;
+  timeR: Uint8Array;
 }
 
 let tap: Tap | null = null;
@@ -44,30 +46,32 @@ function ensureTap(audio: HTMLAudioElement): Tap | null {
 
     const ctx = new Ctor();
     const source = ctx.createMediaElementSource(audio);
-
-    // split L/R so the two halves of the visualiser are honest
     const splitter = ctx.createChannelSplitter(2);
+
     const analyserL = ctx.createAnalyser();
     const analyserR = ctx.createAnalyser();
-    analyserL.fftSize = 512;
-    analyserR.fftSize = 512;
-    analyserL.smoothingTimeConstant = 0.55;
-    analyserR.smoothingTimeConstant = 0.55;
+    for (const a of [analyserL, analyserR]) {
+      a.fftSize = 1024; // ~21 Hz per bin: enough to see bass lines, not just a blur
+      a.smoothingTimeConstant = 0.35; // low enough to hit on the beat
+      a.minDecibels = -88;
+      a.maxDecibels = -12;
+    }
 
     source.connect(splitter);
     splitter.connect(analyserL, 0);
     splitter.connect(analyserR, 1);
-
-    // …and the audio still has to reach the speakers. The analysers are taps,
-    // not filters: source → destination is the untouched signal.
+    // the sound must still reach the speakers, untouched
     source.connect(ctx.destination);
 
     tap = {
       ctx,
+      splitter,
       analyserL,
       analyserR,
       dataL: new Uint8Array(analyserL.frequencyBinCount),
       dataR: new Uint8Array(analyserR.frequencyBinCount),
+      timeL: new Uint8Array(analyserL.fftSize),
+      timeR: new Uint8Array(analyserR.fftSize),
     };
     return tap;
   } catch {
@@ -79,8 +83,8 @@ function ensureTap(audio: HTMLAudioElement): Tap | null {
 export default function Visualizer({
   audio,
   playing,
-  width = 96,
-  height = 26,
+  width = 104,
+  height = 30,
 }: {
   audio: HTMLAudioElement;
   playing: boolean;
@@ -96,69 +100,74 @@ export default function Visualizer({
     if (!g) return;
 
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = width * dpr;
-    canvas.height = height * dpr;
-    g.scale(dpr, dpr);
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const t = ensureTap(audio);
-    if (t && t.ctx.state === 'suspended' && playing) void t.ctx.resume().catch(() => undefined);
+    const resumeIfNeeded = () => {
+      if (t && t.ctx.state === 'suspended' && playing) void t.ctx.resume().catch(() => undefined);
+    };
+    resumeIfNeeded();
 
-    const barsPerSide = Math.max(6, Math.floor(width / 6));
-    const barW = 2.2;
-    const gapPx = 1.6;
+    const BAR_W = 2;
+    const GAP = 1;
+    const count = Math.max(8, Math.floor(width / (BAR_W + GAP)));
+    const half = Math.floor(count / 2);
+    const peaks = new Float32Array(count);
     let raf = 0;
-    let fallbackPhase = 0;
-    /** peak-hold, so the bars kick on the beat and settle smoothly after */
-    const peaks = new Float32Array(barsPerSide * 2);
+    let idlePhase = 0;
 
-    const levelAt = (data: Uint8Array, ratio: number): number => {
-      // Log-ish spacing: the low end carries the beat, so give it more bins.
-      const maxBin = Math.floor(data.length * 0.62);
-      const lo = Math.floor(Math.pow(ratio, 1.6) * maxBin);
-      const hi = Math.max(lo + 1, Math.floor(Math.pow(ratio + 1 / barsPerSide, 1.6) * maxBin));
+    /** log-spaced band level, 0..1 */
+    const band = (data: Uint8Array, ratio: number): number => {
+      const usable = Math.floor(data.length * 0.72); // above this it is mostly air
+      const lo = Math.max(0, Math.floor(Math.pow(ratio, 1.7) * usable));
+      const hi = Math.max(lo + 1, Math.floor(Math.pow(ratio + 1 / half, 1.7) * usable));
       let sum = 0;
       for (let i = lo; i < hi && i < data.length; i += 1) sum += data[i];
-      return sum / (hi - lo) / 255;
+      return Math.min(1, sum / (hi - lo) / 190);
     };
 
     const draw = () => {
       raf = requestAnimationFrame(draw);
-      if (t && t.ctx.state === 'suspended' && playing) void t.ctx.resume().catch(() => undefined);
+      resumeIfNeeded();
 
       g.clearRect(0, 0, width, height);
-      const totalBars = barsPerSide * 2;
-      const sideWidth = barsPerSide * (barW + gapPx);
 
-      for (let i = 0; i < totalBars; i += 1) {
-        const leftSide = i < barsPerSide;
-        const idx = leftSide ? i : totalBars - 1 - i; // mirror outward from the centre
-        const ratio = (idx % barsPerSide) / barsPerSide;
+      let lData: Uint8Array | null = null;
+      let rData: Uint8Array | null = null;
+      if (t && playing) {
+        t.analyserL.getByteFrequencyData(t.dataL as Uint8Array<ArrayBuffer>);
+        t.analyserR.getByteFrequencyData(t.dataR as Uint8Array<ArrayBuffer>);
+        lData = t.dataL;
+        rData = t.dataR;
+      }
+
+      idlePhase += playing ? 0.16 : 0.03;
+      const totalWidth = count * (BAR_W + GAP) - GAP;
+      const offsetX = (width - totalWidth) / 2;
+
+      for (let i = 0; i < count; i += 1) {
+        // one continuous strip: left channel on the left half, right on the right
+        const isLeft = i < half;
+        const index = isLeft ? i : i - half;
+        const ratio = index / Math.max(1, half - 1);
         let v: number;
-        if (t) {
-          if (playing) {
-            t.analyserL.getByteFrequencyData(t.dataL as Uint8Array<ArrayBuffer>);
-            t.analyserR.getByteFrequencyData(t.dataR as Uint8Array<ArrayBuffer>);
-            v = levelAt(leftSide ? t.dataL : t.dataR, ratio) * 1.45;
-          } else {
-            v = 0;
-          }
+        if (lData && rData) {
+          v = band(isLeft ? lData : rData, ratio);
         } else {
-          fallbackPhase += playing ? 0.14 : 0.03;
-          v = playing ? 0.25 + (Math.sin(fallbackPhase + i * 0.7) * 0.5 + 0.5) * 0.65 : 0.08;
+          // silent or unsupported: a quiet idle breath so the bar never looks dead
+          v = (Math.sin(idlePhase + i * 0.5) * 0.5 + 0.5) * (playing ? 0.12 : 0.05);
         }
-        v = Math.min(1, Math.max(0, v));
 
-        // fast attack (hits on the beat), slower release (looks smooth)
-        const target = v * height;
-        peaks[i] = target > peaks[i] ? target : peaks[i] * 0.82 + target * 0.18;
-        const h = Math.max(1.5, peaks[i]);
+        const targetH = Math.max(1.5, v * height);
+        // instant attack, gentle release: this is what makes it feel synced
+        peaks[i] = targetH > peaks[i] ? targetH : peaks[i] * 0.68 + targetH * 0.32;
 
-        const x = leftSide
-          ? barsPerSide * (barW + gapPx) - (idx % barsPerSide + 1) * (barW + gapPx)
-          : sideWidth + 3 + (idx % barsPerSide) * (barW + gapPx);
-        const alpha = 0.42 + v * 0.58;
-        g.fillStyle = `rgba(255, 85, 0, ${alpha.toFixed(3)})`;
-        g.fillRect(x, (height - h) / 2, barW, h);
+        const x = offsetX + i * (BAR_W + GAP);
+        const h = peaks[i];
+        g.fillStyle = `rgba(255, 85, 0, ${(0.5 + v * 0.5).toFixed(3)})`;
+        g.fillRect(x, (height - h) / 2, BAR_W, h);
       }
     };
     draw();
