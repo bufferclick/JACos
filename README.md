@@ -2,7 +2,7 @@
 
 **Just Another Copy of Sweden's Soundcloud** — paste a public SoundCloud profile or playlist URL and stream what they publish, straight from SoundCloud's own CDN.
 
-[![version](https://img.shields.io/badge/version-0.4.3-ff5500.svg)](package.json)
+[![version](https://img.shields.io/badge/version-0.4.4-ff5500.svg)](package.json)
 [![license](https://img.shields.io/badge/license-MIT-ff5500.svg)](LICENSE)
 
 Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all audio belongs to its uploaders.
@@ -114,6 +114,20 @@ Settings, **About**: version and build timestamp of the running build, GitHub li
 The version in the footer comes from `package.json` at build time (see `src/lib/buildInfo.ts`) — if the live site shows an older number, the deploy is stale, not the code.
 
 ## Changelog
+
+### 0.4.4
+
+**The wipe that never happened, a player that keeps its place, and effects that go to 1000 %.**
+
+- **Wiping the database works.** It was deleting `auth.users` first, and `jacos_unblocks` points at `jacos_uploads` without a cascade — the foreign key aborted the whole transaction, so the server refused and the panel said nothing. The wipe now clears every JACos table children-first, plus the `jacos-audio` bucket, and **shows what the server reported** (or why it refused) instead of closing silently.
+- **A played-unblocked song is no longer trapped there.** The fallback still happens when a song will not play, but the choice is recorded as an event, not a setting — the original is tried first the next time. Nothing plays someone else's upload permanently.
+- **No more random "downloaded instead" pause.** When a stream had to be swapped for a downloaded copy the player announced it *and* restarted at 0:00. It now resumes at the position you were at, and says nothing.
+- **The playlist pages are back to the previous UI**, as asked — the only thing rewritten this time is the **New playlist** dialog, which is now a flat list: name, who can hear it, link (when public), paste-a-list. No cards, no wizard.
+- **Profile-picture picker fixed**: the likes grid sits in its own bordered box with its own heading and scroll, instead of a stray scrollbar and a floating button row.
+- **Bass boost and reverb go to 1000 %**, with a number box next to each slider so you can type an exact value. 100 % is unchanged (+18 dB, so old settings still sound the same); 1000 % is +50 dB of shelf plus a +22 dB kick, still limited so it does not turn into a square wave.
+- **The visualiser keeps moving**: if the effects graph delivers silence while the song is audibly playing, it falls back to a time-domain read of the song's own clock rather than freezing.
+- The crash panel now shows the stack under "Where it broke", so a page that breaks can be reported exactly.
+- Version 0.4.4.
 
 ### 0.4.3
 

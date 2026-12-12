@@ -1,61 +1,57 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import {
-  addTrackToLocalPlaylist,
-  deleteLocalPlaylist,
   getLocalPlaylist,
-  hashPlaylistId,
-  localPlaylistDuration,
-  markPlaylistPrivate,
-  moveTrackInLocalPlaylist,
-  onLocalLibraryChange,
-  removeTrackFromLocalPlaylist,
   renameLocalPlaylist,
-  type LocalPlaylist,
+  deleteLocalPlaylist,
+  removeTrackFromLocalPlaylist,
+  moveTrackInLocalPlaylist,
+  localPlaylistDuration,
+  onLocalLibraryChange,
+  hashPlaylistId,
+  markPlaylistPrivate,
+  playlistSlug,
 } from '../lib/localLibrary';
-import { artwork, type SCTrack } from '../lib/soundcloud';
+import { artwork } from '../lib/soundcloud';
+import { fmtCount, fmtTotalDuration } from '../lib/format';
 import { usePlayer } from '../state/PlayerContext';
 import { navigate } from '../lib/router';
-import { toast } from '../lib/toast';
-import PlaylistHeader from '../components/playlists/PlaylistHeader';
-import PlaylistTrackList from '../components/playlists/PlaylistTrackList';
-import PlaylistDialogCreate from '../components/playlists/PlaylistDialogCreate';
-import AddSongsDialog from '../components/playlists/AddSongsDialog';
+import TrackRow from '../components/TrackRow';
+import Artwork from '../components/Artwork';
 import ForkButton from '../components/ForkButton';
+import CreatePlaylistModal from '../components/CreatePlaylistModal';
+import { toast } from '../lib/toast';
 
-/**
- * One playlist you own.
- *
- * Editing is always one tap away and never a mode you cannot leave: rename in
- * place, remove a row, or switch the order with up/down arrows. Publishing is a
- * property of the list, so it lives in the same header as everything else.
- */
 export default function LocalPlaylistPage({ id }: { id: string }) {
-  const { playQueue, toggle, status, source, current, shuffle, toggleShuffle } = usePlayer();
+  const { playQueue, toggle, status, source, shuffle, toggleShuffle } = usePlayer();
   const [tick, setTick] = useState(0);
-  const [mode, setMode] = useState<'view' | 'order'>('view');
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState('');
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
-  const [addOpen, setAddOpen] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [working, setWorking] = useState(false);
+  const [makingPrivate, setMakingPrivate] = useState(false);
+  const [reordering, setReordering] = useState(false);
+  const [dragFrom, setDragFrom] = useState<number | null>(null);
+  const [dragOver, setDragOver] = useState<number | null>(null);
+  const [announcement, setAnnouncement] = useState('');
+  const dragRef = useRef<{ from: number; over: number | null } | null>(null);
 
   useEffect(() => onLocalLibraryChange(() => setTick((t) => t + 1)), []);
+
   useEffect(() => {
-    if (!confirmDelete) return;
-    const t = window.setTimeout(() => setConfirmDelete(false), 4500);
+    if (!confirmingDelete) return;
+    const t = window.setTimeout(() => setConfirmingDelete(false), 4000);
     return () => window.clearTimeout(t);
-  }, [confirmDelete]);
+  }, [confirmingDelete]);
 
   const playlist = useMemo(() => getLocalPlaylist(id), [id, tick]);
-  const sourceId = playlist ? hashPlaylistId(playlist.id) : null;
-  const isThisList = !!playlist && source?.type === 'local' && source.id === sourceId;
+
+  const total = playlist ? localPlaylistDuration(playlist) : 0;
+  const isThisList = !!playlist && source?.type === 'local' && source.id === hashPlaylistId(playlist.id);
   const isPlaying = isThisList && status === 'playing';
   const isLoading = isThisList && status === 'loading';
 
   const sourceInfo = useMemo(
-    () =>
-      playlist
-        ? ({ type: 'local' as const, id: hashPlaylistId(playlist.id), title: playlist.name })
-        : ({ type: 'local' as const }),
+    () => (playlist ? { type: 'local' as const, id: hashPlaylistId(playlist.id), title: playlist.name } : { type: 'local' as const }),
     [playlist],
   );
 
@@ -75,71 +71,154 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
     playQueue(playlist.tracks, start, sourceInfo as { type: 'local'; id: number; title: string });
   }, [playlist, shuffle, toggleShuffle, playQueue, sourceInfo]);
 
-  const playOne = (track: SCTrack, index: number) => {
-    if (!playlist) return;
-    if (current?.id === track.id) {
-      toggle();
-      return;
+  /** Move a track and announce it (the library emits a change, so the page re-renders). */
+  const move = useCallback(
+    (from: number, to: number) => {
+      if (!playlist) return;
+      const length = playlist.tracks.length;
+      if (to < 0 || to >= length || from === to) return;
+      const moved = playlist.tracks[from];
+      if (!moveTrackInLocalPlaylist(playlist.id, from, to)) return;
+      setAnnouncement(`Moved ${moved?.title ?? 'the track'} to position ${to + 1} of ${length}.`);
+    },
+    [playlist],
+  );
+
+  const toggleReorder = useCallback(() => setReordering((on) => !on), []);
+
+  // leaving reorder mode drops any in-flight drag state and the global cursor
+  useEffect(() => {
+    if (reordering) return;
+    dragRef.current = null;
+    setDragFrom(null);
+    setDragOver(null);
+    document.body.classList.remove('is-reordering');
+  }, [reordering]);
+
+  // Escape leaves reorder mode (and aborts a drag in progress)
+  useEffect(() => {
+    if (!reordering) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      dragRef.current = null;
+      setDragFrom(null);
+      setDragOver(null);
+      document.body.classList.remove('is-reordering');
+      setReordering(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [reordering]);
+
+  // dragging: pointer events work for mouse, pen and touch
+  useEffect(() => {
+    if (dragFrom === null) return;
+    const onMove = (e: PointerEvent) => {
+      const el = typeof document.elementFromPoint === 'function' ? document.elementFromPoint(e.clientX, e.clientY) : null;
+      const row = el instanceof Element ? (el.closest('[data-reorder-index]') as HTMLElement | null) : null;
+      const parsed = row?.dataset.reorderIndex !== undefined ? Number(row.dataset.reorderIndex) : NaN;
+      const over = Number.isInteger(parsed) ? parsed : null;
+      if (dragRef.current) dragRef.current.over = over;
+      setDragOver((prev) => (prev === over ? prev : over));
+    };
+    const finish = () => {
+      const state = dragRef.current;
+      dragRef.current = null;
+      setDragFrom(null);
+      setDragOver(null);
+      document.body.classList.remove('is-reordering');
+      if (state && state.over !== null && state.over !== state.from) move(state.from, state.over);
+    };
+    const cancel = () => {
+      dragRef.current = null;
+      setDragFrom(null);
+      setDragOver(null);
+      document.body.classList.remove('is-reordering');
+    };
+    window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', cancel);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', cancel);
+      document.body.classList.remove('is-reordering');
+    };
+  }, [dragFrom, move]);
+
+  const startDrag = (index: number) => (e: ReactPointerEvent<HTMLButtonElement>) => {
+    if (!reordering) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    // preventDefault would otherwise swallow focus, and the handle is the
+    // keyboard route for moving a track
+    try {
+      e.currentTarget.focus({ preventScroll: true });
+    } catch {
+      /* older browsers */
     }
-    playQueue(playlist.tracks, index, sourceInfo as { type: 'local'; id: number; title: string });
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* capture is best-effort */
+    }
+    dragRef.current = { from: index, over: null };
+    setDragFrom(index);
+    setDragOver(null);
+    document.body.classList.add('is-reordering');
   };
 
-  const move = (from: number, to: number) => {
+  const onHandleKeyDown = (index: number) => (e: ReactKeyboardEvent<HTMLButtonElement>) => {
     if (!playlist) return;
-    if (to < 0 || to >= playlist.tracks.length) return;
-    if (moveTrackInLocalPlaylist(playlist.id, from, to)) setTick((t) => t + 1);
+    const last = playlist.tracks.length - 1;
+    const target =
+      e.key === 'ArrowUp' ? index - 1 :
+      e.key === 'ArrowDown' ? index + 1 :
+      e.key === 'Home' ? 0 :
+      e.key === 'End' ? last :
+      null;
+    if (target === null) return;
+    e.preventDefault();
+    move(index, target);
   };
 
+  /**
+   * A playlist can be genuinely missing (deleted, or a slug from another
+   * device). It must never crash the page while the library is still warming
+   * up — that produced the grey screen on `/playlist/<slug>` refreshes. Show a
+   * real message with a way back instead.
+   */
   if (!playlist) {
     return (
-      <div className="page container">
-        <div className="pl-empty-panel">
-          <h2>This playlist isn’t on this device</h2>
-          <p>
-            Playlists live in the browser they were made in (and in your account once you sign in). Nothing here matches{' '}
-            <code>{id}</code>.
-          </p>
-          <div className="pl-empty-actions">
-            <a className="pl-btn pl-btn-primary" href="/playlists">
-              Your playlists
-            </a>
-            <a className="pl-btn pl-btn-ghost" href="/">
-              Home
-            </a>
-          </div>
+      <div className="page container empty-panel">
+        <h2>This playlist isn’t on this device</h2>
+        <p>
+          Playlists live in the browser they were made in (and in your account once you sign in).
+          Nothing here matches <code>{id}</code>.
+        </p>
+        <div className="crash-actions">
+          <a className="btn btn-orange-solid" href="/playlists">Your playlists</a>
+          <a className="btn btn-outline" href="/">Home</a>
         </div>
       </div>
     );
   }
 
-  const isPublic = playlist.visibility === 'public' && !!playlist.slug;
-  const shareUrl = isPublic ? `https://jac-os.pages.dev/playlist/${playlist.slug}` : null;
+  const first = playlist.tracks[0];
+  const art = first ? artwork(first.artwork_url, 't500x500') : null;
 
-  const copyLink = async () => {
-    if (!shareUrl) return;
-    try {
-      await navigator.clipboard.writeText(shareUrl);
-      toast('Link copied.');
-    } catch {
-      toast('Could not copy — long-press the address bar instead.');
+  const commitRename = () => {
+    const trimmed = name.trim();
+    if (trimmed && trimmed !== playlist.name) {
+      renameLocalPlaylist(playlist.id, trimmed);
+      toast('Playlist renamed.');
     }
+    setEditing(false);
   };
 
-  const makePrivate = async () => {
-    setWorking(true);
-    const ok = await markPlaylistPrivate(playlist.id);
-    setWorking(false);
-    if (ok) {
-      setTick((t) => t + 1);
-      toast('Private again — the link no longer works.');
-    } else {
-      toast('Could not change that — try again.');
-    }
-  };
-
-  const removePlaylist = () => {
-    if (!confirmDelete) {
-      setConfirmDelete(true);
+  const remove = () => {
+    if (!confirmingDelete) {
+      setConfirmingDelete(true);
       return;
     }
     deleteLocalPlaylist(playlist.id);
@@ -148,125 +227,147 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
   };
 
   return (
-    <div className="page container pl-one">
-      <nav className="pl-crumbs" aria-label="Breadcrumb">
-        <a href="/playlists">Playlists</a>
-        <span aria-hidden="true">/</span>
-        <span>{playlist.name}</span>
-      </nav>
-
-      <PlaylistHeader
-        name={playlist.name}
-        tracks={playlist.tracks}
-        cover={artwork(playlist.tracks[0]?.artwork_url, 't500x500')}
-        isPlaying={isPlaying}
-        isLoading={isLoading}
-        publicSlug={isPublic ? playlist.slug : undefined}
-        onRename={(next) => {
-          renameLocalPlaylist(playlist.id, next);
-          toast('Renamed.');
-        }}
-        onPlay={playAll}
-        onShuffle={shuffleAll}
-      >
-        <button type="button" className="pl-btn pl-btn-ghost" onClick={() => setAddOpen(true)}>
-          Add songs
-        </button>
-        {playlist.tracks.length > 1 && (
-          <button
-            type="button"
-            className={`pl-btn pl-btn-ghost${mode === 'order' ? ' is-on' : ''}`}
-            onClick={() => setMode((m) => (m === 'order' ? 'view' : 'order'))}
-          >
-            {mode === 'order' ? 'Done' : 'Reorder'}
-          </button>
-        )}
-      </PlaylistHeader>
-
-      <section className="pl-body" aria-label="Songs">
-        <PlaylistTrackList
-          tracks={playlist.tracks}
-          currentId={current?.id}
-          playing={isPlaying}
-          onPlay={playOne}
-          reorder={mode === 'order'}
-          onMove={move}
-          onRemove={
-            mode === 'order'
-              ? undefined
-              : (track) => {
-                  removeTrackFromLocalPlaylist(playlist.id, track.id);
-                  toast('Removed from this playlist.');
-                }
-          }
-        />
-
-        {playlist.tracks.length > 0 && (
-          <p className="pl-total">
-            {playlist.tracks.length} track{playlist.tracks.length === 1 ? '' : 's'} ·{' '}
-            {Math.round(localPlaylistDuration(playlist) / 1000 / 60)} min
-          </p>
-        )}
-      </section>
-
-      <section className="pl-side" aria-label="Playlist settings">
-        <h2 className="pl-side-title">Sharing</h2>
-        {isPublic ? (
-          <>
-            <p className="pl-side-note">
-              Live at <strong>/playlist/{playlist.slug}</strong> — anyone with the link can listen, no account needed. It
-              follows your edits.
-            </p>
-            <div className="pl-side-actions">
-              <button type="button" className="pl-btn pl-btn-ghost" onClick={() => void copyLink()}>
-                Copy link
-              </button>
-              <button type="button" className="pl-btn pl-btn-ghost" onClick={() => void makePrivate()} disabled={working}>
-                {working ? 'Working…' : 'Make private'}
-              </button>
-            </div>
-          </>
-        ) : (
-          <>
-            <p className="pl-side-note">Only on this device. Publish it to send a link to someone.</p>
-            <div className="pl-side-actions">
-              <button type="button" className="pl-btn pl-btn-primary" onClick={() => setPublishOpen(true)}>
-                Publish
-              </button>
-            </div>
-          </>
-        )}
-
-        <h2 className="pl-side-title">Other</h2>
-        <div className="pl-side-actions is-column">
-          <ForkButton name={playlist.name} tracks={playlist.tracks} className="pl-btn pl-btn-ghost" />
-          <button
-            type="button"
-            className={`pl-btn pl-btn-ghost pl-danger${confirmDelete ? ' is-confirming' : ''}`}
-            onClick={removePlaylist}
-          >
-            {confirmDelete ? 'Tap again to delete' : 'Delete playlist'}
+    <div className="page container playlist-layout">
+      {/* left rail */}
+      <aside className="playlist-side">
+        <div className="playlist-art">
+          <Artwork src={art} title={playlist.name} fluid />
+          <button className="playlist-art-play" onClick={playAll} aria-label={isPlaying ? 'Pause' : 'Play playlist'} disabled={playlist.tracks.length === 0}>
+            {isLoading ? (
+              <span className="card-play-spinner" aria-hidden="true" />
+            ) : isPlaying ? (
+              <svg viewBox="0 0 24 24" width="34" height="34" fill="#fff" aria-hidden="true"><rect x="7" y="5.5" width="3.8" height="13" rx="1"/><rect x="13.2" y="5.5" width="3.8" height="13" rx="1"/></svg>
+            ) : (
+              <svg viewBox="0 0 24 24" width="34" height="34" fill="#fff" aria-hidden="true"><path d="M9 6.4v11.2a.85.85 0 0 0 1.3.72l8.9-5.6a.85.85 0 0 0 0-1.44l-8.9-5.6A.85.85 0 0 0 9 6.4Z"/></svg>
+            )}
           </button>
         </div>
-        <p className="pl-side-note is-faint">Songs stream from SoundCloud’s CDN. Nothing here is uploaded.</p>
+
+        {editing ? (
+          <div className="rename-row">
+            <input
+              className="text-input"
+              value={name}
+              autoFocus
+              maxLength={80}
+              spellCheck={false}
+              onChange={(e) => setName(e.target.value)}
+              onBlur={commitRename}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') commitRename();
+                if (e.key === 'Escape') setEditing(false);
+              }}
+              aria-label="Playlist name"
+            />
+          </div>
+        ) : (
+          <h1 className="playlist-title local-title">
+            {playlist.name}
+            <button className="icon-btn rename-btn" onClick={() => { setName(playlist.name); setEditing(true); }} aria-label="Rename playlist" title="Rename playlist">
+              <svg viewBox="0 0 18 18" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12.6 2.6a1.8 1.8 0 0 1 2.5 2.5L7 13.2 3.5 14.2 4.5 10.7l8.1-8.1Z"/></svg>
+            </button>
+          </h1>
+        )}
+
+        <div className="playlist-stats">
+          {playlist.visibility === 'public' && playlist.slug ? (
+            <span className="public-chip" title={`https://jac-os.pages.dev/playlist/${playlist.slug}`}>Public</span>
+          ) : (
+            <span className="local-chip">Local playlist · private</span>
+          )}
+          <span className="dot-sep" aria-hidden="true" />
+          <span>{playlist.tracks.length} track{playlist.tracks.length === 1 ? '' : 's'}</span>
+          <span className="dot-sep" aria-hidden="true" />
+          <span>{fmtTotalDuration(total)}</span>
+        </div>
+
+
+        <div className="playlist-cta">
+          <button className="btn btn-orange-solid btn-block" onClick={playAll} disabled={playlist.tracks.length === 0}>
+            {isLoading ? 'Loading…' : isPlaying ? 'Pause' : 'Play playlist'}
+          </button>
+          <button className="btn btn-outline btn-block" onClick={shuffleAll} disabled={playlist.tracks.length === 0}>
+            Shuffle play
+          </button>
+          <button className="btn btn-outline btn-block" onClick={toggleReorder} disabled={playlist.tracks.length < 2}>
+            {reordering ? 'Done reordering' : 'Reorder tracks'}
+          </button>
+          <ForkButton name={playlist.name} tracks={playlist.tracks} />
+        </div>
+        <div className="playlist-links">
+          {playlist.visibility === 'public' && playlist.slug ? (
+            <>
+              <button className="linkish" onClick={() => { void navigator.clipboard?.writeText(`https://jac-os.pages.dev/playlist/${playlist.slug}`); toast('Public link copied.'); }}>
+                Copy public link
+              </button>
+              <a className="linkish" href={`/playlist/${encodeURIComponent(playlistSlug(playlist))}/raw`}>Raw text</a>
+              <button className="linkish" onClick={() => {
+                setMakingPrivate(true);
+                void markPlaylistPrivate(playlist.id).then(() => {
+                  setMakingPrivate(false);
+                  toast('Playlist is private again — the link no longer works.');
+                });
+              }} disabled={makingPrivate}>
+                {makingPrivate ? 'Making private…' : 'Make private'}
+              </button>
+            </>
+          ) : (
+            <button className="linkish" onClick={() => setPublishOpen(true)}>Make public…</button>
+          )}
+          <button className={`linkish${confirmingDelete ? ' danger-linkish' : ''}`} onClick={remove}>
+            {confirmingDelete ? 'Really delete this playlist?' : 'Delete playlist'}
+          </button>
+        </div>
+      </aside>
+
+      {/* tracklist */}
+      <section className="playlist-main" aria-label="Tracklist">
+        {reordering && (
+          <p className="reorder-hint" role="note">
+            Drag a track by its handle, or focus the handle and press <kbd>↑</kbd> / <kbd>↓</kbd> (<kbd>Home</kbd> /{' '}
+            <kbd>End</kbd> jump to the ends).
+            {playlist.visibility === 'public' ? ' The public link follows the new order.' : ''}
+          </p>
+        )}
+        {playlist.tracks.map((track, i) => (
+          <TrackRow
+            key={track.id}
+            track={track}
+            index={i}
+            queueTracks={playlist.tracks}
+            source={sourceInfo as { type: 'local'; id: number; title: string }}
+            onRemove={() => {
+              removeTrackFromLocalPlaylist(playlist.id, track.id);
+              toast('Removed from the playlist.');
+            }}
+            reorder={
+              reordering
+                ? {
+                    dragging: dragFrom === i,
+                    dropTarget: dragFrom !== null && dragOver === i && dragOver !== dragFrom,
+                    onPointerDown: startDrag(i),
+                    onKeyDown: onHandleKeyDown(i),
+                  }
+                : undefined
+            }
+          />
+        ))}
+        <p className="sr-only" aria-live="polite">{announcement}</p>
+        {playlist.tracks.length === 0 && (
+          <div className="empty-panel">
+            <h2>Empty playlist</h2>
+            <p>Press the add button (＋) on any track anywhere in JACos to put it here.</p>
+          </div>
+        )}
+        {playlist.visibility === 'public' && playlist.slug ? (
+          <p className="list-note">Public at <strong>/playlist/{playlist.slug}</strong> — anyone with the link can listen. Tracks stream from SoundCloud&rsquo;s CDN.</p>
+        ) : (
+          <p className="list-note">Stored only in this browser — nothing is uploaded. Tracks stream from SoundCloud&rsquo;s CDN.</p>
+        )}
       </section>
-
-      <PlaylistDialogCreate
-        open={publishOpen}
-        onClose={() => setPublishOpen(false)}
-        publishOf={playlist as LocalPlaylist}
-        onCreated={() => setTick((t) => t + 1)}
-      />
-
-      <AddSongsDialog
-        playlistId={playlist.id}
-        existingIds={playlist.tracks.map((t) => t.id)}
-        open={addOpen}
-        onClose={() => {
-          setAddOpen(false);
-          setTick((t) => t + 1);
-        }}
-      />
+      <CreatePlaylistModal open={publishOpen} onClose={() => setPublishOpen(false)} publishOf={playlist} onCreated={() => setTick((t) => t + 1)} />
     </div>
   );
 }
+
+

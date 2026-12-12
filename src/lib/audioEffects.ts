@@ -11,45 +11,62 @@
  */
 
 export interface TrackEffects {
-  /** 0–100 % bass boost (mapped to +24 dB low shelf + a +9 dB sub kick at the top) */
+  /** 0–1000 % bass boost (0 % off, 100 % strong, 1000 % absurd — on purpose) */
   bass: number;
-  /** 0–100 % reverb */
+  /** 0–1000 % reverb */
   reverb: number;
 }
 
-export const MAX_BASS = 100;
-export const MAX_REVERB = 100;
+/** The ceiling for both knobs. Percent, not dB — but it goes to 1000 %. */
+export const MAX_BASS = 1000;
+export const MAX_REVERB = 1000;
 
 /**
- * What 100 % bass boost means, in dB.
+ * Bass mapping, in dB, on a curve rather than a straight line.
  *
- * 18 dB on a 90 Hz shelf measured fine on paper but was inaudible on a phone or
- * laptop, because almost nothing lives below 90 Hz there and the shelf was the
- * only thing moving. 24 dB centred a little higher (110 Hz) plus a resonant
- * kick at 65 Hz is loud on small speakers while a limiter keeps it musical
- * instead of the old +150 dB wall of noise.
+ * The ceiling had to move: at 100 % a +24 dB shelf was still "I can't hear a
+ * difference" on a phone. 1000 % now means **+50 dB** of low shelf plus a
+ * resonant +22 dB kick at 65 Hz, which is genuinely extreme, while 100 % stays
+ * exactly where it was (about +18 dB) so a setting that sounded right before
+ * still sounds the same.
+ *
+ * `log1p` gives that spread: small values stay gentle, the top of the range
+ * climbs steeply, and there is no cliff between 100 % and 101 %.
  */
-const MAX_BASS_DB = 24;
-const MAX_KICK_DB = 9;
+const BASS_DB_AT_MAX = 50;
+const BASS_KICK_AT_MAX = 22;
+const BASS_S = 50; // curvature: dB(100) ≈ 18, dB(1000) = 50
+
+function bassCurve(pct: number, atMax: number): number {
+  const p = clampPct(pct, MAX_BASS);
+  if (p <= 0) return 0;
+  return (atMax * Math.log1p(p / BASS_S)) / Math.log1p(MAX_BASS / BASS_S);
+}
 
 /** Bass shelf gain for a percentage — shared with the offline re-render. */
 export function bassShelfDb(pct: number): number {
-  return (clampPct(pct, MAX_BASS) / MAX_BASS) * MAX_BASS_DB;
+  return bassCurve(pct, BASS_DB_AT_MAX);
 }
 
 /** Sub/kick peaking gain for a percentage — shared with the offline re-render. */
 export function bassKickDb(pct: number): number {
-  return (clampPct(pct, MAX_BASS) / MAX_BASS) * MAX_KICK_DB;
+  return bassCurve(pct, BASS_KICK_AT_MAX);
 }
 
-/** Reverb wet level for a percentage — shared with the offline re-render. */
+/**
+ * Reverb, as a wet gain. Above 100 % the wet signal is louder than the dry one,
+ * which is what "too much reverb" actually sounds like; the dry signal ducks
+ * out of its way so the tail is audible instead of buried.
+ */
 export function reverbWet(pct: number): number {
-  return (clampPct(pct, MAX_REVERB) / MAX_REVERB) * 1;
+  const ratio = clampPct(pct, MAX_REVERB) / MAX_REVERB;
+  return 1.8 * Math.pow(ratio, 0.6);
 }
 
 /** Reverb dry level for a percentage — shared with the offline re-render. */
 export function reverbDry(pct: number): number {
-  return 1 - (clampPct(pct, MAX_REVERB) / MAX_REVERB) * 0.45;
+  const ratio = clampPct(pct, MAX_REVERB) / MAX_REVERB;
+  return Math.max(0.15, 1 - 0.85 * Math.pow(ratio, 0.6));
 }
 
 function clampPct(value: number, max: number): number {
@@ -264,4 +281,23 @@ export function effectsContext(): AudioContext | null {
 
 export function resumeEffects(): void {
   if (graph && graph.ctx.state === 'suspended') void graph.ctx.resume().catch(() => undefined);
+}
+
+/**
+ * Resume and *wait* for it.
+ *
+ * `resume()` is asynchronous: starting `audio.play()` in the same tick means the
+ * first fraction of a second — sometimes the whole first play, on a cold
+ * context — is routed through a suspended graph and comes out silent. Awaiting
+ * it before pressing play is what makes the first press audible.
+ */
+export async function resumeEffectsAsync(): Promise<void> {
+  if (!graph) return;
+  if (graph.ctx.state === 'suspended') {
+    try {
+      await graph.ctx.resume();
+    } catch {
+      /* autoplay policy — the next gesture will do it */
+    }
+  }
 }

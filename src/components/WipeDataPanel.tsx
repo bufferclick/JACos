@@ -18,26 +18,42 @@ type Scope = 'device' | 'database' | 'both';
 
 export default function WipeDataPanel() {
   const me = currentUsername();
-  const [step, setStep] = useState<0 | 1 | 2>(0);
+  const [step, setStep] = useState<0 | 1 | 2 | 3>(0);
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [scope, setScope] = useState<Scope>('database');
+  /** what the server reported, or why it refused */
+  const [report, setReport] = useState<Record<string, number> | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
 
   if (me !== OWNER) return null;
 
   const wipe = async () => {
     setBusy(true);
+    setReport(null);
+    setFailure(null);
     try {
       // Server data first: profiles, libraries, visits, every other
       // account. The server refuses unless the JWT really belongs to @buffer.
       if (scope === 'database' || scope === 'both') {
         const report = await ownerWipeDatabase('WIPE JACOS');
-        const parts = Object.entries(report ?? {}).map(([k, v]) => `${v} ${k}`).join(', ');
-        toast(`JACo's database wiped${parts ? ` — ${parts}` : ''}.`, { ttl: 8000 });
+        setReport(report ?? {});
+        const parts = Object.entries(report ?? {})
+          .filter(([, v]) => Number(v) > 0)
+          .map(([k, v]) => `${v} ${k.replace(/_/g, ' ')}`)
+          .join(', ');
+        const total = Object.values(report ?? {}).reduce((n, v) => n + (Number(v) || 0), 0);
+        toast(
+          total === 0
+            ? 'The database was already empty — nothing to delete.'
+            : `JACo's database wiped — ${parts || `${total} rows`}.`,
+          { ttl: 8000 },
+        );
+        setStep(3);
       }
       if (scope === 'database') {
-        // database only: keep this device's own library intact
-        setStep(0);
+        // database only: keep this device's own library intact, and leave the
+        // report on screen (step 3) instead of closing the panel.
         setTyped('');
         return;
       }
@@ -69,8 +85,13 @@ export default function WipeDataPanel() {
       setStep(0);
       setTyped('');
       window.setTimeout(() => window.location.replace('/'), 800);
-    } catch {
-      toast('Wipe failed part-way — try again.');
+    } catch (err) {
+      // Say what the server said. A silent catch here is why "I press yes and
+      // nothing happens" was indistinguishable from a successful wipe.
+      const message = err instanceof Error ? err.message : String(err);
+      setFailure(message);
+      toast(`Wipe failed: ${message}`, { ttl: 12000 });
+      setStep(3);
     } finally {
       setBusy(false);
     }
@@ -128,6 +149,30 @@ export default function WipeDataPanel() {
               Continue
             </button>
           </div>
+        </div>
+      )}
+
+      {step === 3 && (failure || report) && (
+        <div className={`wipe-result${failure ? ' is-error' : ''}`} role="status">
+          {failure ? (
+            <>
+              <p className="wipe-warn">The server refused the wipe.</p>
+              <pre className="wipe-report">{failure}</pre>
+            </>
+          ) : (
+            <>
+              <p className="wipe-warn">Done — the server reported:</p>
+              <ul className="wipe-report-list">
+                {Object.entries(report ?? {}).map(([key, value]) => (
+                  <li key={key}>
+                    <span>{key.replace(/_/g, ' ')}</span>
+                    <strong>{value}</strong>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <button className="btn btn-ghost btn-sm" onClick={() => setStep(0)}>Close</button>
         </div>
       )}
 
