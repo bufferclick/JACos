@@ -82,7 +82,7 @@ export default function PlaylistsPage() {
             const count = p.tracks.length;
             return (
               <li key={p.id} className="lib-item-row">
-                <a className="lib-item" href={`/playlists/${encodeURIComponent(p.id)}`}>
+                <a className="lib-item" href={`/playlist/${encodeURIComponent(p.id)}`}>
                   <span className="lib-item-art">
                     <Artwork src={art} title={p.name} fluid />
                   </span>
@@ -119,7 +119,7 @@ export default function PlaylistsPage() {
       <CreatePlaylistModal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        onCreated={(pl) => navigate(`/playlists/${encodeURIComponent(pl.id)}`)}
+        onCreated={(pl) => navigate(`/playlist/${encodeURIComponent(pl.id)}`)}
       />
     </div>
   );

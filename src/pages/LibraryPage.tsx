@@ -115,7 +115,7 @@ export default function LibraryPage() {
               const total = p.tracks.length;
               return (
                 <li key={p.id}>
-                  <a className="lib-item" href={`/playlists/${encodeURIComponent(p.id)}`}>
+                  <a className="lib-item" href={`/playlist/${encodeURIComponent(p.id)}`}>
                     <span className={`lib-item-art${p.icon && !art ? ' is-icon' : ''}`}>
                       {p.icon && !art ? (
                         <span className="playlist-icon-lg" aria-hidden="true">{isPlaylistIcon(p.icon) ? PLAYLIST_ICONS[p.icon].glyph : '♪'}</span>

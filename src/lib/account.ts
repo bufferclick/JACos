@@ -186,3 +186,85 @@ export function recordPlayForAccount(track: SCTrack): void {
     permalink_url: track.permalink_url ?? undefined,
   });
 }
+
+/* -------------------------------------------------------------------------- */
+/* Multiple accounts on one device                                            */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Switching accounts without retyping a password.
+ *
+ * The browser remembers *which* accounts have signed in on this device (plain
+ * usernames) plus one refresh token per account. Switching swaps the stored
+ * session for that account's token and refreshes it — the local library is
+ * untouched, and each account still mirrors to its own row in Supabase.
+ *
+ * Security note, stated plainly: a refresh token is a credential. It lives in
+ * this browser's localStorage, exactly like a normal "stay signed in" session,
+ * and "Forget this account" deletes it. Nothing is sent anywhere new.
+ */
+const KNOWN_KEY = 'known_accounts';
+
+interface KnownAccount {
+  username: string;
+  /** Supabase refresh token, so switching needs no password */
+  refresh_token: string;
+  addedAt: number;
+  lastUsedAt: number;
+}
+
+export function getKnownAccounts(): KnownAccount[] {
+  try {
+    const raw = localStorage.getItem('jacos:' + KNOWN_KEY);
+    const list = raw ? (JSON.parse(raw) as KnownAccount[]) : [];
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter((a) => a && typeof a.username === 'string' && typeof a.refresh_token === 'string')
+      .sort((a, b) => (b.lastUsedAt ?? 0) - (a.lastUsedAt ?? 0));
+  } catch {
+    return [];
+  }
+}
+
+function saveKnownAccounts(list: KnownAccount[]): void {
+  try {
+    localStorage.setItem('jacos:' + KNOWN_KEY, JSON.stringify(list.slice(0, 8)));
+  } catch {
+    /* quota — switching just won't persist */
+  }
+}
+
+/** Record (or refresh) the account that just signed in. */
+export function rememberAccount(username: string): void {
+  const session = getSession();
+  if (!session?.refresh_token) return;
+  const u = normalizeUsername(username);
+  const list = getKnownAccounts().filter((a) => a.username !== u);
+  list.unshift({ username: u, refresh_token: session.refresh_token, addedAt: Date.now(), lastUsedAt: Date.now() });
+  saveKnownAccounts(list);
+}
+
+export function forgetAccount(username: string): void {
+  const u = normalizeUsername(username);
+  saveKnownAccounts(getKnownAccounts().filter((a) => a.username !== u));
+}
+
+/**
+ * Swap to another remembered account. Returns false when its token has expired
+ * (Supabase refresh tokens can be rotated) — the sheet then asks for a password.
+ */
+export async function switchAccount(username: string): Promise<boolean> {
+  const u = normalizeUsername(username);
+  const entry = getKnownAccounts().find((a) => a.username === u);
+  if (!entry) return false;
+  try {
+    const { adoptRefreshToken } = await import('./supabase');
+    const ok = await adoptRefreshToken(entry.refresh_token);
+    if (!ok) return false;
+    rememberAccount(u);
+    startLibrarySync();
+    return true;
+  } catch {
+    return false;
+  }
+}

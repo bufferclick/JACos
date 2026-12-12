@@ -28,12 +28,14 @@ export type Route =
   | { name: 'localplaylist'; id: string }
   | { name: 'publicplaylist'; slug: string }
   | { name: 'account'; username: string }
+  /** a single track page: /<user>/<track> */
+  | { name: 'track'; permalink: string; track: string }
   | { name: 'signin' }
   | { name: 'notfound' };
 
 /** First path segments the app owns; anything else is a `/<username>` profile. */
 export const RESERVED_FIRST = new Set([
-  'user', 'u', 'playlist', 'playlists', 'resolve', 'search', 'likes', 'library',
+  'soundcloud', 'user', 'u', 'playlist', 'playlists', 'resolve', 'search', 'likes', 'library',
   'recent', 'account', 'signin', 'public', 'api', 'assets', 'static', 'settings',
   'download', 'offline', 'sitemap', 'robots', 'favicon', 'og', 'manifest',
   'index', 'help', 'about', '_redirects', 'sw', 'workers',
@@ -43,8 +45,11 @@ export const RESERVED_FIRST = new Set([
 export const USERNAME_PATH_RE = /^[A-Za-z0-9][A-Za-z0-9._!?-]{1,23}$/;
 
 export function parsePath(pathname: string): Route {
-  const path = pathname.replace(/\/+$/, '') || '/';
-  const segs = path.split('/').filter(Boolean).map((s) => decodeURIComponent(s));
+  // A trailing slash is a normal thing to type and used to fall through the
+  // one-segment rules into `notfound` — which rendered nothing. Trim it (and
+  // any decoded %20 etc.) before matching anything.
+  const cleaned = decodeSafe(pathname).replace(/\/+$/, '') || '/';
+  const segs = cleaned.split('/').filter(Boolean).map((s) => decodeSafe(s).trim()).filter(Boolean);
   if (segs.length === 0) return { name: 'home' };
 
   const [head, ...rest] = segs;
@@ -58,10 +63,31 @@ export function parsePath(pathname: string): Route {
   if (lower === 'likes') return { name: 'likes' };
   if (lower === 'recent' || lower === 'recently-played') return { name: 'recent' };
   if (lower === 'signin') return { name: 'signin' };
+  // SoundCloud playlists: /playlist/<soundcloud id>
+  // JACos playlists:     /playlist/<local id>   (ids that aren't numbers are local)
+  if (lower === 'playlist' && rest[0]) {
+    const id = rest[0];
+    return /^\d+$/.test(id) && id.length < 12 ? { name: 'playlist', id: Number(id) } : { name: 'localplaylist', id };
+  }
+  if (lower === 'playlist') return { name: 'playlists' };
+  // old links: /playlists/<local id>
   if (lower === 'playlists' && rest[0]) return { name: 'localplaylist', id: rest[0] };
   if (lower === 'playlists') return { name: 'playlists' };
   if (lower === 'public' && rest[0]) return { name: 'publicplaylist', slug: rest[0].toLowerCase() };
   if (lower === 'account' && rest[0]) return { name: 'account', username: rest[0] };
+
+  // /soundcloud/<artist>            → the artist's profile
+  // /soundcloud/<artist>/<track>    → one track page, exactly like SoundCloud
+  if (lower === 'soundcloud' && rest[0]) {
+    const permalink = rest[0];
+    if (rest[1] && rest.length === 2) return { name: 'track', permalink, track: rest[1] };
+    return { name: 'user', permalink };
+  }
+
+  // /<username>/<track> — a track page without the /soundcloud prefix
+  if (segs.length === 2 && !RESERVED_FIRST.has(lower) && USERNAME_PATH_RE.test(head)) {
+    return { name: 'track', permalink: head, track: rest[0] };
+  }
 
   // /<username> — a JACos account (public playlist slugs share this space and
   // the page falls back from account → public playlist → SoundCloud profile).
@@ -69,6 +95,25 @@ export function parsePath(pathname: string): Route {
     return { name: 'account', username: lower };
   }
   return { name: 'notfound' };
+}
+
+function decodeSafe(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+/** Canonical URL for a SoundCloud artist. */
+export function soundcloudArtistPath(permalink: string): string {
+  return `/soundcloud/${encodeURIComponent(permalink)}`;
+}
+
+/** Canonical URL for one SoundCloud track. */
+export function soundcloudTrackPath(permalink: string | undefined | null, trackSlug: string): string {
+  const artist = (permalink ?? '').replace(/^\/+|\/+$/g, '');
+  return artist ? `/soundcloud/${artist}/${encodeURIComponent(trackSlug)}` : `/soundcloud/${encodeURIComponent(trackSlug)}`;
 }
 
 export function currentPath(): string {
@@ -135,6 +180,11 @@ export function installLinkInterceptor(): void {
  */
 export function openSettings(section?: 'account'): void {
   window.dispatchEvent(new CustomEvent('jacos:open-settings', { detail: { section } }));
+}
+
+/** Ask the shell to open the *profile* settings sheet (not app settings). */
+export function openProfileSettings(): void {
+  window.dispatchEvent(new CustomEvent('jacos:open-profile'));
 }
 
 /** Ask the shell to open the sign-in sheet. */

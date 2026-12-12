@@ -127,7 +127,7 @@ export default function PlaylistPage({ id }: { id: number }) {
 
         <h1 className="playlist-title">{playlist.title}</h1>
         {owner && (
-          <a className="playlist-owner" href={`/user/${encodeURIComponent(owner.permalink)}`}>
+          <a className="playlist-owner" href={`/soundcloud/${encodeURIComponent(owner.permalink)}`}>
             <Artwork src={avatar(owner.avatar_url, 't50x50')} title={ownerName} size={20} className="playlist-owner-avatar" />
             {ownerName}
           </a>
@@ -169,11 +169,11 @@ export default function PlaylistPage({ id }: { id: number }) {
           <div className="creator-card">
             <div className="creator-head">Playlist creator</div>
             <div className="creator-row">
-              <a href={`/user/${encodeURIComponent(owner.permalink)}`} className="creator-avatar-link">
+              <a href={`/soundcloud/${encodeURIComponent(owner.permalink)}`} className="creator-avatar-link">
                 <Artwork src={avatar(owner.avatar_url, 't120x120')} title={ownerName} size={56} className="creator-avatar" />
               </a>
               <div className="creator-meta">
-                <a href={`/user/${encodeURIComponent(owner.permalink)}`} className="creator-name">{ownerName}</a>
+                <a href={`/soundcloud/${encodeURIComponent(owner.permalink)}`} className="creator-name">{ownerName}</a>
                 <div className="creator-followers">{fmtCount(owner.followers_count)} followers</div>
               </div>
             </div>

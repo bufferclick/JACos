@@ -200,6 +200,21 @@ export async function signOut(): Promise<void> {
 }
 
 /** Refresh the access token when it is close to expiring. */
+/**
+ * Swap the in-memory session for one refreshed from a stored token — how the
+ * multi-account switcher changes accounts without asking for a password.
+ */
+export async function adoptRefreshToken(refreshToken: string): Promise<boolean> {
+  if (!refreshToken) return false;
+  try {
+    const data = await authFetch('/token?grant_type=refresh_token', { refresh_token: refreshToken });
+    persist(toSession(data));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function refreshSession(): Promise<boolean> {
   if (!session) return false;
   if (session.expires_at > Date.now()) return true;

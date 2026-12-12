@@ -89,11 +89,11 @@ export default function Home() {
     setBusy(true);
     try {
       const target = await resolveUrl(parsed.url);
-      if (target.kind === 'user') navigate(`/user/${encodeURIComponent(target.user.permalink)}`);
+      if (target.kind === 'user') navigate(`/soundcloud/${encodeURIComponent(target.user.permalink)}`);
       else if (target.kind === 'playlist') navigate(`/playlist/${target.playlist.id}`);
       else if (target.kind === 'track') {
         const uploader = target.track.user?.permalink;
-        navigate(uploader ? `/user/${encodeURIComponent(uploader)}` : '/');
+        navigate(uploader ? `/soundcloud/${encodeURIComponent(uploader)}` : '/');
       } else toast('Could not resolve that URL.');
     } catch (err) {
       if (err instanceof ClientIdUnavailableError || (err instanceof ApiError && [0, 401, 403].includes(err.status))) {
@@ -165,7 +165,7 @@ export default function Home() {
             <div className="hero-recents">
               <span>Recently viewed:</span>
               {recents.map((r) => (
-                <a key={r.permalink} className="chip chip-recent" href={`/user/${encodeURIComponent(r.permalink)}`}>
+                <a key={r.permalink} className="chip chip-recent" href={`/soundcloud/${encodeURIComponent(r.permalink)}`}>
                   {r.avatar && <img src={r.avatar} alt="" width={16} height={16} />}
                   {r.username}
                 </a>
@@ -241,7 +241,10 @@ export default function Home() {
               </button>
             )}
             {recentTracks.length > 0 && (
-              <button className="shelf-card" onClick={() => playQueue(recentTracks, 0, { type: 'tracks', id: 2_000_000_003, title: 'Recently played' })}>
+              /* the card opens the full Recently played page, where a play button
+                 starts the whole list — pressing the shelf used to jump straight
+                 into playback and felt like it ignored the click */
+              <a className="shelf-card" href="/recent">
                 <span className="shelf-art">
                   {artwork(recentTracks[0].artwork_url, 't200x200') ? (
                     <img src={artwork(recentTracks[0].artwork_url, 't200x200') ?? ''} alt="" loading="lazy" />
@@ -253,7 +256,7 @@ export default function Home() {
                   <span className="shelf-title">Recently played</span>
                   <span className="shelf-sub">{recentTracks.length} track{recentTracks.length === 1 ? '' : 's'}</span>
                 </span>
-              </button>
+              </a>
             )}
             {liked.length > 0 && (
               <a className="shelf-card" href="/likes">

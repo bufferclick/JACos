@@ -6,6 +6,8 @@ import TrackMenu from './TrackMenu';
 import { artwork, type SCTrack } from '../lib/soundcloud';
 import { fmtCount, fmtDuration } from '../lib/format';
 import Artwork from './Artwork';
+import { soundcloudArtistPath, soundcloudTrackPath } from '../lib/router';
+import TrackPageLink from './TrackPageLink';
 
 /**
  * SoundCloud-style tracklist row: index/equalizer, play button, title+uploader,
@@ -46,7 +48,10 @@ export default function TrackRow({
   const baseLikes = track.likes_count ?? track.favoritings_count ?? 0;
   const likeCount = baseLikes + (isLiked ? 1 : 0);
   const uploader = track.user?.username;
-  const uploaderHref = track.user ? `/user/${encodeURIComponent(track.user.permalink)}` : undefined;
+  const uploaderHref = track.user ? soundcloudArtistPath(track.user.permalink) : undefined;
+  const trackHref = track.permalink
+    ? soundcloudTrackPath(track.user?.permalink, track.permalink)
+    : undefined;
 
   const mobileArt = artwork(track.artwork_url, 't120x120');
   const plays = track.playback_count;
@@ -64,6 +69,17 @@ export default function TrackRow({
       className={`track-row${active ? ' is-active' : ''}${reorder?.dragging ? ' is-dragging' : ''}${reorder?.dropTarget ? ' is-drop-target' : ''}`}
       data-track-id={track.id}
       data-reorder-index={reorder ? index : undefined}
+      /**
+       * The whole row is the play surface, exactly like SoundCloud: a click
+       * anywhere plays, except on the artist name (→ their profile), the track
+       * name (→ the track's page) and any control that handles its own click.
+       */
+      onClick={(e) => {
+        const target = e.target as HTMLElement;
+        if (target.closest('a, button, select, input, textarea, [data-no-play]')) return;
+        onPlay();
+      }}
+      role="row"
     >
       {/* phones: SoundCloud's row leads with artwork, not a number */}
       <button
@@ -116,9 +132,13 @@ export default function TrackRow({
       </button>
 
       <div className="track-main">
-        <button className="track-title" onClick={onPlay} title={track.title}>
-          {track.title}
-        </button>
+        {trackHref ? (
+          <TrackPageLink href={trackHref} title={track.title} className="track-title" />
+        ) : (
+          <button className="track-title" onClick={onPlay} title={track.title}>
+            {track.title}
+          </button>
+        )}
         <div className="track-sub">
           {uploaderHref ? (
             <a href={uploaderHref} className="track-artist">{uploader}</a>

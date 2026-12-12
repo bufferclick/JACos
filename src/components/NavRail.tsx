@@ -98,7 +98,7 @@ export default function NavRail() {
                 <li key={p.id}>
                   <a
                     className={`rail-playlist${active ? ' is-active' : ''}`}
-                    href={`/playlists/${encodeURIComponent(p.id)}`}
+                    href={`/playlist/${encodeURIComponent(p.id)}`}
                     title={`${p.name} — ${p.tracks.length} track${p.tracks.length === 1 ? '' : 's'}`}
                   >
                     <span className="rail-art">
@@ -154,7 +154,7 @@ export default function NavRail() {
       <CreatePlaylistModal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        onCreated={(pl) => navigate(`/playlists/${encodeURIComponent(pl.id)}`)}
+        onCreated={(pl) => navigate(`/playlist/${encodeURIComponent(pl.id)}`)}
       />
     </aside>
   );

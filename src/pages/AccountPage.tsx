@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { getPublicProfile, type RemoteProfile, pullLibrary, updateProfile } from '../lib/supabase';
 import { currentUsername, isSignedIn } from '../lib/account';
 import { getPublicPlaylist } from '../lib/publicPlaylists';
-import { useDocumentTitle, navigate } from '../lib/router';
+import { useDocumentTitle, navigate, soundcloudArtistPath, soundcloudTrackPath } from '../lib/router';
 import { toast } from '../lib/toast';
 import { fmtFullCount } from '../lib/format';
 import { artwork, type SCTrack } from '../lib/soundcloud';
@@ -25,6 +25,7 @@ export default function AccountPage({ username }: { username: string }) {
   const [profile, setProfile] = useState<RemoteProfile | null>(null);
   const [library, setLibrary] = useState<{ likes?: SCTrack[]; playlists?: LocalPlaylist[] } | null>(null);
   const [tab, setTab] = useState<'likes' | 'playlists'>('likes');
+  const { playQueue } = usePlayer();
   const [editing, setEditing] = useState(false);
   const [displayName, setDisplayName] = useState('');
   const [bio, setBio] = useState('');
@@ -109,7 +110,7 @@ export default function AccountPage({ username }: { username: string }) {
             Usernames are 2–24 characters: letters, digits and <code>. _ - ? !</code>, no spaces.
             {!isSignedIn() && <> Want it? <button className="linkish" onClick={() => navigate('/signin')}>Create an account</button>.</>}
           </p>
-          <a className="btn btn-outline btn-sm" href={`/user/${encodeURIComponent(username)}`}>
+          <a className="btn btn-outline btn-sm" href={`/soundcloud/${encodeURIComponent(username)}`}>
             Look for “{username}” on SoundCloud instead
           </a>
         </div>
@@ -188,18 +189,41 @@ export default function AccountPage({ username }: { username: string }) {
             {topTracks.map((t, i) => {
               const art = artwork(t.artwork_url, 't500x500');
               const rank = typeof t.plays === 'number' ? t.plays : 0;
+              // Pressing a song opens its page (the user asked for exactly that);
+              // the little play badge plays it without leaving the profile.
+              const href = t.permalink_url
+                ? `/soundcloud/${encodeURIComponent(t.permalink_url.split('/')[3] ?? String(t.id))}/${encodeURIComponent(t.permalink_url.split('/')[4] ?? String(t.id))}`
+                : undefined;
               return (
                 <a
                   key={`${t.id}-${i}`}
                   className="top-card"
-                  href={t.permalink_url ?? '#'}
-                  target={t.permalink_url ? '_blank' : undefined}
-                  rel="noreferrer"
+                  href={href ?? '#'}
+                  onClick={(e) => {
+                    if (e.target instanceof HTMLElement && e.target.closest('[data-card-play]')) e.preventDefault();
+                  }}
                   title={`${t.title}${rank ? ` — ${rank} play${rank === 1 ? '' : 's'}` : ''}`}
                 >
                   <span className="top-art">
                     {art ? <img src={art} alt="" loading="lazy" /> : <span className="top-art-fallback" aria-hidden="true">{t.title.slice(0, 1)}</span>}
                     <span className="top-rank" aria-hidden="true">#{i + 1}</span>
+                    <button
+                      type="button"
+                      className="top-play"
+                      data-card-play
+                      aria-label={`Play ${t.title}`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        playQueue(
+                          [{ id: Number(t.id), title: t.title, duration: 0, artwork_url: t.artwork_url }],
+                          0,
+                          { type: 'single', id: Number(t.id), title: t.title },
+                        );
+                      }}
+                    >
+                      <svg viewBox="0 0 24 24" width="18" height="18" fill="#fff" aria-hidden="true"><path d="M9 6.4v11.2a.85.85 0 0 0 1.3.72l8.9-5.6a.85.85 0 0 0 0-1.44l-8.9-5.6A.85.85 0 0 0 9 6.4Z" /></svg>
+                    </button>
                     {rank > 0 && <span className="top-plays">{fmtFullCount(rank)} play{rank === 1 ? '' : 's'}</span>}
                   </span>
                   <span className="top-title">{t.title}</span>
@@ -247,7 +271,7 @@ export default function AccountPage({ username }: { username: string }) {
             <ul className="lib-list">
               {library!.playlists!.map((p) => (
                 <li key={p.id}>
-                  <a className="lib-item" href={`/playlists/${encodeURIComponent(p.id)}`}>
+                  <a className="lib-item" href={`/playlist/${encodeURIComponent(p.id)}`}>
                     <span className="lib-item-art">
                       {artwork(p.tracks[0]?.artwork_url, 't200x200') ? (
                         <img src={artwork(p.tracks[0]?.artwork_url, 't200x200') ?? ''} alt="" loading="lazy" />

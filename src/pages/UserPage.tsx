@@ -21,6 +21,9 @@ import { describeFailure } from '../lib/failures';
 import { getFollowedArtists, isFollowingArtist, toggleFollowArtist } from '../lib/localLibrary';
 import type { PlaySource } from '../state/PlayerContext';
 
+const EMPTY_TRACKS: SCTrack[] = [];
+const EMPTY_PLAYLISTS: SCPlaylist[] = [];
+
 type LoadState =
   | { status: 'loading' }
   | { status: 'error'; message: string; isClientIdIssue: boolean }
@@ -71,6 +74,43 @@ export default function UserPage({ permalink }: { permalink: string }) {
     setFollowing(isFollowingArtist(permalink));
   }, [permalink, state.status]);
 
+  // ---- within-artist search + sort (feature: artist page that works) ----
+  //
+  // These hooks used to live below the loading/error early returns. A profile
+  // that finished loading therefore ran *more* hooks than the previous render,
+  // which React forbids — "rendered more hooks than during the previous render"
+  // (#310) — and the page died on its way to the good state. Every hook in this
+  // component now sits above every return.
+  const readyTracks = state.status === 'ready' ? state.tracks : EMPTY_TRACKS;
+  const readyPlaylists = state.status === 'ready' ? state.playlists : EMPTY_PLAYLISTS;
+  const searching = filter.trim().length > 0;
+
+  const visibleTracks = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    const base = q
+      ? readyTracks.filter((t) => `${t.title} ${t.genre ?? ''} ${t.tag_list ?? ''}`.toLowerCase().includes(q))
+      : readyTracks.slice();
+    const byNewest = (a: SCTrack, b: SCTrack) => (b.created_at ?? '').localeCompare(a.created_at ?? '');
+    switch (sort) {
+      case 'plays':
+        return base.sort((a, b) => (b.playback_count ?? 0) - (a.playback_count ?? 0));
+      case 'likes':
+        return base.sort((a, b) => (b.likes_count ?? b.favoritings_count ?? 0) - (a.likes_count ?? a.favoritings_count ?? 0));
+      case 'title':
+        return base.sort((a, b) => a.title.localeCompare(b.title));
+      case 'oldest':
+        return base.sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? ''));
+      default:
+        return base.sort(byNewest);
+    }
+  }, [readyTracks, filter, sort]);
+
+  const visiblePlaylists = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    if (!q) return readyPlaylists;
+    return readyPlaylists.filter((p) => `${p.title} ${(p as { genre?: string }).genre ?? ''}`.toLowerCase().includes(q));
+  }, [readyPlaylists, filter]);
+
   if (state.status === 'loading') {
     return (
       <div className="page container">
@@ -98,34 +138,6 @@ export default function UserPage({ permalink }: { permalink: string }) {
 
   const { user, playlists, tracks } = state;
   const trackCount = user.track_count ?? 0;
-
-  // ---- within-artist search + sort (feature: artist page that works) ----
-  const searching = filter.trim().length > 0;
-  const visibleTracks = useMemo(() => {
-    const q = filter.trim().toLowerCase();
-    const base = q
-      ? tracks.filter((t) => `${t.title} ${t.genre ?? ''} ${t.tag_list ?? ''}`.toLowerCase().includes(q))
-      : tracks.slice();
-    const byNewest = (a: SCTrack, b: SCTrack) => (b.created_at ?? '').localeCompare(a.created_at ?? '');
-    switch (sort) {
-      case 'plays':
-        return base.sort((a, b) => (b.playback_count ?? 0) - (a.playback_count ?? 0));
-      case 'likes':
-        return base.sort((a, b) => (b.likes_count ?? b.favoritings_count ?? 0) - (a.likes_count ?? a.favoritings_count ?? 0));
-      case 'title':
-        return base.sort((a, b) => a.title.localeCompare(b.title));
-      case 'oldest':
-        return base.sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? ''));
-      default:
-        return base.sort(byNewest);
-    }
-  }, [tracks, filter, sort]);
-
-  const visiblePlaylists = useMemo(() => {
-    const q = filter.trim().toLowerCase();
-    if (!q) return playlists;
-    return playlists.filter((p) => `${p.title} ${(p as { genre?: string }).genre ?? ''}`.toLowerCase().includes(q));
-  }, [playlists, filter]);
 
   const onToggleFollow = () => {
     const now = toggleFollowArtist({ id: user.id, permalink: user.permalink, username: user.username, avatar_url: user.avatar_url });

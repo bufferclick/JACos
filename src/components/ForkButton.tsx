@@ -28,7 +28,7 @@ export default function ForkButton({
     }
     toast(`Forked “${name}” — edit away, it’s yours.`, {
       actionLabel: 'Open copy',
-      onAction: () => navigate(`/playlists/${encodeURIComponent(pl.id)}`),
+      onAction: () => navigate(`/playlist/${encodeURIComponent(pl.id)}`),
     });
   };
 

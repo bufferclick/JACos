@@ -737,7 +737,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (audio.ended) return;
       saveResumeEntry(t.id, audio.currentTime, Number.isFinite(audio.duration) ? audio.duration : (t.duration || 0) / 1000);
     };
-    const timer = window.setInterval(save, 5_000);
+    const timer = window.setInterval(save, 1_000);
     window.addEventListener('pagehide', save);
     return () => {
       window.clearInterval(timer);
@@ -1078,8 +1078,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // "Continue where you left off": put last session's track back in the bar,
   // paused at the saved second, so one press resumes exactly there.
   useEffect(() => {
-    if (!readString('resume_on') || readString('resume_on') === '0') return;
-    const timer = window.setTimeout(() => void resumeLastSession(), 400);
+    // Restoring where you were is the default (the user asked for exactly this:
+    // refresh → same track, same second, paused). Settings can still turn it off.
+    if (readString('resume_on') === '0') return;
+    const timer = window.setTimeout(() => void resumeLastSession(), 350);
     return () => window.clearTimeout(timer);
   }, [resumeLastSession]);
 
