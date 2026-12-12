@@ -39,8 +39,18 @@ export default function PublicPlaylistPage({ slug, initial }: { slug: string; in
       const hydrated = await getTracksByIds(ids);
       if (!alive) return;
       const byId = new Map(hydrated.map((t) => [t.id, t]));
-      // keep snapshot order; drop anything SoundCloud no longer serves
-      const tracks = ids.map((id) => byId.get(id)).filter((t): t is SCTrack => !!t);
+      const snapshotDuration = new Map(playlist.tracks.map((t) => [t.id, Number(t.duration) || 0]));
+      // keep snapshot order; drop anything SoundCloud no longer serves. A
+      // hydrated track that came back without a length keeps the length the
+      // snapshot remembered — that is why the header used to read "0 min".
+      const tracks = ids
+        .map((id) => {
+          const hit = byId.get(id);
+          if (!hit) return null;
+          const snap = snapshotDuration.get(id) ?? 0;
+          return hit.duration > 0 || snap <= 0 ? hit : { ...hit, duration: snap };
+        })
+        .filter((t): t is SCTrack => !!t);
       if (ids.length > 0 && tracks.length === 0) {
         setState({ status: 'upstream-error', playlist, snapshotCount: ids.length });
         return;
@@ -122,7 +132,9 @@ export default function PublicPlaylistPage({ slug, initial }: { slug: string; in
   }
 
   const { playlist, tracks } = state;
-  const total = tracks.reduce((sum, t) => sum + (t.duration || 0), 0);
+  const total =
+    tracks.reduce((sum, t) => sum + (t.duration || 0), 0) ||
+    playlist.tracks.reduce((sum, t) => sum + (Number(t.duration) || 0), 0);
   const firstArt = playlist.tracks[0]?.artwork_url;
   const art = artwork(firstArt, 't500x500');
   const shareUrl = `https://jac-os.pages.dev/playlist/${playlist.slug}`;
@@ -137,7 +149,8 @@ export default function PublicPlaylistPage({ slug, initial }: { slug: string; in
   };
 
   return (
-    <div className="page container playlist-layout">
+    <div className="page container playlist-page">
+      <div className="playlist-front">
       <aside className="playlist-side">
         <div className="playlist-art">
           <Artwork src={art} title={playlist.name} fluid />
@@ -176,6 +189,7 @@ export default function PublicPlaylistPage({ slug, initial }: { slug: string; in
           <a className="linkish" href={`/playlist/${encodeURIComponent(playlist.slug)}/raw`}>Raw text</a>
         </div>
       </aside>
+      </div>
 
       <section className="playlist-main" aria-label="Tracklist">
         {tracks.map((track, i) => (

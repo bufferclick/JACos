@@ -206,6 +206,10 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
 
   const first = playlist.tracks[0];
   const art = first ? artwork(first.artwork_url, 't500x500') : null;
+  // a JACo's upload carries its own artwork; without one, show the playlist
+  // name's initials instead of a bare orange square
+  /** initials for the artwork fallback: the playlist's own name */
+  const artTitle = playlist.name;
 
   const commitRename = () => {
     const trimmed = name.trim();
@@ -227,11 +231,11 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
   };
 
   return (
-    <div className="page container playlist-layout">
-      {/* left rail */}
+    <div className="page container playlist-page">
+      <div className="playlist-front">
       <aside className="playlist-side">
         <div className="playlist-art">
-          <Artwork src={art} title={playlist.name} fluid />
+          <Artwork src={art} title={artTitle} fluid />
           <button className="playlist-art-play" onClick={playAll} aria-label={isPlaying ? 'Pause' : 'Play playlist'} disabled={playlist.tracks.length === 0}>
             {isLoading ? (
               <span className="card-play-spinner" aria-hidden="true" />
@@ -319,6 +323,8 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
           </button>
         </div>
       </aside>
+
+      </div>
 
       {/* tracklist */}
       <section className="playlist-main" aria-label="Tracklist">
