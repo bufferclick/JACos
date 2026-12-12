@@ -2,7 +2,7 @@
 
 **Just Another Copy of Sweden's Soundcloud** — paste a public SoundCloud profile or playlist URL and stream what they publish, straight from SoundCloud's own CDN.
 
-[![version](https://img.shields.io/badge/version-0.4.1-ff5500.svg)](package.json)
+[![version](https://img.shields.io/badge/version-0.4.2-ff5500.svg)](package.json)
 [![license](https://img.shields.io/badge/license-MIT-ff5500.svg)](LICENSE)
 
 Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all audio belongs to its uploaders.
@@ -114,6 +114,22 @@ Settings, **About**: version and build timestamp of the running build, GitHub li
 The version in the footer comes from `package.json` at build time (see `src/lib/buildInfo.ts`) — if the live site shows an older number, the deploy is stale, not the code.
 
 ## Changelog
+
+### 0.4.2
+
+**Percentages that sound good, unblocks that find themselves, and a ban that looks like a ban.**
+
+- **Bass and reverb are percentages now**, 0–100 %, and the ceilings are sane: 100 % bass is a clean +18 dB shelf (it used to be +150 dB, which is a square wave), 100 % reverb is a deep room rather than a metal pipe. Custom download matches.
+- **The reverb tail is killed on pause**, not just muted: the convolver's buffer is flushed, so nothing rings on after you stop.
+- **Approved uploads pay +1 fame**, not +11. An accepted unblock is a fame-worthy upload, not a jackpot.
+- **Uploads are reviewed again** (pending by default) — you asked for the queue and it is back.
+- **The review row works**: the author's name links to their profile, there is a "view profile" link, a "Preview page" link, and a notification that points at *this* page now scrolls to the queue instead of doing nothing.
+- **"Approved" next to your song** was the status *word* in your own list, shown as if it were a decision; it now reads **In review / Live / Denied**.
+- **Unblocks are automatic on any failure** — blocked, dead CDN, no stream — with the message naming the uploader.
+- **"unblocks" appears only where an unblock exists**: a chip on the track row, a badge on a most-played card, and an item in the three-dot menu, each opening the versions with a play button.
+- **Bans stick, and look like bans.** `@buffer` can no longer be banned (the server refuses, and the panel now shows the refusal instead of silently succeeding), the ban is applied to the profile row by id, and a banned page shows `name [BANNED]` and nothing else.
+- **Hardware ban removed** — a browser cannot read hardware, so it was a button that lied.
+- Version 0.4.2.
 
 ### 0.4.1
 

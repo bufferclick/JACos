@@ -10,6 +10,8 @@ import { artwork, type SCTrack } from '../lib/soundcloud';
 import TrackRow from '../components/TrackRow';
 import { usePlayer } from '../state/PlayerContext';
 import { playlistSlug, type LocalPlaylist } from '../lib/localLibrary';
+import { useUnblockCount } from '../hooks/useUnblockCount';
+import UnblockedSheet from '../components/UnblockedSheet';
 import { getSongsBy, hypeProfile, unhypeProfile, getMyHypes, songToTrack, type JacosSong } from '../lib/jacosSongs';
 import { fmtDuration } from '../lib/format';
 
@@ -130,6 +132,21 @@ export default function AccountPage({ username }: { username: string }) {
         </div>
         <div className="top-grid">
           {Array.from({ length: 4 }).map((_, i) => <div key={i} className="skel" style={{ aspectRatio: '1', borderRadius: 8 }} />)}
+        </div>
+      </div>
+    );
+  }
+
+  // A banned account is still a real account: its page says who it is, with the
+  // label, and shows nothing else. Silence would look like a typo in the URL.
+  if (profile?.is_banned) {
+    return (
+      <div className="page container account-page">
+        <div className="banned-profile">
+          <h1 className="banned-name">
+            {profile.username} <span className="banned-tag">[BANNED]</span>
+          </h1>
+          <p className="banned-note">This account has been banned. Its songs, likes and playlists are not shown.</p>
         </div>
       </div>
     );
@@ -351,6 +368,7 @@ export default function AccountPage({ username }: { username: string }) {
                       <svg viewBox="0 0 24 24" width="18" height="18" fill="#fff" aria-hidden="true"><path d="M9 6.4v11.2a.85.85 0 0 0 1.3.72l8.9-5.6a.85.85 0 0 0 0-1.44l-8.9-5.6A.85.85 0 0 0 9 6.4Z" /></svg>
                     </button>
                     {rank > 0 && <span className="top-plays">{fmtFullCount(rank)} play{rank === 1 ? '' : 's'}</span>}
+                    <CardUnblocks track={t} />
                   </span>
                   <span className="top-title">{t.title}</span>
                   <span className="top-sub">{t.username ?? 'SoundCloud'}</span>
@@ -524,5 +542,39 @@ function SongsSection({ songs, username, isMe }: { songs: JacosSong[]; username:
         })}
       </ul>
     </div>
+  );
+}
+
+
+/** The "unblocks" chip on a most-played card — only when copies exist. */
+function CardUnblocks({ track }: { track: { id: number | string; title: string; artwork_url: string | null; username?: string } }) {
+  const asTrack = {
+    id: Number(track.id),
+    title: track.title,
+    duration: 0,
+    artwork_url: track.artwork_url,
+    user: { id: 0, username: track.username ?? '', permalink: track.username ?? '', permalink_url: '', avatar_url: null },
+  } as Parameters<typeof useUnblockCount>[0];
+  const count = useUnblockCount(asTrack);
+  const [open, setOpen] = useState(false);
+  if (count === 0) return null;
+  return (
+    <>
+      <button
+        type="button"
+        className="card-unblocks"
+        data-card-play
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setOpen(true);
+        }}
+      >
+        unblocks{count > 1 ? ` ${count}` : ''}
+      </button>
+      {open && asTrack && (
+        <UnblockedSheet track={asTrack} count={count} onClose={() => setOpen(false)} />
+      )}
+    </>
   );
 }

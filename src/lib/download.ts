@@ -186,7 +186,7 @@ async function renderAtSpeed(
   const bass = offline.createBiquadFilter();
   bass.type = 'lowshelf';
   bass.frequency.value = 90;
-  bass.gain.value = Math.max(0, Math.min(MAX_BASS, effects.bass ?? 0));
+  bass.gain.value = (Math.max(0, Math.min(MAX_BASS, effects.bass ?? 0)) / MAX_BASS) * 18;
   src.connect(bass);
 
   const reverbAmount = Math.max(0, Math.min(MAX_REVERB, effects.reverb ?? 0)) / MAX_REVERB;
@@ -195,8 +195,8 @@ async function renderAtSpeed(
     const wet = offline.createGain();
     const convolver = offline.createConvolver();
     convolver.buffer = makeImpulse(offline);
-    dry.gain.value = Math.max(0.15, 1 - reverbAmount * 0.6);
-    wet.gain.value = reverbAmount * 5;
+    dry.gain.value = 1 - reverbAmount * 0.25;
+    wet.gain.value = reverbAmount * 0.85;
     bass.connect(dry);
     dry.connect(offline.destination);
     bass.connect(convolver);
