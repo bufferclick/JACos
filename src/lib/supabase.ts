@@ -1,0 +1,326 @@
+/**
+ * The one place JACos talks to its Supabase project.
+ *
+ * Two kinds of requests leave this file:
+ *  - the publishable (anon) key, for public reads like public playlist links
+ *  - the signed-in user's access token, for anything account-scoped
+ *
+ * Auth is plain GoTrue REST + RPCs — no client library, because JACos ships as
+ * a tiny static bundle and `@supabase/supabase-js` is ~120 kB for four calls.
+ */
+
+export const SUPABASE_URL = 'https://kxnpxckpgmlzxrotisvo.supabase.co';
+export const SUPABASE_KEY = 'sb_publishable_DH5EuZnq-xLg99EmC5l8wg_SFeYWbj3';
+
+const AUTH = `${SUPABASE_URL}/auth/v1`;
+const REST = `${SUPABASE_URL}/rest/v1`;
+const RPC = `${REST}/rpc`;
+const SESSION_KEY = 'jacos_session';
+
+export interface Session {
+  access_token: string;
+  refresh_token: string;
+  expires_at: number; // ms
+  user: { id: string; email?: string | null; username?: string | null };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Session storage                                                            */
+/* -------------------------------------------------------------------------- */
+
+let session: Session | null = null;
+const listeners = new Set<() => void>();
+
+function emit(): void {
+  for (const fn of listeners) fn();
+}
+
+export function onAuthChange(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+export function getSession(): Session | null {
+  return session;
+}
+
+export function getAccessToken(): string | null {
+  return session?.access_token ?? null;
+}
+
+function persist(next: Session | null): void {
+  session = next;
+  try {
+    if (next) localStorage.setItem(`jacos:${SESSION_KEY}`, JSON.stringify(next));
+    else localStorage.removeItem(`jacos:${SESSION_KEY}`);
+  } catch {
+    /* private mode — session lives in memory for this page only */
+  }
+  emit();
+}
+
+export function loadStoredSession(): Session | null {
+  try {
+    const raw = localStorage.getItem(`jacos:${SESSION_KEY}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Session;
+    if (!parsed?.access_token) return null;
+    session = parsed;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Headers                                                                    */
+/* -------------------------------------------------------------------------- */
+
+export function authHeaders(): Record<string, string> {
+  const token = session?.access_token ?? SUPABASE_KEY;
+  return { apikey: SUPABASE_KEY, authorization: `Bearer ${token}` };
+}
+
+export const jsonHeaders = (): Record<string, string> => ({
+  ...authHeaders(),
+  'content-type': 'application/json',
+});
+
+/* -------------------------------------------------------------------------- */
+/* Auth (GoTrue)                                                              */
+/* -------------------------------------------------------------------------- */
+
+function toSession(data: Record<string, unknown>): Session {
+  const expiresIn = Number(data.expires_in ?? 3600);
+  const user = (data.user ?? {}) as Record<string, unknown>;
+  const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
+  return {
+    access_token: String(data.access_token ?? ''),
+    refresh_token: String(data.refresh_token ?? ''),
+    expires_at: Date.now() + Math.max(60, expiresIn - 60) * 1000,
+    user: {
+      id: String(user.id ?? ''),
+      email: typeof user.email === 'string' ? user.email : null,
+      username: typeof meta.username === 'string' ? meta.username : null,
+    },
+  };
+}
+
+async function authFetch(path: string, body: Record<string, unknown>, token?: string): Promise<Record<string, unknown>> {
+  const res = await fetch(`${AUTH}${path}`, {
+    method: 'POST',
+    headers: {
+      apikey: SUPABASE_KEY,
+      'content-type': 'application/json',
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify(body),
+  });
+  const text = await res.text();
+  let data: Record<string, unknown> = {};
+  try {
+    data = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  } catch {
+    data = { msg: text };
+  }
+  if (!res.ok) {
+    const msg = String(data.error_description ?? data.msg ?? data.message ?? data.error ?? `HTTP ${res.status}`);
+    throw new Error(friendlyAuthError(msg));
+  }
+  return data;
+}
+
+function friendlyAuthError(msg: string): string {
+  if (/invalid login credentials/i.test(msg)) return 'Wrong username or password.';
+  if (/email not confirmed/i.test(msg)) return 'That account is not confirmed yet — ask the site owner to enable auto-confirm.';
+  if (/user already registered|already been registered/i.test(msg)) return 'That username is taken.';
+  if (/password.*(6|characters)/i.test(msg)) return 'Passwords need at least 6 characters.';
+  if (/rate limit|too many/i.test(msg)) return 'Too many attempts — wait a minute and try again.';
+  return msg;
+}
+
+/** Usernames are lowercase for addressing; the display name keeps its casing. */
+export function normalizeUsername(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
+const USERNAME_RE = /^[a-z0-9][a-z0-9._!?-]{1,23}$/;
+
+export function usernameProblem(raw: string): string | null {
+  const u = normalizeUsername(raw);
+  if (u.length < 2) return 'Usernames need at least 2 characters.';
+  if (u.length > 24) return 'Usernames can be at most 24 characters.';
+  if (/\s/.test(u)) return 'Usernames can’t contain spaces.';
+  if (!USERNAME_RE.test(u)) return 'Use lowercase letters, digits and . _ - ? ! only.';
+  return null;
+}
+
+export async function signUp(username: string, password: string): Promise<Session | null> {
+  const u = normalizeUsername(username);
+  const problem = usernameProblem(u);
+  if (problem) throw new Error(problem);
+  if (password.length < 6) throw new Error('Passwords need at least 6 characters.');
+
+  // Supabase auth is email-shaped; JACos derives a private, unroutable address.
+  const email = `${u}@users.jacos.local`;
+  const data = await authFetch('/signup', { email, password, data: { username: u } });
+
+  if (typeof data.access_token === 'string') {
+    const next = toSession(data);
+    persist(next);
+    await ensureProfile(u);
+    return next;
+  }
+  // Auto-confirm is off: the account exists but needs an email we never send.
+  throw new Error(
+    'Account created, but this JACos Supabase project still requires email confirmation. Turn on “Confirm email” → off in Supabase → Authentication, then sign in.',
+  );
+}
+
+export async function signIn(username: string, password: string): Promise<Session> {
+  const u = normalizeUsername(username);
+  const email = `${u}@users.jacos.local`;
+  const data = await authFetch('/token?grant_type=password', { email, password });
+  const next = toSession(data);
+  persist(next);
+  await ensureProfile(session?.user.username ?? u);
+  return next;
+}
+
+export async function signOut(): Promise<void> {
+  const token = session?.access_token;
+  persist(null);
+  if (token) {
+    try {
+      await fetch(`${AUTH}/logout`, { method: 'POST', headers: { apikey: SUPABASE_KEY, authorization: `Bearer ${token}` } });
+    } catch {
+      /* best effort */
+    }
+  }
+}
+
+/** Refresh the access token when it is close to expiring. */
+export async function refreshSession(): Promise<boolean> {
+  if (!session) return false;
+  if (session.expires_at > Date.now()) return true;
+  try {
+    const data = await authFetch('/token?grant_type=refresh_token', { refresh_token: session.refresh_token });
+    persist(toSession(data));
+    return true;
+  } catch {
+    persist(null);
+    return false;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Profiles + synced library (RPCs; see supabase/accounts.sql)                */
+/* -------------------------------------------------------------------------- */
+
+export interface RemoteProfile {
+  username: string;
+  display_name: string | null;
+  bio: string | null;
+  is_public: boolean;
+  plays: number;
+  top_tracks: {
+    id: number | string;
+    title: string;
+    artwork_url: string | null;
+    username?: string;
+    permalink_url?: string;
+    /** play count backing this card's rank */
+    plays?: number;
+  }[];
+  track_count: number;
+  playlist_count: number;
+  created_at: string;
+}
+
+async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
+  const res = await fetch(`${RPC}/${name}`, {
+    method: 'POST',
+    headers: jsonHeaders(),
+    body: JSON.stringify(args),
+  });
+  const text = await res.text();
+  let data: unknown = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
+  if (!res.ok) {
+    const msg =
+      data && typeof data === 'object' && 'message' in data
+        ? String((data as { message: unknown }).message)
+        : `HTTP ${res.status}`;
+    throw new Error(msg);
+  }
+  return data as T;
+}
+
+/** Create/refresh this user's profile row (idempotent). */
+export async function ensureProfile(username: string): Promise<void> {
+  if (!session) return;
+  try {
+    await rpc('jacos_ensure_profile', { p_username: normalizeUsername(username) });
+  } catch {
+    /* profile creation is retried on the next sign-in */
+  }
+}
+
+export async function getPublicProfile(username: string): Promise<RemoteProfile | null> {
+  try {
+    return await rpc<RemoteProfile | null>('jacos_public_profile', { p_username: normalizeUsername(username) });
+  } catch {
+    return null;
+  }
+}
+
+export async function updateProfile(patch: {
+  display_name?: string;
+  bio?: string;
+  is_public?: boolean;
+}): Promise<void> {
+  await rpc('jacos_update_profile', {
+    p_display_name: patch.display_name ?? null,
+    p_bio: patch.bio ?? null,
+    p_is_public: patch.is_public ?? null,
+  });
+}
+
+/** Pull the account's whole library (likes, playlists, plays, top tracks). */
+export async function pullLibrary(): Promise<Record<string, unknown> | null> {
+  try {
+    return await rpc<Record<string, unknown>>('jacos_pull_library', {});
+  } catch {
+    return null;
+  }
+}
+
+/** Push the local library up (called after local changes, debounced). */
+export async function pushLibrary(payload: Record<string, unknown>): Promise<boolean> {
+  try {
+    await rpc('jacos_push_library', { p_payload: payload });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Count one play on the account's public counter. */
+export async function recordRemotePlay(track: {
+  id: number;
+  title: string;
+  artwork_url: string | null;
+  username?: string;
+  permalink_url?: string;
+}): Promise<void> {
+  if (!session) return;
+  try {
+    await rpc('jacos_record_play', { p_track: track });
+  } catch {
+    /* offline / logged out — the local history already has it */
+  }
+}

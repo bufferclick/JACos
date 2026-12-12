@@ -184,10 +184,33 @@ export class BridgeResponseError extends ApiError {
   }
 }
 
+/**
+ * Is this answer "the bridge isn't here" or "the bridge hiccuped"?
+ *
+ * Only a real *route* 404 counts as missing. A 404 that is JSON is the bridge
+ * itself reporting a missing SoundCloud track — exactly what happens when a
+ * playlist being opened has a deleted track in it. Treating that as "no bridge
+ * deployed" is what made a playlist/profile error out once and work after a
+ * reload (the second attempt came from a different, non-poisoned call path).
+ *
+ * HTML is also ambiguous: Cloudflare Pages' SPA fallback is HTML, but so is an
+ * edge error page during a cold function start. Probe before believing it.
+ */
 function looksLikeMissingRoute(res: Response, contentType: string): boolean {
-  // Cloudflare Pages without the function returns the SPA fallback (HTML) or 404.
-  if (res.status === 404 || res.status === 405 || res.status === 501) return true;
-  return contentType.includes('text/html');
+  if (res.status === 405 || res.status === 501) return true;
+  if (res.status === 404 && !contentType.includes('json')) return true;
+  return false;
+}
+
+/** Ask the bridge once, cheaply, whether it exists at all. */
+async function bridgeExists(): Promise<boolean> {
+  try {
+    const res = await fetch('/api/sc?probe=1', { headers: { accept: 'application/json' }, cache: 'no-store' });
+    const ct = res.headers.get('content-type') ?? '';
+    return res.ok && ct.includes('application/json');
+  } catch {
+    return false;
+  }
 }
 
 async function bridgeJson<T>(pathOrUrl: string, params: Record<string, string | number | undefined>): Promise<T> {
@@ -222,14 +245,21 @@ async function bridgeJson<T>(pathOrUrl: string, params: Record<string, string | 
   }
 
   const contentType = res.headers.get('content-type') ?? '';
+  if (!contentType.includes('application/json')) {
+    // HTML or empty: either no bridge deployed, or an edge hiccup. One probe
+    // decides, so a single bad response never poisons the whole session.
+    const exists = await bridgeExists();
+    if (!exists) {
+      bridgeState = 'missing';
+      throw new BridgeUnavailableError(`The server bridge is not deployed here (HTTP ${res.status}).`);
+    }
+    bridgeState = 'flaky';
+    bridgeRetryAt = Date.now() + 8_000;
+    throw new BridgeUnavailableError(`The server bridge hiccuped (HTTP ${res.status}).`);
+  }
   if (looksLikeMissingRoute(res, contentType)) {
     bridgeState = 'missing';
     throw new BridgeUnavailableError(`The server bridge is not deployed here (HTTP ${res.status}).`);
-  }
-  if (!contentType.includes('application/json')) {
-    bridgeState = 'flaky';
-    bridgeRetryAt = Date.now() + 15_000;
-    throw new BridgeUnavailableError(`The server bridge answered with ${contentType || 'an unknown format'}.`);
   }
 
   bridgeOk = true;
@@ -419,6 +449,26 @@ export async function probeBridge(fresh = false): Promise<{ deployed: boolean; o
   } catch (err) {
     bridgeState = 'flaky';
     return { deployed: true, ok: false, message: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/** Run the bridge's own diagnostics (three real upstream calls). */
+export async function runBridgeDiagnostics(): Promise<{ ok: boolean; lines: string[] }> {
+  try {
+    const res = await fetch('/api/sc?diag=1', { headers: { accept: 'application/json' }, cache: 'no-store' });
+    if (!(res.headers.get('content-type') ?? '').includes('json')) {
+      return { ok: false, lines: ['The bridge did not answer diagnostics — it may not be deployed on this host.'] };
+    }
+    const data = (await res.json()) as {
+      ok?: boolean;
+      message?: string;
+      checks?: { name: string; ok: boolean; status: number; detail: string }[];
+    };
+    const lines = (data.checks ?? []).map((c) => `${c.ok ? '✓' : '✗'} ${c.name} — HTTP ${c.status}${c.detail ? ` (${c.detail})` : ''}`);
+    if (data.message) lines.unshift(data.message);
+    return { ok: data.ok === true, lines };
+  } catch (err) {
+    return { ok: false, lines: [err instanceof Error ? err.message : String(err)] };
   }
 }
 
@@ -790,13 +840,23 @@ export async function getPlaylist(id: number): Promise<SCPlaylist> {
     }
     const uniqueIds = [...new Set(needIds)];
     for (let i = 0; i < uniqueIds.length; i += 30) {
+      const batch = uniqueIds.slice(i, i + 30);
       try {
-        const res = await apiFetch<any>('/tracks', { ids: uniqueIds.slice(i, i + 30).join(',') });
+        const res = await apiFetch<any>('/tracks', { ids: batch.join(',') });
         for (const t of collectionOf(res)) {
           if (t && typeof t.id === 'number') byId.set(t.id, t);
         }
       } catch {
-        /* keep whatever the stubs gave us */
+        // A 404 from /tracks?ids= usually means ONE deleted track in the batch.
+        // Retry individually so the rest of the playlist still loads.
+        for (const id of batch) {
+          try {
+            const one = await apiFetch<any>(`/tracks/${id}`);
+            if (one && typeof one.id === 'number') byId.set(one.id, one);
+          } catch {
+            /* genuinely gone — it will be filtered out below */
+          }
+        }
       }
     }
     const tracks = rawTracks

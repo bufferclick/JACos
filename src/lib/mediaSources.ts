@@ -130,6 +130,18 @@ export function getSourceMemory(): SourceMemory {
   };
 }
 
+/**
+ * Drop what we remember about *this track* — used when a failure retry needs
+ * the chain rebuilt from scratch instead of skipping what just failed.
+ */
+export function forgetTrackSource(trackId: number): void {
+  const prefs = readPrefs();
+  if (prefs[String(trackId)]) {
+    delete prefs[String(trackId)];
+    writeJSON(PREF_KEY, prefs);
+  }
+}
+
 export function forgetSourceMemory(): void {
   removeKey(PREF_KEY);
   removeKey(STATS_KEY);

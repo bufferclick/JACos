@@ -26,8 +26,9 @@ const HEADERS = {
 /** Single-segment paths the app owns; these can never be public-playlist slugs. */
 export const RESERVED_SLUGS = new Set([
   'user', 'users', 'playlist', 'playlists', 'resolve', 'search', 'likes',
-  'public', 'api', 'assets', 'static', 'settings', 'download', 'offline',
-  'sitemap', 'robots', 'favicon', 'og', 'manifest', 'index', 'help', 'about',
+  'library', 'recent', 'recently-played', 'account', 'signin', 'public', 'api',
+  'assets', 'static', 'settings', 'download', 'offline', 'sitemap', 'robots',
+  'favicon', 'og', 'manifest', 'index', 'help', 'about', 'sw', 'workers',
 ]);
 
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{2,39}$/;

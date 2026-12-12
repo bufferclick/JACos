@@ -23,8 +23,9 @@ import {
   clearResumeEntry,
 } from '../lib/localLibrary';
 import { getMirrorUrl, soundCloudHasStream } from '../lib/mirrors';
+import { recordPlayForAccount } from '../lib/account';
 import { getCachedAudio, putCachedAudio, removeCachedAudio } from '../lib/audioCache';
-import { buildAudioChain, cacheTrackAudio, rememberSourceResult, type AudioSource } from '../lib/mediaSources';
+import { buildAudioChain, cacheTrackAudio, forgetTrackSource, rememberSourceResult, type AudioSource } from '../lib/mediaSources';
 
 export type PlayerStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'error';
 export type RepeatMode = 'off' | 'all' | 'one';
@@ -112,6 +113,8 @@ const STALL_TIMEOUT_MS = 15_000;
 
 /** How long a source gets to produce audio before the next one is tried. */
 const SOURCE_TIMEOUT_MS = 12_000;
+/** Retries with freshly minted URLs get more room: a cold CDN is slow once. */
+const PATIENT_TIMEOUT_MS = 22_000;
 /** Sanity cap on automatic source switches for one track. */
 const MAX_FALLBACKS = 6;
 
@@ -124,6 +127,8 @@ interface LoadOptions {
   forceFresh?: boolean;
   /** seek here (seconds) as soon as playback starts — used by "continue" */
   startAt?: number;
+  /** give each source a longer window (fresh-URL retries after a failure) */
+  patient?: boolean;
 }
 
 /** Resolve as soon as the media element can actually play, reject on error/timeout. */
@@ -299,7 +304,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       token: number,
       skip: Set<string>,
       attempt: number,
+      patient = false,
     ): Promise<void> => {
+      const budget = patient ? PATIENT_TIMEOUT_MS : SOURCE_TIMEOUT_MS;
       if (kind === 'hls') {
         let attached = false;
         try {
@@ -317,7 +324,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
                 clearTimeout(timer);
                 reject(new Error(message));
               };
-              const timer = setTimeout(() => fail('the HLS playlist did not load in time'), SOURCE_TIMEOUT_MS);
+              const timer = setTimeout(() => fail('the HLS playlist did not load in time'), budget);
               const switchToNext = () => {
                 if (switched || token !== loadToken.current || attempt >= MAX_FALLBACKS) return;
                 switched = true;
@@ -348,7 +355,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           /* hls.js missing or unusable — Safari plays HLS natively */
         }
         if (attached) {
-          const probe = waitForPlayable(audio);
+          const probe = waitForPlayable(audio, budget);
           try {
             await probe.promise;
           } catch (err) {
@@ -365,7 +372,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         audio.load();
       }
 
-      const probe = waitForPlayable(audio);
+      const probe = waitForPlayable(audio, budget);
       try {
         await probe.promise;
       } catch (err) {
@@ -434,10 +441,21 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
        * telling the user a song is dead, ask SoundCloud for a fresh copy of it
        * and walk the chain once more.
        */
+      /**
+       * Last-chance retry with freshly signed URLs.
+       *
+       * The old version carried `skip` forward — so the retry skipped every
+       * source it had just failed on and concluded "no working source" without
+       * trying anything. A reload worked because it started clean: that is
+       * exactly the "refresh and press play again" bug. Now the retry clears
+       * the source memory for this track and rebuilds the chain from scratch,
+       * with a longer per-source timeout (a cold CDN often answers slowly the
+       * first time it is asked).
+       */
       const retryWithFreshTrack = (): boolean => {
         if (opts.forceFresh) return false;
-        const nextSkip = new Set([...skip, 'cache']);
-        void loadRef.current(track, { skip: nextSkip, attempt, forceFresh: true });
+        forgetTrackSource(track.id);
+        void loadRef.current(track, { skip: new Set(['cache']), attempt, forceFresh: true, patient: true });
         return true;
       };
 
@@ -492,7 +510,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             const url = await source.resolveUrl();
             if (superseded()) return;
             activeKeyRef.current = source.key;
-            await attachSource(track, url, source.kind, source.key, token, skip, attempt);
+            await attachSource(track, url, source.kind, source.key, token, skip, attempt, opts.patient === true);
             if (superseded()) return;
 
             rememberSourceResult(track.id, source.key, true);
@@ -922,6 +940,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (Number.isFinite(audio.duration)) setDuration(audio.duration);
     };
     const onEnded = () => {
+      const finished = currentTrackRef.current;
+      if (finished) recordPlayForAccount(finished);
       if (repeatRef.current === 'one') {
         audio.currentTime = 0;
         void audio.play();

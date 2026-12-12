@@ -19,6 +19,8 @@ import Artwork from '../components/Artwork';
 import NotFound from './NotFound';
 import ForkButton from '../components/ForkButton';
 import CreatePlaylistModal from '../components/CreatePlaylistModal';
+import PlaylistIconPicker from '../components/PlaylistIconPicker';
+import { PLAYLIST_ICONS, isPlaylistIcon } from '../lib/playlistIcons';
 import { toast } from '../lib/toast';
 
 export default function LocalPlaylistPage({ id }: { id: string }) {
@@ -212,6 +214,9 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
       <aside className="playlist-side">
         <div className="playlist-art">
           <Artwork src={art} title={playlist.name} fluid />
+          {!art && playlist.icon && isPlaylistIcon(playlist.icon) && (
+            <span className="playlist-icon-badge" aria-hidden="true">{PLAYLIST_ICONS[playlist.icon].glyph}</span>
+          )}
           <button className="playlist-art-play" onClick={playAll} aria-label={isPlaying ? 'Pause' : 'Play playlist'} disabled={playlist.tracks.length === 0}>
             {isLoading ? (
               <span className="card-play-spinner" aria-hidden="true" />
@@ -259,6 +264,10 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
           <span>{playlist.tracks.length} track{playlist.tracks.length === 1 ? '' : 's'}</span>
           <span className="dot-sep" aria-hidden="true" />
           <span>{fmtTotalDuration(total)}</span>
+        </div>
+
+        <div className="playlist-tools">
+          <PlaylistIconPicker playlistId={playlist.id} current={playlist.icon} onPicked={() => setTick((t) => t + 1)} />
         </div>
 
         <div className="playlist-cta">

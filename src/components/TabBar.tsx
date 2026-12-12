@@ -1,4 +1,4 @@
-import { useHashRoute } from '../lib/router';
+import { useRoute } from '../lib/router';
 import { HomeIcon, LibraryIcon, SearchIcon } from './NavIcons';
 
 /**
@@ -7,7 +7,7 @@ import { HomeIcon, LibraryIcon, SearchIcon } from './NavIcons';
  * reachable entry point at all below 1160px (the right column was hidden).
  */
 export default function TabBar() {
-  const route = useHashRoute();
+  const route = useRoute();
   const onLibrary =
     route.name === 'library' ||
     route.name === 'likes' ||
@@ -16,9 +16,9 @@ export default function TabBar() {
     route.name === 'publicplaylist';
 
   const tabs = [
-    { key: 'home', href: '#/', label: 'Home', icon: <HomeIcon size={22} />, active: route.name === 'home' },
-    { key: 'search', href: '#/search', label: 'Search', icon: <SearchIcon size={22} />, active: route.name === 'search' },
-    { key: 'library', href: '#/library', label: 'Library', icon: <LibraryIcon size={22} />, active: onLibrary },
+    { key: 'home', href: '/', label: 'Home', icon: <HomeIcon size={22} />, active: route.name === 'home' },
+    { key: 'search', href: '/search', label: 'Search', icon: <SearchIcon size={22} />, active: route.name === 'search' },
+    { key: 'library', href: '/library', label: 'Library', icon: <LibraryIcon size={22} />, active: onLibrary },
   ];
 
   return (

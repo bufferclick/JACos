@@ -27,7 +27,7 @@ export default function Logo({ size = 36, variant = 'full' }: { size?: number; v
   if (variant === 'mark') return cloud;
 
   return (
-    <a className="logo" href="#/" aria-label="JACo's Soundcloud — home">
+    <a className="logo" href="/" aria-label="JACo's Soundcloud — home">
       {cloud}
       <span className="logo-word">
         <span className="logo-bold">JACo&rsquo;s</span>

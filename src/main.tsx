@@ -5,32 +5,26 @@ import './styles.css';
 import App from './App';
 import { applyTheme, getThemePref, watchSystemTheme } from './lib/theme';
 
-// Link-style URLs (jac-os.pages.dev/bfrend, /bfrend/sets/x) get one boot-time
-// hop to the #/resolve route, which points them at the right page. Static
-// assets and files are untouched.
+// Legacy hash URLs (/#/likes) become real paths (/likes) once, silently, so
+// old shared links keep working — and nothing ever writes a `#` again.
+import { installLinkInterceptor } from './lib/router';
+import { registerServiceWorker } from './lib/pwa';
+import { initAccount } from './lib/account';
+
+if (window.location.hash.startsWith('#/')) {
+  const legacy = window.location.hash.slice(1);
+  window.history.replaceState(null, '', legacy || '/');
+} else if (window.location.hash === '#') {
+  window.history.replaceState(null, '', window.location.pathname || '/');
+}
+
 // Theme: apply before first paint to avoid a flash of the wrong theme.
 applyTheme(getThemePref());
 watchSystemTheme();
 
-const bootPath = window.location.pathname;
-if (bootPath !== '/' && window.location.hash === '') {
-  const segs = bootPath.split('/').filter(Boolean);
-  const last = segs[segs.length - 1] ?? '';
-  const looksLikeFile = /\.[A-Za-z0-9]{1,8}$/.test(last);
-  const isAssetDir = segs[0] === 'assets' || segs[0] === 'static';
-  // the app owns these first segments — never treat them as public-playlist slugs
-  const RESERVED = new Set(['user', 'playlist', 'resolve', 'search', 'likes', 'playlists', 'public', 'api', 'assets', 'static', 'settings']);
-  const single = segs.length === 1 && !RESERVED.has(segs[0].toLowerCase());
-  if (!looksLikeFile && !isAssetDir) {
-    if (single) {
-      // could be a public playlist link (jac-os.pages.dev/<slug>); the page itself
-      // falls back to the SoundCloud resolver when no public playlist exists
-      window.location.replace(`/#/public/${encodeURIComponent(segs[0])}`);
-    } else {
-      window.location.replace(`/#/resolve/${segs.map(encodeURIComponent).join('/')}`);
-    }
-  }
-}
+installLinkInterceptor();
+registerServiceWorker();
+void initAccount();
 
 const container = document.getElementById('root');
 if (!container) throw new Error('Missing #root element');

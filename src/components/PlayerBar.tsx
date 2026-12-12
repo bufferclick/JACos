@@ -101,7 +101,7 @@ export default function PlayerBar() {
   const loading = status === 'loading';
   const isLiked = liked.has(current.id);
   const artistName = current.user?.username;
-  const artistHref = current.user ? `#/user/${encodeURIComponent(current.user.permalink)}` : undefined;
+  const artistHref = current.user ? `/user/${encodeURIComponent(current.user.permalink)}` : undefined;
   const artSrc = artwork(current.artwork_url, 't200x200');
   const total = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : duration;
   const shown = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;

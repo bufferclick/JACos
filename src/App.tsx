@@ -1,5 +1,5 @@
 import { PlayerProvider } from './state/PlayerContext';
-import { useHashRoute } from './lib/router';
+import { useRoute } from './lib/router';
 import TopNav, { GITHUB_URL } from './components/TopNav';
 import PlayerBar from './components/PlayerBar';
 import Toasts from './components/Toasts';
@@ -18,12 +18,16 @@ import PlaylistsPage from './pages/PlaylistsPage';
 import LocalPlaylistPage from './pages/LocalPlaylistPage';
 import PublicPlaylistPage from './pages/PublicPlaylistPage';
 import LibraryPage from './pages/LibraryPage';
+import RecentPage from './pages/RecentPage';
+import AccountPage from './pages/AccountPage';
+import SignInPage from './pages/SignInPage';
+import SignInSheet from './components/SignInSheet';
 import NavRail from './components/NavRail';
 import TabBar from './components/TabBar';
 import { migrateLegacyLikes } from './lib/localLibrary';
 
 function Routed() {
-  const route = useHashRoute();
+  const route = useRoute();
   switch (route.name) {
     case 'home':
       return <Home />;
@@ -39,6 +43,12 @@ function Routed() {
       return <LibraryPage />;
     case 'likes':
       return <LikesPage />;
+    case 'recent':
+      return <RecentPage />;
+    case 'account':
+      return <AccountPage key={route.username} username={route.username} />;
+    case 'signin':
+      return <SignInPage />;
     case 'playlists':
       return <PlaylistsPage />;
     case 'localplaylist':
@@ -97,6 +107,7 @@ export default function App() {
       <TabBar />
       <PlayerBar />
       <Toasts />
+      <SignInSheet />
     </PlayerProvider>
   );
 }

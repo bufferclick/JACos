@@ -77,7 +77,7 @@ export async function downloadTrack(
       ok: false,
       reason:
         track.streamable === false
-          ? 'The uploader disabled streaming for this track.'
+          ? 'The uploader disabled streaming for this track, and no mirror is configured. Settings → Mirror audio fixes that.'
           : 'SoundCloud offers no stream for this track — a mirror can fetch it (see Settings → Mirror audio).',
     };
   }
@@ -100,4 +100,62 @@ export async function downloadTrack(
 export function saveBlobAsTrack(blob: Blob, track: SCTrack, ext?: string): void {
   const kind = ext ?? EXT[blob.type] ?? 'mp3';
   triggerSave(blob, `${safeName(track)}.${kind}`);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Offline library ("Save to Offline Play")                                   */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Fetch a track's audio into the *pinned* part of the browser cache, which the
+ * player reads before touching the network and which eviction never takes.
+ * Works for blocked tracks too when a mirror is configured — same chain, the
+ * mirror is simply the last link.
+ */
+export async function saveTrackOffline(
+  track: SCTrack,
+  onProgress?: (label: string) => void,
+): Promise<DownloadResult> {
+  const { putCachedAudio, getCachedAudio } = await import('./audioCache');
+  if (!track || typeof track.id !== 'number') return { ok: false, reason: 'That track has no id.' };
+
+  const existing = await getCachedAudio(track.id).catch(() => null);
+  if (existing && existing.size > 0) {
+    // Re-store it as pinned so it is protected from eviction.
+    await putCachedAudio(track.id, existing, { title: track.title, source: 'offline', pinned: true });
+    return { ok: true, fromCache: true, bytes: existing.size };
+  }
+
+  let chain: AudioSource[] = [];
+  try {
+    chain = await buildAudioChain(track);
+  } catch {
+    chain = [];
+  }
+
+  for (const source of chain) {
+    onProgress?.(source.label);
+    try {
+      const blob = await source.download();
+      if (!blob || blob.size === 0) continue;
+      const stored = await putCachedAudio(track.id, blob, { title: track.title, source: source.key, pinned: true });
+      if (stored) return { ok: true, fromCache: false, bytes: blob.size };
+    } catch {
+      /* next source */
+    }
+  }
+
+  return {
+    ok: false,
+    reason:
+      chain.length === 0
+        ? 'SoundCloud offers no stream for this track. Add a mirror in Settings → Mirror audio and it can still be saved.'
+        : 'Could not fetch this track right now — try again, or add a mirror in Settings → Mirror audio.',
+  };
+}
+
+/** Remove a track from the offline library (pinned entry). */
+export async function removeTrackOffline(trackId: number): Promise<void> {
+  const { removeCachedAudio } = await import('./audioCache');
+  await removeCachedAudio(trackId);
 }
