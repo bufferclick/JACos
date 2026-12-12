@@ -390,10 +390,10 @@ export default function SettingsModal({
                 onChange={(e) => {
                   setResumeOn(e.target.checked);
                   writeString('resume_on', e.target.checked ? '1' : '0');
-                  toast(e.target.checked ? 'Resume on — JACos will offer the last spot.' : 'Resume off — every visit starts clean.');
+                  toast(e.target.checked ? 'Restore on — a refresh puts the track back, paused where you were.' : 'Restore off — every visit starts with an empty player.');
                 }}
               />
-              <span>Offer <strong>Continue where you left off</strong> on the next visit</span>
+              <span>After a refresh, restore the track <strong>paused at the same second</strong></span>
             </label>
 
             <label className="field-label" htmlFor="speed-select" style={{ marginTop: 18 }}>Playback speed</label>

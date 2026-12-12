@@ -1,7 +1,15 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { signIn, signUp, usernameProblem, normalizeUsername } from '../lib/supabase';
-import { mergeAccountIntoLocal, startLibrarySync, currentUsername } from '../lib/account';
+import {
+  mergeAccountIntoLocal,
+  startLibrarySync,
+  currentUsername,
+  rememberAccount,
+  getKnownAccounts,
+  switchAccount,
+  forgetAccount,
+} from '../lib/account';
 import { toast } from '../lib/toast';
 import { navigate } from '../lib/router';
 import Logo from './Logo';
@@ -23,10 +31,13 @@ export default function SignInSheet() {
   const [merge, setMerge] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [known, setKnown] = useState(() => getKnownAccounts());
+  const [switching, setSwitching] = useState<string | null>(null);
 
   useEffect(() => {
     const onOpen = () => {
       setOpen(true);
+      setKnown(getKnownAccounts());
       setError(null);
       setMode('signin');
       setMerge(null);
@@ -56,6 +67,7 @@ export default function SignInSheet() {
     try {
       if (mode === 'signin') {
         await signIn(username, password);
+        rememberAccount(username);
         startLibrarySync();
         // Signing in offers the merge too — it only ever *adds* to this browser.
         const summary = await mergeAccountIntoLocal();
@@ -64,6 +76,7 @@ export default function SignInSheet() {
         navigate(`/${normalizeUsername(username)}`);
       } else {
         await signUp(username, password);
+        rememberAccount(username);
         startLibrarySync();
         const summary = await mergeAccountIntoLocal();
         toast(
@@ -122,6 +135,59 @@ export default function SignInSheet() {
         </div>
 
         <div className="signin-body">
+          {known.length > 0 && (
+            <div className="switch-list" role="group" aria-label="Accounts on this device">
+              <p className="switch-title">Accounts on this device</p>
+              {known.map((acct) => {
+                const active = currentUsername() === acct.username;
+                return (
+                  <div key={acct.username} className={`switch-row${active ? ' is-active' : ''}`}>
+                    <button
+                      className="switch-main"
+                      disabled={active || switching !== null}
+                      onClick={async () => {
+                        setSwitching(acct.username);
+                        setError(null);
+                        const ok = await switchAccount(acct.username);
+                        setSwitching(null);
+                        if (ok) {
+                          const summary = await mergeAccountIntoLocal();
+                          toast(`Switched to @${acct.username}. ${summary}`);
+                          setOpen(false);
+                          navigate(`/${acct.username}`);
+                        } else {
+                          setMode('signin');
+                          setUsername(acct.username);
+                          setPassword('');
+                          setError(`@${acct.username}'s saved sign-in has expired — enter the password once.`);
+                        }
+                      }}
+                    >
+                      <span className="switch-avatar" aria-hidden="true">{acct.username.slice(0, 1).toUpperCase()}</span>
+                      <span className="switch-name">@{acct.username}</span>
+                      {active && <span className="switch-badge">signed in</span>}
+                      {switching === acct.username && <span className="btn-spinner" aria-hidden="true" />}
+                    </button>
+                    {!active && (
+                      <button
+                        className="switch-forget"
+                        title={`Forget @${acct.username} on this device`}
+                        aria-label={`Forget @${acct.username} on this device`}
+                        onClick={() => {
+                          forgetAccount(acct.username);
+                          setKnown(getKnownAccounts());
+                          toast(`Forgot @${acct.username} on this device.`);
+                        }}
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           {currentUsername() && (
             <p className="signin-note">
               Signed in as <strong>@{currentUsername()}</strong> — signing in again switches account.

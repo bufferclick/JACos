@@ -52,13 +52,13 @@ export default function TopNav() {
     setBusy(true);
     try {
       const target = await resolveUrl(parsed.url);
-      if (target.kind === 'user') navigate(`/user/${encodeURIComponent(target.user.permalink)}`);
+      if (target.kind === 'user') navigate(`/soundcloud/${encodeURIComponent(target.user.permalink)}`);
       else if (target.kind === 'playlist') navigate(`/playlist/${target.playlist.id}`);
       else if (target.kind === 'track') {
         const uploader = target.track.user?.permalink;
         if (uploader) {
           toast('That was a single track — opened its uploader instead.');
-          navigate(`/user/${encodeURIComponent(uploader)}`);
+          navigate(`/soundcloud/${encodeURIComponent(uploader)}`);
         } else {
           toast('That URL is a single track. Paste a profile or playlist URL.');
         }

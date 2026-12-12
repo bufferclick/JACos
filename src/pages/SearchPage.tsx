@@ -155,7 +155,7 @@ export default function SearchPage({ q }: { q: string }) {
         <ul className="people-list">
           {people.map((u) => (
             <li key={u.id}>
-              <button className="person-row" onClick={() => navigate(`/user/${encodeURIComponent(u.permalink)}`)}>
+              <button className="person-row" onClick={() => navigate(`/soundcloud/${encodeURIComponent(u.permalink)}`)}>
                 <Artwork src={avatar(u.avatar_url, 't120x120')} title={u.username} size={56} className="person-avatar" />
                 <span className="person-meta">
                   <span className="person-name">{u.username}</span>

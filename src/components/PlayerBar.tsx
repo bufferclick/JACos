@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePlayer } from '../state/PlayerContext';
 import { artwork } from '../lib/soundcloud';
-import { navigate } from '../lib/router';
+import { navigate, soundcloudArtistPath, soundcloudTrackPath } from '../lib/router';
 import { TrackArtwork } from './TrackRow';
 import AddToPlaylistButton from './AddToPlaylistButton';
 import QueuePanel from './QueuePanel';
 import TrackMenu from './TrackMenu';
+import Visualizer from './Visualizer';
 
 /** seconds -> "m:ss" */
 function fmtClock(total: number): string {
@@ -16,8 +17,17 @@ function fmtClock(total: number): string {
 }
 
 /**
- * SoundCloud-style bottom player bar. Hidden until the first track is loaded.
- * The thin progress line on top is clickable/draggable to seek.
+ * SoundCloud-style bottom player bar.
+ *
+ * Layout, left to right — this is the part that used to feel cluttered:
+ *   transport (shuffle, prev, play, next, repeat)   ← what you press constantly
+ *   artwork + title/artist + the seek bar with elapsed / remaining time
+ *   like, up-next, speed, add, … , volume            ← everything else
+ *
+ * The seek bar is the *only* timeline (the old thin line on top of the bar is
+ * gone). It is a real range input underneath a styled track, which gives
+ * keyboard support, precise clicking and drag for free on every browser and
+ * every touch target — clicking it now lands where you clicked.
  */
 export default function PlayerBar() {
   const {
@@ -30,7 +40,6 @@ export default function PlayerBar() {
     shuffle,
     repeat,
     liked,
-    source,
     audio,
     speed,
     setSpeed,
@@ -48,51 +57,59 @@ export default function PlayerBar() {
     toggleLike,
   } = usePlayer();
 
-  const [progress, setProgress] = useState(0);
   const [queueOpen, setQueueOpen] = useState(false);
+  const [clock, setClock] = useState({ at: 0, total: 0 });
+  /** null = not scrubbing; otherwise the second under the finger */
+  const [scrub, setScrub] = useState<number | null>(null);
+  const [hover, setHover] = useState<number | null>(null);
   const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2];
-  /** fraction while the user is dragging the seek bar; null otherwise */
-  const [seeking, setSeeking] = useState<number | null>(null);
-  const progressRef = useRef<HTMLDivElement>(null);
-  const draggingRef = useRef(false);
+  const hasCurrent = !!current;
 
   // body class accounts for the fixed bar when laying out page + footer
   useEffect(() => {
-    document.body.classList.toggle('has-player', !!current);
+    document.body.classList.toggle('has-player', hasCurrent);
     return () => document.body.classList.remove('has-player');
-  }, [current]);
+  }, [hasCurrent]);
 
-  // keep progress in sync with the audio element (rAF while playing)
+  /**
+   * Progress used to be driven by a requestAnimationFrame loop defined *after*
+   * the `if (!current) return null` guard, so on the very first mount the effect
+   * never ran and the timeline sat still until something else re-rendered the
+   * bar. It now always runs, reads the element directly, and also listens to
+   * `timeupdate`/`durationchange` as a safety net (background tabs throttle rAF).
+   */
   useEffect(() => {
     let raf = 0;
+    const read = () => {
+      const total = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : duration;
+      const at = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+      setClock((prev) => (Math.abs(prev.at - at) < 0.05 && prev.total === total ? prev : { at, total }));
+    };
     const tick = () => {
-      const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : duration;
-      setProgress(dur > 0 ? Math.min(1, audio.currentTime / dur) : 0);
+      read();
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    audio.addEventListener('timeupdate', read);
+    audio.addEventListener('durationchange', read);
+    audio.addEventListener('seeked', read);
+    return () => {
+      cancelAnimationFrame(raf);
+      audio.removeEventListener('timeupdate', read);
+      audio.removeEventListener('durationchange', read);
+      audio.removeEventListener('seeked', read);
+    };
   }, [audio, duration]);
 
-  const fractionFromEvent = useCallback((e: React.PointerEvent | PointerEvent): number => {
-    const el = progressRef.current;
-    if (!el) return 0;
-    const rect = el.getBoundingClientRect();
-    return Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
-  }, []);
-
-  const previewSeek = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => setSeeking(fractionFromEvent(e)),
-    [fractionFromEvent],
-  );
-
-  const commitSeek = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : duration;
-      if (dur > 0) seekTo(fractionFromEvent(e) * dur);
-      setSeeking(null);
+  const seekToFraction = useCallback(
+    (fraction: number) => {
+      const total = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : duration;
+      if (!(total > 0)) return;
+      const target = Math.min(total, Math.max(0, fraction * total));
+      seekTo(target);
+      setClock((prev) => ({ ...prev, at: target }));
     },
-    [audio, duration, seekTo, fractionFromEvent],
+    [audio, duration, seekTo],
   );
 
   if (!current) return null;
@@ -101,71 +118,148 @@ export default function PlayerBar() {
   const loading = status === 'loading';
   const isLiked = liked.has(current.id);
   const artistName = current.user?.username;
-  const artistHref = current.user ? `/user/${encodeURIComponent(current.user.permalink)}` : undefined;
+  const artistHref = current.user ? soundcloudArtistPath(current.user.permalink) : undefined;
+  const trackHref = current.permalink && current.user
+    ? soundcloudTrackPath(current.user.permalink, current.permalink)
+    : current.permalink
+      ? soundcloudTrackPath(undefined, current.permalink)
+      : undefined;
   const artSrc = artwork(current.artwork_url, 't200x200');
-  const total = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : duration;
-  const shown = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+  const total = clock.total;
+  const shown = scrub ?? clock.at;
+  const fraction = total > 0 ? shown / total : 0;
+
+  const secondsFromEvent = (clientX: number, el: HTMLElement): number => {
+    const rect = el.getBoundingClientRect();
+    const f = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    return f * (total > 0 ? total : 0);
+  };
 
   const openSource = () => {
-    if (source?.type === 'playlist' && source.id !== undefined) navigate(`/playlist/${source.id}`);
-    else if (current.user) navigate(`/user/${encodeURIComponent(current.user.permalink)}`);
+    if (trackHref) navigate(trackHref);
+    else if (current.user) navigate(soundcloudArtistPath(current.user.permalink));
   };
 
   return (
     <div className="playerbar" role="region" aria-label="Now playing">
-      {/* progress line */}
-      <div
-        className="pb-progress"
-        ref={progressRef}
-        role="slider"
-        aria-label="Seek"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round((seeking ?? progress) * 100)}
-        onPointerDown={(e) => {
-          draggingRef.current = true;
-          (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
-          previewSeek(e);
-        }}
-        onPointerMove={(e) => {
-          if (draggingRef.current) previewSeek(e);
-        }}
-        onPointerUp={(e) => {
-          if (draggingRef.current) commitSeek(e);
-          draggingRef.current = false;
-        }}
-        onPointerCancel={() => {
-          draggingRef.current = false;
-          setSeeking(null);
-        }}
-      >
-        <div className="pb-progress-fill" style={{ width: `${(seeking ?? progress) * 100}%` }} />
-      </div>
-
       <div className="pb-inner">
         {/* ---- transport ---- */}
         <div className="pb-controls">
-          <button className={`pb-icon${shuffle ? ' is-on' : ''}`} onClick={toggleShuffle} aria-label="Shuffle" aria-pressed={shuffle} title="Shuffle">
-            <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 5.5h3l7 9h6M2 14.5h3l2.2-2.8M18 5.5h-6l-2.4 3M15 3l3 2.5L15 8M15 12l3 2.5-3 2.5"/></svg>
+          <button className={`pb-icon pb-shuffle${shuffle ? ' is-on' : ''}`} onClick={toggleShuffle} aria-label="Shuffle" aria-pressed={shuffle} title="Shuffle">
+            <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 5.5h3l7 9h6M2 14.5h3l2.2-2.8M18 5.5h-6l-2.4 3M15 3l3 2.5L15 8M15 12l3 2.5-3 2.5" /></svg>
           </button>
           <button className="pb-icon" onClick={prev} aria-label="Previous track" title="Previous">
-            <svg viewBox="0 0 20 20" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M6 4h2v12H6zM16 4v12l-9.2-6z"/></svg>
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M6 4h2v12H6zM16 4v12l-9.2-6z" /></svg>
           </button>
           <button className="pb-play" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'} title={playing ? 'Pause' : 'Play'}>
             {loading ? (
               <span className="pb-spinner" aria-hidden="true" />
             ) : playing ? (
-              <svg viewBox="0 0 24 24" width="17" height="17" fill="#fff" aria-hidden="true"><rect x="6.5" y="5" width="3.8" height="14" rx="0.9"/><rect x="13.7" y="5" width="3.8" height="14" rx="0.9"/></svg>
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="#fff" aria-hidden="true"><rect x="6.5" y="5" width="3.8" height="14" rx="0.9" /><rect x="13.7" y="5" width="3.8" height="14" rx="0.9" /></svg>
             ) : (
-              <svg viewBox="0 0 24 24" width="19" height="19" fill="#fff" aria-hidden="true"><path d="M8.5 5.5v13a1 1 0 0 0 1.53.85l10.2-6.5a1 1 0 0 0 0-1.7L10 4.65a1 1 0 0 0-1.5.85Z"/></svg>
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="#fff" aria-hidden="true"><path d="M8.5 5.5v13a1 1 0 0 0 1.53.85l10.2-6.5a1 1 0 0 0 0-1.7L10 4.65a1 1 0 0 0-1.5.85Z" /></svg>
             )}
           </button>
           <button className="pb-icon" onClick={next} aria-label="Next track" title="Next">
-            <svg viewBox="0 0 20 20" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 4h2v12h-2zM4 4v12l9.2-6z"/></svg>
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 4h2v12h-2zM4 4v12l9.2-6z" /></svg>
           </button>
           <button className={`pb-icon pb-repeat${repeat !== 'off' ? ' is-on' : ''}`} onClick={cycleRepeat} aria-label={`Repeat: ${repeat}`} title={`Repeat: ${repeat}`} aria-pressed={repeat !== 'off'}>
-            <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7.5h11l-2.8-2.8M17 12.5H6l2.8 2.8"/></svg>
+            <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7.5h11l-2.8-2.8M17 12.5H6l2.8 2.8" /></svg>
             {repeat === 'one' && <span className="repeat-one-badge" aria-hidden="true">1</span>}
+          </button>
+        </div>
+
+        {/* ---- artwork + title + timeline ---- */}
+        <div className="pb-track">
+          <button className="pb-art-btn" onClick={openSource} aria-label="Open this track's page">
+            {artSrc ? <img className="player-art" src={artSrc} alt="" width={52} height={52} /> : <TrackArtwork track={current} size={52} />}
+          </button>
+          <div className="pb-meta">
+            <div className="pb-titles">
+              <div className="pb-title-row">
+                <button className="pb-title" onClick={openSource} title={current.title}>{current.title}</button>
+                {trackHref && <a className="pb-permalink" href={trackHref} title="Open this track's page">↗</a>}
+              </div>
+              <div className="pb-artist-row">
+                {artistHref ? (
+                  <a className="pb-artist" href={artistHref}>{artistName}</a>
+                ) : (
+                  <span className="pb-artist">{artistName ?? 'Unknown artist'}</span>
+                )}
+              </div>
+            </div>
+
+            {/* timeline: elapsed · bar (with hover ghost) · total */}
+            <div className="pb-timeline">
+              <span className="pb-clock pb-clock-now">{fmtClock(shown)}</span>
+              <div
+                className="pb-seek"
+                onPointerMove={(e) => setHover(secondsFromEvent(e.clientX, e.currentTarget))}
+                onPointerLeave={() => setHover(null)}
+              >
+                <div className="pb-seek-ghost" style={{ width: `${hover !== null && total > 0 ? Math.min(1, hover / total) * 100 : 0}%` }} />
+                <div className="pb-seek-fill" style={{ width: `${Math.min(1, fraction) * 100}%` }} />
+                <div className="pb-seek-thumb" style={{ left: `${Math.min(1, fraction) * 100}%` }} />
+                {hover !== null && total > 0 && (
+                  <span className="pb-seek-tip" style={{ left: `${Math.min(1, hover / total) * 100}%` }}>
+                    {fmtClock(hover)}
+                  </span>
+                )}
+                <input
+                  className="pb-seek-input"
+                  type="range"
+                  min={0}
+                  max={Math.max(1, Math.round(total))}
+                  step={1}
+                  value={Math.round(shown)}
+                  aria-label={`Seek — ${fmtClock(shown)} of ${fmtClock(total)}`}
+                  aria-valuetext={`${fmtClock(shown)} of ${fmtClock(total)}`}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    setScrub(v);
+                  }}
+                  onPointerUp={(e) => {
+                    const v = secondsFromEvent(e.clientX, e.currentTarget.closest('.pb-seek') as HTMLElement ?? e.currentTarget);
+                    setScrub(null);
+                    if (total > 0) seekToFraction(v / total);
+                  }}
+                  onKeyUp={() => {
+                    if (scrub !== null) {
+                      setScrub(null);
+                      seekToFraction(total > 0 ? scrub / total : 0);
+                    }
+                  }}
+                  onBlur={() => setScrub(null)}
+                  disabled={total <= 0}
+                />
+              </div>
+              <span className="pb-clock pb-clock-total">{fmtClock(total)}</span>
+            </div>
+
+            {resumedFrom !== null && (
+              <div className="pb-resume">
+                <span>Picked up at {fmtClock(resumedFrom)} · paused</span>
+                <button onClick={toggle}>Continue</button>
+                <button onClick={dismissResume} aria-label="Dismiss resume">✕</button>
+              </div>
+            )}
+            {status === 'error' && errorMessage && <div className="pb-error" role="alert">{errorMessage}</div>}
+          </div>
+        </div>
+
+        {/* ---- right side ---- */}
+        <div className="pb-right">
+          <Visualizer audio={audio} playing={playing} />
+          <button className={`pb-icon${isLiked ? ' is-on' : ''}`} onClick={() => toggleLike(current)} aria-label={isLiked ? 'Unlike' : 'Like'} aria-pressed={isLiked} title={isLiked ? 'Unlike' : 'Like'}>
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+              <path
+                d="M8 14.2s-5.9-3.8-7.6-8.9C-.5 2.3 1.8.7 3.9.7c1.5 0 3 .9 4.1 2.4C9.1 1.6 10.6.7 12.1.7c2.1 0 4.4 1.6 3.5 4.6-1.7 5.1-7.6 8.9-7.6 8.9Z"
+                fill={isLiked ? '#ff5500' : 'none'}
+                stroke="currentColor"
+                strokeWidth="1.3"
+                strokeLinejoin="round"
+              />
+            </svg>
           </button>
           <button
             className={`pb-icon pb-queue${upNext.length > 0 ? ' is-on' : ''}`}
@@ -179,35 +273,8 @@ export default function PlayerBar() {
             </svg>
             {upNext.length > 0 && <span className="pb-badge" aria-hidden="true">{upNext.length > 9 ? '9+' : upNext.length}</span>}
           </button>
-        </div>
-
-        {/* ---- track meta ---- */}
-        <div className="pb-track">
-          <button className="pb-art-btn" onClick={openSource} aria-label="Open the source of this track">
-            {artSrc ? <img className="player-art" src={artSrc} alt="" width={44} height={44} /> : <TrackArtwork track={current} size={44} />}
-          </button>
-          <div className="pb-meta">
-            <button className="pb-title" onClick={openSource} title={current.title}>{current.title}</button>
-            <div className="pb-artist-row">
-              {artistHref ? (
-                <a className="pb-artist" href={artistHref}>{artistName}</a>
-              ) : (
-                <span className="pb-artist">{artistName ?? 'Unknown artist'}</span>
-              )}
-            </div>
-            {resumedFrom !== null && (
-              <div className="pb-resume">
-                <span>Resuming at {fmtClock(resumedFrom)}</span>
-                <button onClick={toggle}>Continue</button>
-                <button onClick={dismissResume} aria-label="Dismiss resume">✕</button>
-              </div>
-            )}
-            {status === 'error' && errorMessage && <div className="pb-error" role="alert">{errorMessage}</div>}
-          </div>
-        </div>
-
-        {/* ---- right side: like, clock, volume ---- */}
-        <div className="pb-right">
+          <AddToPlaylistButton track={current} size="bar" />
+          <TrackMenu track={current} size="bar" align="right" />
           <select
             className="pb-speed"
             value={speed}
@@ -219,26 +286,12 @@ export default function PlayerBar() {
               <option key={v} value={v}>{v === 1 ? '1×' : `${v}×`}</option>
             ))}
           </select>
-          <AddToPlaylistButton track={current} size="bar" />
-          <TrackMenu track={current} size="bar" align="right" />
-          <button className={`pb-icon${isLiked ? ' is-on' : ''}`} onClick={() => toggleLike(current)} aria-label={isLiked ? 'Unlike' : 'Like'} aria-pressed={isLiked} title={isLiked ? 'Unlike' : 'Like'}>
-            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-              <path
-                d="M8 14.2s-5.9-3.8-7.6-8.9C-.5 2.3 1.8.7 3.9.7c1.5 0 3 .9 4.1 2.4C9.1 1.6 10.6.7 12.1.7c2.1 0 4.4 1.6 3.5 4.6-1.7 5.1-7.6 8.9-7.6 8.9Z"
-                fill={isLiked ? '#ff5500' : 'none'}
-                stroke="currentColor"
-                strokeWidth="1.3"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </button>
-          <span className="pb-clock">{fmtClock(shown)} / {fmtClock(total)}</span>
           <div className="pb-volume">
             <button className="pb-icon" onClick={toggleMute} aria-label={muted || volume === 0 ? 'Unmute' : 'Mute'} title={muted || volume === 0 ? 'Unmute' : 'Mute'}>
               {muted || volume === 0 ? (
-                <svg viewBox="0 0 20 20" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M3 7.5v5h3.5L11 16V4L6.5 7.5H3z" opacity=".9"/><path d="M14 8l4 4M18 8l-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>
+                <svg viewBox="0 0 20 20" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M3 7.5v5h3.5L11 16V4L6.5 7.5H3z" opacity=".9" /><path d="M14 8l4 4M18 8l-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
               ) : (
-                <svg viewBox="0 0 20 20" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M3 7.5v5h3.5L11 16V4L6.5 7.5H3z" opacity=".9"/><path d="M14.2 7.4a3.8 3.8 0 0 1 0 5.2M16.6 5a7 7 0 0 1 0 10" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round"/></svg>
+                <svg viewBox="0 0 20 20" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M3 7.5v5h3.5L11 16V4L6.5 7.5H3z" opacity=".9" /><path d="M14.2 7.4a3.8 3.8 0 0 1 0 5.2M16.6 5a7 7 0 0 1 0 10" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round" /></svg>
               )}
             </button>
             <input

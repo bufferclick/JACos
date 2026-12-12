@@ -2,7 +2,7 @@
 
 **Just Another Copy of Sweden's Soundcloud** — paste a public SoundCloud profile or playlist URL and stream what they publish, straight from SoundCloud's own CDN.
 
-[![version](https://img.shields.io/badge/version-0.2.4-ff5500.svg)](package.json)
+[![version](https://img.shields.io/badge/version-0.2.5-ff5500.svg)](package.json)
 [![license](https://img.shields.io/badge/license-MIT-ff5500.svg)](LICENSE)
 
 Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all audio belongs to its uploaders.
@@ -99,6 +99,31 @@ Settings, **About**: version and build timestamp of the running build, GitHub li
 The version in the footer comes from `package.json` at build time (see `src/lib/buildInfo.ts`) — if the live site shows an older number, the deploy is stale, not the code.
 
 ## Changelog
+
+### 0.2.5
+
+**Every profile works, every song has a URL, and the player bar finally behaves.**
+
+- **Fixed: "Minified React error #310" on every SoundCloud profile.** The profile page computed its filtered lists *below* the loading/error early returns, so the render that first had data ran more hooks than the render before it — which React forbids. The page died exactly when it succeeded, which is why profiles showed the crash panel instead of content. Every hook in the component now sits above every return (the other pages were audited and were clean).
+- **Fixed: a trailing slash turned the page grey.** `parsePath` trimmed trailing slashes *after* splitting, so `/likes/` fell past every route into "not found", which renders nothing. Paths are cleaned first now, and `/likes/`, `/doue/`, `/soundcloud/x/ugly/` all resolve.
+- **URLs, as asked:**
+  - Artists: `/soundcloud/<artist>` (was `/user/<artist>`)
+  - Tracks: `/soundcloud/<artist>/<track>` — every song has its own page with artwork, play, like, playlist, counts and the artist link. `/<artist>/<track>` also works.
+  - Playlists: `/playlist/<id>` for both SoundCloud playlists and your own (old `/playlists/<id>` links still resolve).
+  - Accounts keep the bare `/<username>`.
+- **New track pages** (`src/pages/TrackPage.tsx`) resolve through `/resolve`, hydrate the track, and share the player's queue so pressing play continues into whatever you were listening to.
+- **Track rows behave like SoundCloud**: pressing anywhere on a row plays it; pressing the song name opens its page; pressing the artist opens theirs; the arrow buttons and menus keep their own clicks.
+- **Player bar rebuilt** — one timeline instead of a stray 4px line at the top:
+  - hovering the timeline shows the exact time under the cursor;
+  - clicking it lands precisely where you clicked, dragging scrubs, arrow keys step one second;
+  - **the timeline no longer freezes** — the animation loop used to be created after the bar's early return, so on first mount it never started;
+  - a live **audio visualiser** (Web Audio, with a graceful fallback) on desktop and phone;
+  - like / up-next / add / … / speed / volume grouped on the right, artwork and title on the left, transport first — that is the decluttering.
+- **Refresh mid-song now restores that track paused at the same second** (saved every second, previously every five), with the setting on by default.
+- **Multiple accounts per device**: the sign-in sheet lists every account that has signed in here, one tap switches (refresh token, no password), each can be forgotten, and the expiry path falls back to asking for the password once.
+- **Profile settings is its own sheet** — display name, bio, public/private — instead of opening all of Settings from the account menu; App settings is a separate entry under it.
+- **New icon: `[\\]`** — orange on black, generated as a real PNG set (32/48/180/192/512 + maskable), used for the favicon, the home-screen icon, the installed app and the in-app logo. No more code-drawn mark.
+- Version 0.2.5.
 
 ### 0.2.4
 

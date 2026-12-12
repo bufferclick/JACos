@@ -1,0 +1,164 @@
+import { useEffect, useState } from 'react';
+import { resolveUrl, artwork, avatar, getTrackById, type SCTrack } from '../lib/soundcloud';
+import { fmtFullCount, fmtCount, fmtDuration } from '../lib/format';
+import { usePlayer } from '../state/PlayerContext';
+import { useDocumentTitle, soundcloudArtistPath, soundcloudTrackPath } from '../lib/router';
+import { describeFailure } from '../lib/failures';
+import ErrorPanel from '../components/ErrorPanel';
+import TrackMenu from '../components/TrackMenu';
+import AddToPlaylistButton from '../components/AddToPlaylistButton';
+import { toast } from '../lib/toast';
+import { isTrackLiked, toggleLikedTrack } from '../lib/localLibrary';
+
+/**
+ * One track at its own URL — `/soundcloud/<artist>/<track>`, like SoundCloud.
+ * Artwork, waveform-free play button, counts, artist link and the same actions
+ * as the row menu, so a shared link lands somewhere real and playable.
+ */
+export default function TrackPage({ permalink, trackSlug }: { permalink: string; trackSlug: string }) {
+  const [track, setTrack] = useState<SCTrack | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [liked, setLiked] = useState(false);
+  const { playQueue, toggle, current, status } = usePlayer();
+
+  const load = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      // /resolve is the only route that turns a permalink into a track.
+      const found = await resolveUrl(`https://soundcloud.com/${permalink}/${trackSlug}`);
+      if (found.kind !== 'track') {
+        // Some artists rename slugs; try a numeric id (old links) and give up cleanly.
+        const asId = Number(trackSlug);
+        if (Number.isFinite(asId) && asId > 0) {
+          setTrack(await getTrackById(asId));
+          return;
+        }
+        throw new Error('That URL is not a track.');
+      }
+      setTrack(found.track);
+    } catch (err) {
+      const failure = describeFailure(err, { what: 'track', permalink: `${permalink}/${trackSlug}` });
+      setError(failure.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [permalink, trackSlug]);
+
+  useEffect(() => {
+    if (track) setLiked(isTrackLiked(track.id));
+  }, [track]);
+
+  useDocumentTitle(track ? track.title : null);
+
+  const isCurrent = !!track && current?.id === track.id;
+  const playing = isCurrent && status === 'playing';
+  const loadingThis = isCurrent && status === 'loading';
+  const art = artwork(track?.artwork_url ?? null, 't500x500');
+  const artist = track?.user;
+
+  const onPlay = () => {
+    if (!track) return;
+    if (isCurrent) {
+      toggle();
+      return;
+    }
+    playQueue([track], 0, { type: 'single', id: track.id, title: track.title });
+  };
+
+  const onLike = () => {
+    if (!track) return;
+    const now = toggleLikedTrack(track);
+    setLiked(isTrackLiked(track.id));
+    toast(now ? 'Added to your likes.' : 'Removed from your likes.');
+  };
+
+  if (loading) {
+    return (
+      <div className="page container track-page" aria-busy="true">
+        <div className="track-page-art skel" />
+        <div className="track-page-info">
+          <div className="skel skel-line" style={{ width: '60%', height: 26 }} />
+          <div className="skel skel-line" style={{ width: '30%' }} />
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !track) {
+    return (
+      <div className="page container">
+        <ErrorPanel
+          title="Couldn't load this track"
+          message={error ?? 'That track could not be found.'}
+          onRetry={() => void load()}
+          externalHref={`https://soundcloud.com/${permalink}/${trackSlug}`}
+          externalLabel="Open on soundcloud.com"
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="page container track-page">
+      <div className="track-page-art">
+        {art ? <img src={art} alt="" /> : <span className="track-page-art-fallback" aria-hidden="true">♪</span>}
+        <button className="track-page-play" onClick={onPlay} aria-label={playing ? 'Pause' : `Play ${track.title}`}>
+          {loadingThis ? (
+            <span className="card-play-spinner" aria-hidden="true" />
+          ) : playing ? (
+            <svg viewBox="0 0 24 24" width="38" height="38" fill="#fff" aria-hidden="true"><rect x="7" y="5.5" width="3.8" height="13" rx="1" /><rect x="13.2" y="5.5" width="3.8" height="13" rx="1" /></svg>
+          ) : (
+            <svg viewBox="0 0 24 24" width="38" height="38" fill="#fff" aria-hidden="true"><path d="M9 6.4v11.2a.85.85 0 0 0 1.3.72l8.9-5.6a.85.85 0 0 0 0-1.44l-8.9-5.6A.85.85 0 0 0 9 6.4Z" /></svg>
+          )}
+        </button>
+      </div>
+
+      <div className="track-page-info">
+        <p className="track-page-artist">
+          {artist ? (
+            <a href={soundcloudArtistPath(artist.permalink)}>
+              {avatar(artist.avatar_url, 't120x120') && (
+                <img className="track-page-artist-avatar" src={avatar(artist.avatar_url, 't120x120')!} alt="" />
+              )}
+              {artist.username}
+            </a>
+          ) : (
+            <a href={soundcloudArtistPath(permalink)}>{permalink}</a>
+          )}
+        </p>
+        <h1 className="track-page-title">{track.title}</h1>
+        <p className="track-page-meta">
+          {fmtDuration(track.duration)}
+          {typeof track.playback_count === 'number' && <> · {fmtFullCount(track.playback_count)} plays</>}
+          {typeof track.likes_count === 'number' && <> · {fmtCount(track.likes_count)} likes</>}
+          {track.genre && <> · {track.genre}</>}
+        </p>
+        {track.description && <p className="track-page-desc">{track.description}</p>}
+
+        <div className="track-page-actions">
+          <button className={`btn btn-orange-solid btn-sm${liked ? ' is-liked' : ''}`} onClick={onLike}>
+            {liked ? '♥ Liked' : '♡ Like'}
+          </button>
+          <AddToPlaylistButton track={track} />
+          {artist && (
+            <a className="btn btn-outline btn-sm" href={soundcloudArtistPath(artist.permalink)}>
+              Artist profile
+            </a>
+          )}
+          <TrackMenu track={track} size="bar" />
+        </div>
+
+        <p className="track-page-url">
+          <code>jac-os.pages.dev{soundcloudTrackPath(artist?.permalink ?? permalink, track.permalink ?? trackSlug)}</code>
+        </p>
+      </div>
+    </div>
+  );
+}

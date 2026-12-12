@@ -21,7 +21,9 @@ import LibraryPage from './pages/LibraryPage';
 import RecentPage from './pages/RecentPage';
 import AccountPage from './pages/AccountPage';
 import SignInPage from './pages/SignInPage';
+import TrackPage from './pages/TrackPage';
 import SignInSheet from './components/SignInSheet';
+import ProfileSheet from './components/ProfileSheet';
 import NavRail from './components/NavRail';
 import TabBar from './components/TabBar';
 import { migrateLegacyLikes } from './lib/localLibrary';
@@ -59,6 +61,8 @@ function RouteSwitch({ route }: { route: ReturnType<typeof useRoute> }) {
       return <RecentPage />;
     case 'account':
       return <AccountPage key={route.username} username={route.username} />;
+    case 'track':
+      return <TrackPage key={`${route.permalink}/${route.track}`} permalink={route.permalink} trackSlug={route.track} />;
     case 'signin':
       return <SignInPage />;
     case 'playlists':
@@ -121,6 +125,7 @@ export default function App() {
         <PlayerBar />
         <Toasts />
         <SignInSheet />
+        <ProfileSheet />
       </PlayerProvider>
     </AppErrorBoundary>
   );

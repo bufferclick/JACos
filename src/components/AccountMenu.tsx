@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { currentUsername, isSignedIn, onAccountChange, signOutAccount } from '../lib/account';
-import { navigate, openSignIn, openSettings } from '../lib/router';
+import { navigate, openSignIn, openProfileSettings, openSettings } from '../lib/router';
 import { toast } from '../lib/toast';
 
 /**
@@ -77,12 +77,19 @@ export default function AccountMenu() {
             Profile
           </button>
 
-          <button className="account-menu-item" role="menuitem" onClick={go(() => openSettings('account'))}>
+          <button className="account-menu-item" role="menuitem" onClick={go(() => openProfileSettings())}>
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
               <circle cx="8" cy="8" r="2.1" />
               <path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1" strokeLinecap="round" />
             </svg>
             Profile settings
+          </button>
+
+          <button className="account-menu-item" role="menuitem" onClick={go(() => openSettings())}>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+              <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" />
+            </svg>
+            App settings
           </button>
 
           <button className="account-menu-item" role="menuitem" onClick={go(() => navigate('/likes'))}>
