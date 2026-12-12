@@ -129,10 +129,23 @@ export function navigate(path: string, opts: { replace?: boolean } = {}): void {
   window.dispatchEvent(new PopStateEvent('popstate'));
 }
 
+/**
+ * parsePath can never throw: a malformed URL, a broken decode or an unexpected
+ * shape falls back to `home`. A router that throws takes the whole app with it,
+ * which is exactly how a stray character in the address bar became a grey page.
+ */
+function safeParse(pathname: string): Route {
+  try {
+    return parsePath(pathname || '/');
+  } catch {
+    return { name: 'home' };
+  }
+}
+
 export function useRoute(): Route {
-  const [route, setRoute] = useState<Route>(() => parsePath(window.location.pathname));
+  const [route, setRoute] = useState<Route>(() => safeParse(window.location.pathname));
   useEffect(() => {
-    const sync = () => setRoute(parsePath(window.location.pathname));
+    const sync = () => setRoute(safeParse(window.location.pathname));
     window.addEventListener('popstate', sync);
     return () => window.removeEventListener('popstate', sync);
   }, []);

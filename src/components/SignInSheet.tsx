@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { signIn, signUp, usernameProblem, normalizeUsername } from '../lib/supabase';
+import { signIn, signUp, usernameProblem, normalizeUsername, usernameTaken } from '../lib/supabase';
 import {
   mergeAccountIntoLocal,
   startLibrarySync,
@@ -9,10 +9,14 @@ import {
   getKnownAccounts,
   switchAccount,
   forgetAccount,
+  activateAccountLibrary,
+  startFreshAccountLibrary,
+  keepLocalLibraryForAccount,
 } from '../lib/account';
 import { toast } from '../lib/toast';
 import { navigate } from '../lib/router';
 import Logo from './Logo';
+import { registerVisit } from '../lib/visits';
 
 type Mode = 'signin' | 'signup';
 
@@ -33,6 +37,8 @@ export default function SignInSheet() {
   const [error, setError] = useState<string | null>(null);
   const [known, setKnown] = useState(() => getKnownAccounts());
   const [switching, setSwitching] = useState<string | null>(null);
+  /** 'checking' | 'free' | 'taken' | null — resolved 1s after typing stops */
+  const [available, setAvailable] = useState<'checking' | 'free' | 'taken' | null>(null);
 
   useEffect(() => {
     const onOpen = () => {
@@ -46,6 +52,27 @@ export default function SignInSheet() {
     return () => window.removeEventListener('jacos:open-signin', onOpen);
   }, []);
 
+  // Live username check: one second after typing stops, say whether it is free.
+  useEffect(() => {
+    if (mode !== 'signup') {
+      setAvailable(null);
+      return;
+    }
+    const u = normalizeUsername(username);
+    if (!u || usernameProblem(u)) {
+      setAvailable(null);
+      return;
+    }
+    setAvailable('checking');
+    const timer = window.setTimeout(() => {
+      void usernameTaken(u).then((taken) => {
+        if (taken === null) setAvailable(null);
+        else setAvailable(taken ? 'taken' : 'free');
+      });
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [username, mode]);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
@@ -58,7 +85,14 @@ export default function SignInSheet() {
   const problem = mode === 'signup' ? usernameProblem(username) : null;
   const passwordProblem = password.length > 0 && password.length < 6 ? 'At least 6 characters.' : null;
   const confirmProblem = mode === 'signup' && confirm.length > 0 && confirm !== password ? 'Passwords don’t match.' : null;
-  const canSubmit = !busy && username.trim().length > 0 && password.length >= 6 && !problem && !confirmProblem && (mode === 'signin' || merge !== null);
+  const canSubmit =
+    !busy &&
+    username.trim().length > 0 &&
+    password.length >= 6 &&
+    !problem &&
+    !confirmProblem &&
+    (mode === 'signin' || merge !== null) &&
+    !(mode === 'signup' && available === 'taken');
 
   const submit = async () => {
     if (!canSubmit) return;
@@ -68,8 +102,9 @@ export default function SignInSheet() {
       if (mode === 'signin') {
         await signIn(username, password);
         rememberAccount(username);
+        // Switch the device onto THAT account's library before anything syncs.
+        activateAccountLibrary(normalizeUsername(username));
         startLibrarySync();
-        // Signing in offers the merge too — it only ever *adds* to this browser.
         const summary = await mergeAccountIntoLocal();
         toast(`Signed in as ${normalizeUsername(username)}. ${summary}`);
         setOpen(false);
@@ -77,13 +112,21 @@ export default function SignInSheet() {
       } else {
         await signUp(username, password);
         rememberAccount(username);
-        startLibrarySync();
-        const summary = await mergeAccountIntoLocal();
-        toast(
-          merge
-            ? `Account created. ${summary}`
-            : `Account created — this browser’s likes and playlists are now mirrored to it.`,
-        );
+        // a brand-new account counts as a visit, even from a browser that has
+        // already been counted in this 6-hour window
+        void registerVisit(true);
+        if (merge) {
+          // keep what is on screen and mirror it to the new account
+          keepLocalLibraryForAccount();
+          startLibrarySync();
+          toast('Account created — your likes and playlists came with it.');
+        } else {
+          // a genuinely new account starts empty; the old data stays parked on
+          // this device and comes back if you sign out
+          startFreshAccountLibrary(normalizeUsername(username));
+          startLibrarySync();
+          toast('Account created — it starts empty, as a new account should.');
+        }
         setOpen(false);
         navigate(`/${normalizeUsername(username)}`);
       }
@@ -151,6 +194,7 @@ export default function SignInSheet() {
                         const ok = await switchAccount(acct.username);
                         setSwitching(null);
                         if (ok) {
+                          activateAccountLibrary(acct.username);
                           const summary = await mergeAccountIntoLocal();
                           toast(`Switched to @${acct.username}. ${summary}`);
                           setOpen(false);
@@ -209,6 +253,11 @@ export default function SignInSheet() {
             spellCheck={false}
           />
           {problem && <p className="field-error">{problem}</p>}
+          {mode === 'signup' && !problem && available && (
+            <p className={`field-note${available === 'taken' ? ' is-bad' : available === 'free' ? ' is-good' : ''}`} role="status">
+              {available === 'checking' ? 'Checking…' : available === 'taken' ? 'That username is taken — try another.' : 'That username is free.'}
+            </p>
+          )}
 
           <label className="field-label" htmlFor="signin-password">Password</label>
           <input

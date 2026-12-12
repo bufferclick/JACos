@@ -65,6 +65,10 @@ export async function initAccount(): Promise<void> {
 export async function signOutAccount(): Promise<void> {
   stopLibrarySync();
   await supaSignOut();
+  // back to the device's own library; the account's stays parked
+  activeSnapshot.current = GUEST;
+  applyLibrary(readSnapshot(GUEST));
+  window.dispatchEvent(new CustomEvent('jacos:library-changed'));
 }
 
 /* -------------------------------------------------------------------------- */
@@ -188,6 +192,89 @@ export function recordPlayForAccount(track: SCTrack): void {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Per-account local libraries (signing in must not inherit the last one)      */
+/* -------------------------------------------------------------------------- */
+
+function snapshotKey(owner: string): string {
+  return `jacos:snapshot:${owner}`;
+}
+
+function readSnapshot(owner: string): Record<string, string | null> | null {
+  try {
+    const raw = localStorage.getItem(snapshotKey(owner));
+    return raw ? (JSON.parse(raw) as Record<string, string | null>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function captureCurrentLibrary(): Record<string, string | null> {
+  const out: Record<string, string | null> = {};
+  for (const key of SNAPSHOT_KEYS) out[key] = localStorage.getItem('jacos:' + key);
+  return out;
+}
+
+function applyLibrary(snapshot: Record<string, string | null> | null): void {
+  for (const key of SNAPSHOT_KEYS) {
+    const value = snapshot?.[key] ?? null;
+    if (value == null) localStorage.removeItem('jacos:' + key);
+    else localStorage.setItem('jacos:' + key, value);
+  }
+}
+
+/**
+ * Switch this device onto another account's library. Saves what is on screen
+ * back to the previous owner first, so nothing is lost and nothing leaks.
+ */
+export function activateAccountLibrary(owner: string | null): void {
+  const next = owner ? normalizeUsername(owner) : GUEST;
+  if (next === activeSnapshot.current) return;
+  // park the library we are leaving
+  try {
+    localStorage.setItem(snapshotKey(activeSnapshot.current), JSON.stringify(captureCurrentLibrary()));
+  } catch {
+    /* quota — the old data stays live, which is the safer failure */
+  }
+  activeSnapshot.current = next;
+  applyLibrary(next === GUEST ? readSnapshot(GUEST) : readSnapshot(next));
+  // tell every list on screen to re-read
+  window.dispatchEvent(new CustomEvent('jacos:library-changed'));
+}
+
+/**
+ * Start a brand-new account from an *empty* library, without touching the
+ * device's anonymous data (it is parked and returns on sign-out).
+ */
+export function startFreshAccountLibrary(owner: string): void {
+  const next = normalizeUsername(owner);
+  try {
+    localStorage.setItem(snapshotKey(activeSnapshot.current), JSON.stringify(captureCurrentLibrary()));
+  } catch {
+    /* ignore */
+  }
+  activeSnapshot.current = next;
+  applyLibrary(null);
+  window.dispatchEvent(new CustomEvent('jacos:library-changed'));
+}
+
+/** Copy the device's current library into this account (explicit merge only). */
+export function keepLocalLibraryForAccount(): void {
+  try {
+    const fresh = { ...captureCurrentLibrary() };
+    // merge with whatever the account already had on this device
+    const existing = readSnapshot(activeSnapshot.current) ?? {};
+    localStorage.setItem(snapshotKey(activeSnapshot.current), JSON.stringify({ ...existing, ...fresh }));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** The owner whose library is currently on screen (for debugging/UI). */
+export function activeLibraryOwner(): string {
+  return activeSnapshot.current;
+}
+
+/* -------------------------------------------------------------------------- */
 /* Multiple accounts on one device                                            */
 /* -------------------------------------------------------------------------- */
 
@@ -204,6 +291,23 @@ export function recordPlayForAccount(track: SCTrack): void {
  * and "Forget this account" deletes it. Nothing is sent anywhere new.
  */
 const KNOWN_KEY = 'known_accounts';
+
+/**
+ * Per-account local snapshots.
+ *
+ * Why: the browser used to hold exactly one library, so signing in on a fresh
+ * account silently inherited whatever was already on the device — likes,
+ * playlists, history — even when you had *not* asked to merge. That made every
+ * new account a clone of the last one.
+ *
+ * Now each account gets its own namespace. Signing in moves this device onto
+ * that account's library (fetching it from Supabase); the anonymous library is
+ * parked under `guest` and comes back when you sign out. Merging is the only
+ * operation that copies data between them, and it is always explicit.
+ */
+const SNAPSHOT_KEYS = ['liked_tracks', 'local_playlists', 'recently_played', 'recent', 'resume', 'resume_on', 'up_next'];
+const GUEST = '__guest';
+const activeSnapshot = { current: GUEST };
 
 interface KnownAccount {
   username: string;

@@ -39,6 +39,7 @@ import { removeKey } from '../lib/storage';
 import { toast } from '../lib/toast';
 import GitHubMark from './GitHubMark';
 import ProfileSettingsSection from './ProfileSettingsSection';
+import WipeDataPanel from './WipeDataPanel';
 
 const GITHUB_URL = 'https://github.com/bufferclick/JACos';
 
@@ -531,6 +532,8 @@ export default function SettingsModal({
               </button>
             </div>
           </section>
+
+          <WipeDataPanel />
         </div>
       </div>
     </div>,

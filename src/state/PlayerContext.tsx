@@ -769,7 +769,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setIndex(0);
       setSource({ type: 'single', title: 'Resumed' });
     } catch {
-      /* offline — nothing to resume into */
+      /* offline, or the track is gone — resuming is a convenience, never a
+         reason to fail the boot */
     }
   }, []);
 
@@ -835,8 +836,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  /** Playback rate, 0.1×–10× in 0.05 steps. */
   const setSpeed = useCallback((v: number) => {
-    const clamped = Math.round(Math.max(0.5, Math.min(2, v)) * 20) / 20; // 0.05 steps
+    if (!Number.isFinite(v)) return;
+    const clamped = Math.round(Math.max(0.1, Math.min(10, v)) * 20) / 20;
     setSpeedState(clamped);
     writeString('speed', String(clamped));
   }, []);
@@ -881,10 +884,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     // on every speed change *and* whenever a track starts.
     audio.playbackRate = speed;
     audio.defaultPlaybackRate = speed;
-    // Pitch correction keeps voices natural at 1.25×/1.5×.
+    // Pitch correction keeps voices natural at 1.25×/1.5×. Past ~4× the
+    // correction starts smearing transients, so it is switched off up there.
+    const keepPitch = speed <= 4;
     const withPitch = audio as HTMLAudioElement & { preservesPitch?: boolean; mozPreservesPitch?: boolean };
-    withPitch.preservesPitch = true;
-    withPitch.mozPreservesPitch = true;
+    withPitch.preservesPitch = keepPitch;
+    withPitch.mozPreservesPitch = keepPitch;
   }, [audio, speed, current]);
 
   // release the object URL / hls instance when the app unmounts

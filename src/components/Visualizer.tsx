@@ -1,50 +1,77 @@
+/**
+ * Stereo visualiser for the now-playing bar.
+ *
+ * Two design rules, both learned the hard way:
+ *
+ *  1. **Never break playback.** Capturing a media element with Web Audio is
+ *     permanent for that element's lifetime: once `createMediaElementSource`
+ *     succeeds, all of its sound flows through the graph, and if the graph is
+ *     ever torn down (the canvas unmounting, a re-render replacing the effect)
+ *     the sound stops. That is why an earlier version could leave the app in a
+ *     dead state after a refresh. So the graph is created exactly once, cached
+ *     for the life of the page, never disconnected, and every failure path
+ *     leaves the plain `<audio>` untouched.
+ *
+ *  2. **Stereo means stereo.** The analyser is fed through a ChannelSplitter,
+ *     so the left half of the bars responds to the left channel and the right
+ *     half to the right. A mono upload shows both halves moving together,
+ *     which is the honest result.
+ *
+ * Smoothing is deliberately *low* (0.55): high smoothing looks nice but lags
+ * behind the beat, and the visualiser should hit on the kick.
+ */
 import { useEffect, useRef } from 'react';
 
-/**
- * Live audio visualiser for the now-playing bar.
- *
- * Taps the player's audio element through a Web Audio `MediaElementSource`.
- * Two caveats worth knowing:
- *  - a media element can only be captured once, and the graph must stay alive
- *    for playback to keep working, so the source/analyser pair is cached per
- *    element in a module-level map;
- *  - a cross-origin stream would taint a *drawing* canvas, but `AnalyserNode`
- *    never reads pixels, so CORS does not matter here (SoundCloud's CDN does
- *    allow it anyway).
- *
- * If the browser refuses Web Audio (or the element is already connected by
- * something else), it falls back to a gently breathing pseudo-visualiser so
- * the bar still feels alive rather than dead space.
- */
 interface Tap {
   ctx: AudioContext;
-  analyser: AnalyserNode;
-  data: Uint8Array;
+  analyserL: AnalyserNode;
+  analyserR: AnalyserNode;
+  dataL: Uint8Array;
+  dataR: Uint8Array;
 }
 
-const taps = new WeakMap<HTMLAudioElement, Tap | 'failed'>();
+let tap: Tap | null = null;
+let tapFailed = false;
 
-function tapFor(audio: HTMLAudioElement): Tap | null {
-  const existing = taps.get(audio);
-  if (existing === 'failed') return null;
-  if (existing) return existing;
-
+function ensureTap(audio: HTMLAudioElement): Tap | null {
+  if (tap) return tap;
+  if (tapFailed) return null;
   try {
-    const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    const Ctor =
+      window.AudioContext ??
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctor) throw new Error('no Web Audio');
+
     const ctx = new Ctor();
     const source = ctx.createMediaElementSource(audio);
-    const analyser = ctx.createAnalyser();
-    analyser.fftSize = 128;
-    analyser.smoothingTimeConstant = 0.75;
-    source.connect(analyser);
-    // Must still reach the speakers — the graph replaces the default output.
-    analyser.connect(ctx.destination);
-    const tap: Tap = { ctx, analyser, data: new Uint8Array(analyser.frequencyBinCount) };
-    taps.set(audio, tap);
+
+    // split L/R so the two halves of the visualiser are honest
+    const splitter = ctx.createChannelSplitter(2);
+    const analyserL = ctx.createAnalyser();
+    const analyserR = ctx.createAnalyser();
+    analyserL.fftSize = 512;
+    analyserR.fftSize = 512;
+    analyserL.smoothingTimeConstant = 0.55;
+    analyserR.smoothingTimeConstant = 0.55;
+
+    source.connect(splitter);
+    splitter.connect(analyserL, 0);
+    splitter.connect(analyserR, 1);
+
+    // …and the audio still has to reach the speakers. The analysers are taps,
+    // not filters: source → destination is the untouched signal.
+    source.connect(ctx.destination);
+
+    tap = {
+      ctx,
+      analyserL,
+      analyserR,
+      dataL: new Uint8Array(analyserL.frequencyBinCount),
+      dataR: new Uint8Array(analyserR.frequencyBinCount),
+    };
     return tap;
   } catch {
-    taps.set(audio, 'failed');
+    tapFailed = true;
     return null;
   }
 }
@@ -52,12 +79,12 @@ function tapFor(audio: HTMLAudioElement): Tap | null {
 export default function Visualizer({
   audio,
   playing,
-  bars = 18,
-  height = 22,
+  width = 96,
+  height = 26,
 }: {
   audio: HTMLAudioElement;
   playing: boolean;
-  bars?: number;
+  width?: number;
   height?: number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -65,58 +92,79 @@ export default function Visualizer({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx2d = canvas.getContext('2d');
-    if (!ctx2d) return;
+    const g = canvas.getContext('2d');
+    if (!g) return;
 
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const cssWidth = bars * 5;
-    canvas.width = cssWidth * dpr;
+    canvas.width = width * dpr;
     canvas.height = height * dpr;
-    ctx2d.scale(dpr, dpr);
+    g.scale(dpr, dpr);
 
+    const t = ensureTap(audio);
+    if (t && t.ctx.state === 'suspended' && playing) void t.ctx.resume().catch(() => undefined);
+
+    const barsPerSide = Math.max(6, Math.floor(width / 6));
+    const barW = 2.2;
+    const gapPx = 1.6;
     let raf = 0;
-    let phase = 0;
-    const tap = tapFor(audio);
-    if (tap && tap.ctx.state === 'suspended' && playing) void tap.ctx.resume().catch(() => undefined);
+    let fallbackPhase = 0;
+    /** peak-hold, so the bars kick on the beat and settle smoothly after */
+    const peaks = new Float32Array(barsPerSide * 2);
+
+    const levelAt = (data: Uint8Array, ratio: number): number => {
+      // Log-ish spacing: the low end carries the beat, so give it more bins.
+      const maxBin = Math.floor(data.length * 0.62);
+      const lo = Math.floor(Math.pow(ratio, 1.6) * maxBin);
+      const hi = Math.max(lo + 1, Math.floor(Math.pow(ratio + 1 / barsPerSide, 1.6) * maxBin));
+      let sum = 0;
+      for (let i = lo; i < hi && i < data.length; i += 1) sum += data[i];
+      return sum / (hi - lo) / 255;
+    };
 
     const draw = () => {
       raf = requestAnimationFrame(draw);
-      ctx2d.clearRect(0, 0, cssWidth, height);
-      const barW = 2.4;
-      const gap = (cssWidth - bars * barW) / Math.max(1, bars - 1);
+      if (t && t.ctx.state === 'suspended' && playing) void t.ctx.resume().catch(() => undefined);
 
-      if (tap) {
-        if (tap.ctx.state === 'suspended' && playing) void tap.ctx.resume().catch(() => undefined);
-        tap.analyser.getByteFrequencyData(tap.data as Uint8Array<ArrayBuffer>);
-        for (let i = 0; i < bars; i += 1) {
-          // Lower frequencies carry the music; sample the useful half of the FFT.
-          const idx = Math.floor((i / bars) * (tap.data.length * 0.72));
-          const v = playing ? tap.data[idx] / 255 : 0;
-          const h = Math.max(1.5, v * height);
-          ctx2d.fillStyle = `rgba(255, 85, 0, ${0.45 + v * 0.55})`;
-          ctx2d.fillRect(i * (barW + gap), (height - h) / 2, barW, h);
+      g.clearRect(0, 0, width, height);
+      const totalBars = barsPerSide * 2;
+      const sideWidth = barsPerSide * (barW + gapPx);
+
+      for (let i = 0; i < totalBars; i += 1) {
+        const leftSide = i < barsPerSide;
+        const idx = leftSide ? i : totalBars - 1 - i; // mirror outward from the centre
+        const ratio = (idx % barsPerSide) / barsPerSide;
+        let v: number;
+        if (t) {
+          if (playing) {
+            t.analyserL.getByteFrequencyData(t.dataL as Uint8Array<ArrayBuffer>);
+            t.analyserR.getByteFrequencyData(t.dataR as Uint8Array<ArrayBuffer>);
+            v = levelAt(leftSide ? t.dataL : t.dataR, ratio) * 1.45;
+          } else {
+            v = 0;
+          }
+        } else {
+          fallbackPhase += playing ? 0.14 : 0.03;
+          v = playing ? 0.25 + (Math.sin(fallbackPhase + i * 0.7) * 0.5 + 0.5) * 0.65 : 0.08;
         }
-      } else {
-        phase += playing ? 0.09 : 0.02;
-        for (let i = 0; i < bars; i += 1) {
-          const wave = Math.sin(phase + i * 0.55) * 0.5 + 0.5;
-          const h = Math.max(1.5, (playing ? 0.25 + wave * 0.75 : 0.12) * height);
-          ctx2d.fillStyle = `rgba(255, 85, 0, ${playing ? 0.35 + wave * 0.4 : 0.22})`;
-          ctx2d.fillRect(i * (barW + gap), (height - h) / 2, barW, h);
-        }
+        v = Math.min(1, Math.max(0, v));
+
+        // fast attack (hits on the beat), slower release (looks smooth)
+        const target = v * height;
+        peaks[i] = target > peaks[i] ? target : peaks[i] * 0.82 + target * 0.18;
+        const h = Math.max(1.5, peaks[i]);
+
+        const x = leftSide
+          ? barsPerSide * (barW + gapPx) - (idx % barsPerSide + 1) * (barW + gapPx)
+          : sideWidth + 3 + (idx % barsPerSide) * (barW + gapPx);
+        const alpha = 0.42 + v * 0.58;
+        g.fillStyle = `rgba(255, 85, 0, ${alpha.toFixed(3)})`;
+        g.fillRect(x, (height - h) / 2, barW, h);
       }
     };
     draw();
 
     return () => cancelAnimationFrame(raf);
-  }, [audio, playing, bars, height]);
+  }, [audio, playing, width, height]);
 
-  return (
-    <canvas
-      ref={canvasRef}
-      className="pb-viz"
-      style={{ width: bars * 5, height }}
-      aria-hidden="true"
-    />
-  );
+  return <canvas ref={canvasRef} className="pb-viz" style={{ width, height }} aria-hidden="true" />;
 }
