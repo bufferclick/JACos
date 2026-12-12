@@ -2657,3 +2657,153 @@ body:not(.has-player) .page { padding-bottom: calc(var(--tabbar-h) + 40px); }
   .danger-row { flex-direction: column; align-items: flex-start; }
   .pfp-row { flex-wrap: wrap; }
 }
+
+/* ---- top-bar upload ---- */
+.topnav-upload {
+  display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 13px;
+  border-radius: 999px; font-weight: 800; font-size: 12.5px;
+}
+@media (max-width: 760px) {
+  .topnav-upload { padding: 0 11px; }
+  .topnav-upload span { display: none; }
+}
+
+/* ==========================================================================
+   v0.4.1 fixes — bottom clipping, player spacing, pfp picker
+   ========================================================================== */
+
+/* The player bar is fixed; every page needs room for it *and* the tab bar, on
+   every route, or the last line sits underneath it. (The old rules cancelled
+   each other out: `.app-main { padding-bottom: 0 }` came after the rule that
+   added the room.) */
+body .app-main { padding-bottom: 0; }
+body.has-player .page { padding-bottom: calc(var(--playerbar-h) + var(--tabbar-h) + 64px); }
+body:not(.has-player) .page { padding-bottom: calc(var(--tabbar-h) + 56px); }
+body.has-player .footer { padding-bottom: calc(var(--playerbar-h) + var(--tabbar-h) + 32px); }
+@media (max-width: 1023px) {
+  body.has-player .page { padding-bottom: calc(var(--playerbar-h) + 56px + 64px); }
+  body.has-player .footer { padding-bottom: calc(var(--playerbar-h) + 56px + 24px); }
+}
+
+/* the footer is hidden on phones (the tab bar replaces it), so its padding is
+   not the thing that decides how much room a page has */
+@media (max-width: 1023px) {
+  .footer { display: none; }
+}
+
+/* The song title sat too high against the artwork; drop it a little and give
+   the rows breathing room without moving the timeline. */
+.pb-meta { margin-top: 3px; }
+.pb-titles { padding-top: 1px; }
+.pb-title-row { margin-bottom: 1px; }
+.pb-artist-row { margin-top: 1px; }
+
+/* ---- profile picture picker: the grid used to overflow its own box ---- */
+.pfp-row { flex-wrap: wrap; }
+.pfp-row .btn { flex: 0 0 auto; }
+.liked-art-picker {
+  width: 100%; box-sizing: border-box;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  max-height: 300px; overflow-y: auto; scrollbar-gutter: stable;
+}
+.liked-art-tile { min-width: 0; }
+.liked-art-tile img { display: block; aspect-ratio: 1 / 1; height: auto; }
+@media (max-width: 760px) {
+  .liked-art-picker { grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); }
+  .pfp-row { gap: 9px; }
+  .pfp-row .btn { flex: 1 1 auto; }
+}
+
+/* ==========================================================================
+   New playlist modal — rewritten layout (v0.4.1)
+   ========================================================================== */
+
+.nlp { width: min(520px, 100%); max-height: min(88vh, calc(100dvh - 32px)); display: flex; flex-direction: column; }
+.nlp-head {
+  display: flex; align-items: flex-start; gap: 12px;
+  padding: 18px 18px 14px; border-bottom: 1px solid var(--border); flex: 0 0 auto;
+}
+.nlp-mark {
+  flex: 0 0 auto; width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center;
+  background: var(--orange); color: #fff;
+}
+.nlp-headtext { flex: 1 1 auto; min-width: 0; }
+.nlp-headtext h2 { font-size: 17px; font-weight: 800; line-height: 1.2; }
+.nlp-headtext p { font-size: 12px; color: var(--text-secondary); margin-top: 3px; }
+
+/* the body is the only thing that scrolls; the buttons stay put */
+.nlp-body {
+  display: flex; flex-direction: column; padding: 16px 18px 0; overflow-y: auto; overscroll-behavior: contain;
+  min-height: 0;
+}
+.nlp-label {
+  display: block; font-size: 10.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--text-faint); margin: 14px 0 6px;
+}
+.nlp-label:first-child { margin-top: 0; }
+.nlp-input {
+  width: 100%; height: 42px; padding: 0 12px; font-size: 14px;
+  background: var(--panel); color: var(--ink);
+  border: 1px solid var(--border); border-radius: 10px;
+}
+.nlp-input:focus { outline: none; border-color: var(--orange); }
+
+/* two equal cards, never a squashed one */
+.nlp-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.nlp-card {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  padding: 12px; text-align: left; cursor: pointer;
+  border: 1px solid var(--border); border-radius: 11px; background: var(--panel);
+  transition: border-color .12s, background .12s;
+}
+.nlp-card:hover { border-color: var(--border-strong, #3a3a3a); }
+.nlp-card.is-on { border-color: var(--orange); background: rgba(255, 85, 0, .08); }
+.nlp-card-icon { flex: 0 0 auto; color: var(--text-secondary); display: grid; place-items: center; }
+.nlp-card.is-on .nlp-card-icon { color: var(--orange); }
+.nlp-card-text { display: flex; flex-direction: column; min-width: 0; }
+.nlp-card-title { font-size: 13px; font-weight: 700; }
+.nlp-card-sub { font-size: 11px; color: var(--text-secondary); margin-top: 2px; line-height: 1.35; }
+.nlp-check {
+  flex: 0 0 auto; width: 17px; height: 17px; border-radius: 50%;
+  border: 1.5px solid var(--border); display: grid; place-items: center; color: transparent;
+}
+.nlp-card.is-on .nlp-check { background: var(--orange); border-color: var(--orange); color: #000; }
+
+.nlp-note { font-size: 11.5px; color: var(--text-faint); margin-top: 8px; line-height: 1.5; }
+
+.nlp-dev-toggle {
+  display: flex; align-items: center; gap: 9px; margin: 16px 0 0; padding: 11px 13px;
+  border: 1px dashed var(--border); border-radius: 10px; background: transparent;
+  color: var(--text-secondary); font-size: 12.5px; font-weight: 600; cursor: pointer; text-align: left;
+}
+.nlp-dev-toggle:hover { border-color: var(--orange); color: var(--ink); }
+.nlp-dev-toggle.is-on { border-style: solid; border-color: var(--orange); color: var(--ink); background: rgba(255,85,0,.06); }
+.nlp-dev-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border); flex: 0 0 auto; }
+.nlp-dev-toggle.is-on .nlp-dev-dot { background: var(--orange); }
+.nlp-dev { margin-top: 10px; }
+.nlp-dev-help { font-size: 11.5px; color: var(--text-secondary); line-height: 1.5; margin-bottom: 8px; }
+.nlp-dev-input {
+  width: 100%; padding: 10px 11px; font-family: var(--mono); font-size: 12px; line-height: 1.5;
+  background: var(--bg); color: var(--ink); border: 1px solid var(--border); border-radius: 10px;
+  resize: vertical; min-height: 96px;
+}
+.nlp-dev-input:focus { outline: none; border-color: var(--orange); }
+.nlp-dev-status { font-size: 11.5px; margin-top: 8px; color: var(--text-faint); line-height: 1.45; }
+.nlp-dev-status.is-ok { color: #3fbf6a; }
+.nlp-dev-status.is-bad { color: var(--danger); }
+
+.nlp-actions {
+  position: sticky; bottom: 0; display: flex; gap: 10px; justify-content: flex-end;
+  padding: 14px 0 16px; margin-top: 16px;
+  background: linear-gradient(to top, var(--panel-solid, var(--bg)) 72%, transparent);
+}
+.nlp-submit { min-width: 132px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+
+@media (max-width: 560px) {
+  .nlp { width: 100%; max-height: calc(100dvh - 16px); }
+  .nlp-choice { grid-template-columns: 1fr; }
+  .nlp-body { padding: 14px 14px 0; }
+  .nlp-head { padding: 15px 14px 12px; }
+  .nlp-actions { padding: 12px 0 14px; }
+  .nlp-actions .btn { flex: 1 1 0; }
+}

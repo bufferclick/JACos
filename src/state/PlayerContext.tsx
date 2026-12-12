@@ -11,7 +11,7 @@ import {
 import type Hls from 'hls.js';
 import { getTrackById, hydrateTrack, type SCTrack } from '../lib/soundcloud';
 import { toast } from '../lib/toast';
-import { applyEffects, attachEffects, DEFAULT_EFFECTS, isNeutral, resumeEffects, type TrackEffects } from '../lib/audioEffects';
+import { applyEffects, attachEffects, cutEffects, DEFAULT_EFFECTS, isNeutral, MAX_BASS, MAX_REVERB, resumeEffects, type TrackEffects } from '../lib/audioEffects';
 import { readString, writeString } from '../lib/storage';
 import {
   recordQualifiedPlay,
@@ -855,6 +855,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     } else {
       setStatus('paused');
       audio.pause();
+      cutEffects();
     }
   }, [audio, loadAndPlay]);
 
@@ -1027,6 +1028,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setResumedFrom(null);
   }, []);
 
+  /** Pause, and cut the reverb tail dead instead of letting it ring on. */
+  const pauseNow = useCallback(() => {
+    audio.pause();
+    cutEffects();
+  }, [audio]);
+
   const toggle = useCallback(() => {
     if (!current) return;
     // pressing play on a failed track retries the whole source chain
@@ -1035,7 +1042,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       return;
     }
     if (status === 'playing') {
-      audio.pause();
+      pauseNow();
       return;
     }
     // resuming a restored session: load the source, then jump to the saved second
@@ -1060,7 +1067,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         setStatus('paused');
       },
     );
-  }, [audio, current, status, loadAndPlay, setBlocked, resumedFrom]);
+  }, [audio, current, status, loadAndPlay, setBlocked, resumedFrom, pauseNow]);
 
   const retry = useCallback(() => {
     if (current) void loadAndPlay(current, { forceFresh: true });
@@ -1115,8 +1122,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const setEffects = useCallback((patch: Partial<TrackEffects>) => {
     setEffectsState((prev) => {
       const next: TrackEffects = {
-        bass: Math.max(0, Math.min(24, patch.bass ?? prev.bass)),
-        reverb: Math.max(0, Math.min(100, patch.reverb ?? prev.reverb)),
+        bass: Math.max(0, Math.min(MAX_BASS, patch.bass ?? prev.bass)),
+        reverb: Math.max(0, Math.min(MAX_REVERB, patch.reverb ?? prev.reverb)),
       };
       applyEffects(next);
       const key = currentRef.current ? String(currentRef.current.id) : null;
@@ -1366,7 +1373,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           : [],
       });
       navigator.mediaSession.setActionHandler('play', () => void audio.play());
-      navigator.mediaSession.setActionHandler('pause', () => audio.pause());
+      navigator.mediaSession.setActionHandler('pause', () => { audio.pause(); cutEffects(); });
       navigator.mediaSession.setActionHandler('previoustrack', () => prev());
       navigator.mediaSession.setActionHandler('nexttrack', () => next());
     } catch {

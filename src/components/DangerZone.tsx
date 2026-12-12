@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { resetMyData, deleteMyAccount } from '../lib/jacosSongs';
-import { signOutAccount, forgetAccount } from '../lib/account';
+import { signOutAccount, forgetAccount, eraseLocalLibraryFor, stopLibrarySync } from '../lib/account';
 import { toast } from '../lib/toast';
 import { navigate } from '../lib/router';
 
@@ -31,11 +31,11 @@ export default function DangerZone({ username }: { username: string }) {
         toast('Could not reset — try again.');
         return;
       }
-      // wipe this device's copy of the account too, or the reset looks fake
-      window.localStorage.removeItem(`jacos:local_likes`);
-      window.localStorage.removeItem(`jacos:local_playlists`);
-      window.localStorage.removeItem(`jacos:recent`);
-      window.dispatchEvent(new CustomEvent('jacos:library-changed'));
+      // Wipe this device's copy of the account too — the live keys *and* the
+      // parked snapshot the lists actually read. Stopping sync first keeps the
+      // wipe from being undone by a queued push.
+      stopLibrarySync();
+      eraseLocalLibraryFor(username);
       setAction(null);
       setConfirmWord('');
       toast('Account reset — everything is gone, the name is still yours.');
@@ -49,10 +49,18 @@ export default function DangerZone({ username }: { username: string }) {
       toast('Could not delete the account — try again.');
       return;
     }
+    // Forget only THIS account: the other accounts on this device keep their
+    // sessions, their reference tokens and their parked libraries.
+    stopLibrarySync();
     forgetAccount(username);
     await signOutAccount().catch(() => undefined);
+    eraseLocalLibraryFor(username);
+    try {
+      window.localStorage.removeItem('jacos:session');
+    } catch {
+      /* ignore */
+    }
     toast('Account deleted.');
-    window.localStorage.clear();
     navigate('/');
     window.location.reload();
   };

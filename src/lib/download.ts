@@ -19,6 +19,7 @@
 import { buildAudioChain, type AudioSource } from './mediaSources';
 import { getCachedAudio } from './audioCache';
 import type { SCTrack } from './soundcloud';
+import { MAX_BASS, MAX_REVERB } from './audioEffects';
 
 export type DownloadResult =
   | { ok: true; fromCache: boolean; bytes: number; speed?: number; pitch?: boolean }
@@ -185,17 +186,17 @@ async function renderAtSpeed(
   const bass = offline.createBiquadFilter();
   bass.type = 'lowshelf';
   bass.frequency.value = 90;
-  bass.gain.value = Math.max(0, Math.min(24, effects.bass ?? 0));
+  bass.gain.value = Math.max(0, Math.min(MAX_BASS, effects.bass ?? 0));
   src.connect(bass);
 
-  const reverbAmount = Math.max(0, Math.min(100, effects.reverb ?? 0)) / 100;
+  const reverbAmount = Math.max(0, Math.min(MAX_REVERB, effects.reverb ?? 0)) / MAX_REVERB;
   if (reverbAmount > 0) {
     const dry = offline.createGain();
     const wet = offline.createGain();
     const convolver = offline.createConvolver();
     convolver.buffer = makeImpulse(offline);
-    dry.gain.value = 1 - reverbAmount * 0.25;
-    wet.gain.value = reverbAmount * 0.9;
+    dry.gain.value = Math.max(0.15, 1 - reverbAmount * 0.6);
+    wet.gain.value = reverbAmount * 5;
     bass.connect(dry);
     dry.connect(offline.destination);
     bass.connect(convolver);

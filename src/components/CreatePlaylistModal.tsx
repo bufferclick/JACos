@@ -190,7 +190,6 @@ export default function CreatePlaylistModal({
   return createPortal(
     <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
       <div className="modal modal-sm nlp" role="dialog" aria-modal="true" aria-label={isPublish ? 'Make playlist public' : 'New playlist'}>
-        {/* header: orange mark + title */}
         <div className="nlp-head">
           <span className="nlp-mark" aria-hidden="true">
             {isPublish ? (
@@ -201,7 +200,7 @@ export default function CreatePlaylistModal({
           </span>
           <div className="nlp-headtext">
             <h2>{isPublish ? 'Make playlist public' : 'New playlist'}</h2>
-            <p>{isPublish ? 'Publish a shareable link for this playlist' : 'Choose a name and where it lives'}</p>
+            <p>{isPublish ? 'Publish a shareable link for this playlist' : 'Name it, decide who can hear it, then create'}</p>
           </div>
           <button className="icon-btn" onClick={onClose} aria-label="Close" disabled={busy}>
             <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M4 4l10 10M14 4L4 14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/></svg>
@@ -216,7 +215,7 @@ export default function CreatePlaylistModal({
                 ref={inputRef}
                 id="nlp-name"
                 className="nlp-input"
-                placeholder={devMode ? 'Name from the pasted block, or type one' : 'My mix'}
+                placeholder={devMode ? 'Name comes from the pasted block' : 'My mix'}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && void submit()}
@@ -228,83 +227,35 @@ export default function CreatePlaylistModal({
 
               <span className="nlp-label" id="nlp-visibility-label">Who can see it?</span>
               <div className="nlp-choice" role="radiogroup" aria-labelledby="nlp-visibility-label">
-                {/* private */}
-                <button
-                  role="radio"
-                  aria-checked={visibility === 'private'}
-                  className={`nlp-card${visibility === 'private' ? ' is-on' : ''}`}
-                  onClick={() => setVisibility('private')}
-                  disabled={busy}
-                >
-                  <span className="nlp-card-icon" aria-hidden="true">
-                    <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="8.5" width="13" height="8" rx="1.8"/><path d="M6.5 8.5V6.4a3.5 3.5 0 0 1 7 0v2.1"/></svg>
-                  </span>
-                  <span className="nlp-card-text">
-                    <span className="nlp-card-title">Private</span>
-                    <span className="nlp-card-sub">Only on this device — never uploaded</span>
-                  </span>
-                  <span className="nlp-check" aria-hidden="true">
-                    <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 8.5 6.5 12 13 4.5"/></svg>
-                  </span>
-                </button>
-                {/* public */}
-                <button
-                  role="radio"
-                  aria-checked={visibility === 'public'}
-                  className={`nlp-card${visibility === 'public' ? ' is-on' : ''}`}
-                  onClick={() => setVisibility('public')}
-                  disabled={busy}
-                >
-                  <span className="nlp-card-icon" aria-hidden="true">
-                    <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><circle cx="10" cy="10" r="7.6"/><path d="M2.8 10h14.4M10 2.4a11.4 11.4 0 0 1 0 15.2M10 2.4a11.4 11.4 0 0 0 0 15.2"/></svg>
-                  </span>
-                  <span className="nlp-card-text">
-                    <span className="nlp-card-title">Public</span>
-                    <span className="nlp-card-sub">Anyone with the link can listen</span>
-                  </span>
-                  <span className="nlp-check" aria-hidden="true">
-                    <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 8.5 6.5 12 13 4.5"/></svg>
-                  </span>
-                </button>
-              </div>
-
-              <button
-                type="button"
-                className={`nlp-dev-toggle${devMode ? ' is-on' : ''}`}
-                aria-pressed={devMode}
-                onClick={() => setDevMode((v) => !v)}
-                disabled={busy}
-              >
-                <span className="nlp-dev-dot" aria-hidden="true" />
-                Dev mode — paste raw playlist text
-              </button>
-
-              {devMode && (
-                <div className="nlp-dev">
-                  <p className="nlp-dev-help">
-                    Paste the raw block from <code>/playlist/&lt;slug&gt;/raw</code> (or a saved copy of it). The copy is
-                    rebuilt exactly — same tracks, same order — and the text never expires, so it still works after an
-                    update or a full data wipe.
-                  </p>
-                  <textarea
-                    className="nlp-dev-input"
-                    value={rawText}
-                    onChange={(e) => setRawText(e.target.value)}
-                    placeholder={'# JACoS playlist\nname: Late night\n\n1. el sonata (an interlude for the parasitic) — wifiskeleton — 1:02 — 1876005432'}
-                    spellCheck={false}
-                    rows={7}
+                {([
+                  { key: 'private', title: 'Private', sub: 'Only on this device — never uploaded' },
+                  { key: 'public', title: 'Public', sub: 'Anyone with the link can listen' },
+                ] as const).map((option) => (
+                  <button
+                    key={option.key}
+                    role="radio"
+                    aria-checked={visibility === option.key}
+                    className={`nlp-card${visibility === option.key ? ' is-on' : ''}`}
+                    onClick={() => setVisibility(option.key)}
                     disabled={busy}
-                  />
-                  <p className={`nlp-dev-status${parsed ? ' is-ok' : rawText.trim() ? ' is-bad' : ''}`} aria-live="polite">
-                    {rawText.trim().length === 0
-                      ? 'Waiting for text…'
-                      : parsed
-                        ? `Read “${parsed.name || name || 'untitled'}” — ${parsedCount} track${parsedCount === 1 ? '' : 's'}${parsed.id ? ' · local ids recognised' : ''}`
-                        : 'Could not read that — expected the raw block, a JSON snapshot, a list of ids, or SoundCloud links.'}
-                  </p>
-                </div>
-              )}
-
+                  >
+                    <span className="nlp-card-icon" aria-hidden="true">
+                      {option.key === 'private' ? (
+                        <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="8.5" width="13" height="8" rx="1.8"/><path d="M6.5 8.5V6.4a3.5 3.5 0 0 1 7 0v2.1"/></svg>
+                      ) : (
+                        <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><circle cx="10" cy="10" r="7.6"/><path d="M2.8 10h14.4M10 2.4a11.4 11.4 0 0 1 0 15.2M10 2.4a11.4 11.4 0 0 0 0 15.2"/></svg>
+                      )}
+                    </span>
+                    <span className="nlp-card-text">
+                      <span className="nlp-card-title">{option.title}</span>
+                      <span className="nlp-card-sub">{option.sub}</span>
+                    </span>
+                    <span className="nlp-check" aria-hidden="true">
+                      <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 8.5 6.5 12 13 4.5"/></svg>
+                    </span>
+                  </button>
+                ))}
+              </div>
             </>
           )}
 
@@ -334,12 +285,53 @@ export default function CreatePlaylistModal({
                 {slugState === 'taken' && 'That link is taken.'}
                 {slugState === 'invalid' && (slugProblem(slug) ?? 'Slugs: 3–40 chars, lowercase letters, digits, hyphens.')}
                 {slugState === 'error' && 'Could not reach the server — check your connection.'}
-                {slugState === 'idle' && <>e.g. <span className="slug-preview">/playlist/your-slug</span></>}
+                {slugState === 'idle' && <>e.g. <span className="slug-preview">{preview}</span></>}
               </div>
               <p className="nlp-note">
                 The link shows the playlist name and track list only — no account, no password. It updates automatically
                 when you edit the playlist, and you can make it private again from the playlist page.
               </p>
+            </>
+          )}
+
+          {!isPublish && (
+            <>
+              <button
+                type="button"
+                className={`nlp-dev-toggle${devMode ? ' is-on' : ''}`}
+                aria-pressed={devMode}
+                onClick={() => setDevMode((v) => !v)}
+                disabled={busy}
+              >
+                <span className="nlp-dev-dot" aria-hidden="true" />
+                Dev mode — paste raw playlist text
+              </button>
+
+              {devMode && (
+                <div className="nlp-dev">
+                  <p className="nlp-dev-help">
+                    Paste the raw block from <code>/playlist/&lt;slug&gt;/raw</code>, the JSON from
+                    <strong> Download JSON</strong>, or a list of ids. The copy is rebuilt exactly — same tracks, same
+                    order — and never expires.
+                  </p>
+                  <textarea
+                    className="nlp-dev-input"
+                    value={rawText}
+                    onChange={(e) => setRawText(e.target.value)}
+                    placeholder={'# JACoS playlist\nname: Late night\n\n1. el sonata (an interlude for the parasitic) — wifiskeleton — 1:02 — 1876005432'}
+                    spellCheck={false}
+                    rows={6}
+                    disabled={busy}
+                  />
+                  <p className={`nlp-dev-status${parsed ? ' is-ok' : rawText.trim() ? ' is-bad' : ''}`} aria-live="polite">
+                    {rawText.trim().length === 0
+                      ? 'Waiting for text…'
+                      : parsed
+                        ? `Read “${parsed.name || name || 'untitled'}” — ${parsedCount} track${parsedCount === 1 ? '' : 's'}${parsed.id ? ' · local ids recognised' : ''}`
+                        : 'Could not read that — expected the raw block, a JSON snapshot, a list of ids, or SoundCloud links.'}
+                  </p>
+                </div>
+              )}
             </>
           )}
 
