@@ -70,7 +70,7 @@ export function getLocalPlaylists(): LocalPlaylist[] {
   // build — no tracks, a numeric name, an icon that no longer exists — can
   // never crash a render and leave the app on a grey screen.
   if (!Array.isArray(list)) return [];
-  return list
+  const cleaned = list
     .filter((p): p is LocalPlaylist => !!p && typeof p === 'object' && typeof p.id === 'string')
     .map((p) => ({
       ...p,
@@ -79,6 +79,7 @@ export function getLocalPlaylists(): LocalPlaylist[] {
       tracks: Array.isArray(p.tracks) ? p.tracks.filter((t) => t && typeof t.id === 'number') : [],
       updatedAt: Number.isFinite(p.updatedAt) ? p.updatedAt : Date.now(),
     }));
+  return ensureSlugs(cleaned);
 }
 
 function savePlaylists(list: LocalPlaylist[]): boolean {
@@ -92,8 +93,61 @@ function savePlaylists(list: LocalPlaylist[]): boolean {
   }
 }
 
-export function getLocalPlaylist(id: string): LocalPlaylist | null {
-  return getLocalPlaylists().find((p) => p.id === id) ?? null;
+function slugify(name: string): string {
+  return name
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40) || 'playlist';
+}
+
+/**
+ * The slug a playlist is addressed by: `/playlist/<slug>`.
+ *
+ * Older playlists were only addressable by their internal id, and a link that
+ * used it stopped working as soon as anything re-hashed the list — which is why
+ * refreshing a playlist page could land on nothing. Every playlist now carries
+ * a slug, and it is derived from the name once and then never changed.
+ */
+export function playlistSlug(p: LocalPlaylist): string {
+  return p.slug ?? slugify(p.name);
+}
+
+/** Look a playlist up by slug first, then by internal id (old links). */
+export function getLocalPlaylist(idOrSlug: string): LocalPlaylist | null {
+  const list = getLocalPlaylists();
+  return (
+    list.find((p) => playlistSlug(p) === idOrSlug) ??
+    list.find((p) => p.id === idOrSlug) ??
+    null
+  );
+}
+
+/** Give every stored playlist a stable slug (idempotent, runs on read). */
+function ensureSlugs(list: LocalPlaylist[]): LocalPlaylist[] {
+  let changed = false;
+  const used = new Set<string>();
+  for (const p of list) {
+    let slug = p.slug ?? slugify(p.name);
+    // never let two playlists share a URL
+    let n = 2;
+    const base = slug;
+    while (used.has(slug)) slug = `${base}-${n++}`;
+    used.add(slug);
+    if (p.slug !== slug) {
+      p.slug = slug;
+      changed = true;
+    }
+  }
+  if (changed) {
+    try {
+      writeJSONStrict(PLAYLISTS_KEY, list);
+    } catch {
+      /* quota — slugs are re-derived next read */
+    }
+  }
+  return list;
 }
 
 export function createLocalPlaylist(
@@ -446,4 +500,71 @@ export function toggleFollowArtist(artist: { id: number; permalink: string; user
   writeJSON(FOLLOW_KEY, next);
   emitChange();
   return !exists;
+}
+
+/* ------------------------------ Most played ------------------------------ */
+/*
+ * A play only counts when you have actually listened to at least half of the
+ * track, and it is measured by *listened seconds*, not by where the playhead
+ * happens to sit. That means dragging the timeline to the end does nothing —
+ * you can only accumulate listening time by playing.
+ *
+ * The counter is deliberately simple and honest: each qualifying play adds one.
+ * "Most played" is then a plain sort on that count.
+ */
+
+const PLAYS_KEY = 'play_counts';
+
+export interface PlayCount {
+  track: SCTrack;
+  count: number;
+  lastAt: number;
+}
+
+export function getPlayCounts(): Record<string, { count: number; lastAt: number; track: SCTrack }> {
+  const raw = readJSON<Record<string, { count: number; lastAt: number; track: SCTrack }>>(PLAYS_KEY, {});
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, { count: number; lastAt: number; track: SCTrack }> = {};
+  for (const [id, entry] of Object.entries(raw)) {
+    if (entry && typeof entry.count === 'number' && entry.track && typeof entry.track.id === 'number') {
+      out[id] = entry;
+    }
+  }
+  return out;
+}
+
+/** Add one qualifying play. Returns the new count for that track. */
+export function recordQualifiedPlay(track: SCTrack): number {
+  if (!track || typeof track.id !== 'number') return 0;
+  const all = getPlayCounts();
+  const key = String(track.id);
+  const prev = all[key];
+  const next = {
+    count: (prev?.count ?? 0) + 1,
+    lastAt: Date.now(),
+    track: slimForStorage(track),
+  };
+  all[key] = next;
+  // keep the table small: the 500 most recent tracks
+  const entries = Object.entries(all).sort((a, b) => b[1].lastAt - a[1].lastAt).slice(0, 500);
+  try {
+    writeJSONStrict(PLAYS_KEY, Object.fromEntries(entries));
+  } catch {
+    /* quota — counting is best-effort */
+  }
+  emitChange();
+  return next.count;
+}
+
+/** Every track you have ever played, most played first. */
+export function getMostPlayed(): PlayCount[] {
+  return Object.values(getPlayCounts())
+    .map((e) => ({ track: e.track, count: e.count, lastAt: e.lastAt }))
+    .filter((e) => e.count > 0)
+    .sort((a, b) => b.count - a.count || b.lastAt - a.lastAt);
+}
+
+/** Total qualifying plays across everything. */
+export function totalQualifiedPlays(): number {
+  return Object.values(getPlayCounts()).reduce((n, e) => n + e.count, 0);
 }

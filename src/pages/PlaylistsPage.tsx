@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { getLocalPlaylists, deleteLocalPlaylist, onLocalLibraryChange } from '../lib/localLibrary';
+import { getLocalPlaylists, deleteLocalPlaylist, onLocalLibraryChange, playlistSlug } from '../lib/localLibrary';
 import CreatePlaylistModal from '../components/CreatePlaylistModal';
 import { navigate } from '../lib/router';
 import Artwork from '../components/Artwork';
@@ -82,7 +82,7 @@ export default function PlaylistsPage() {
             const count = p.tracks.length;
             return (
               <li key={p.id} className="lib-item-row">
-                <a className="lib-item" href={`/playlist/${encodeURIComponent(p.id)}`}>
+                <a className="lib-item" href={`/playlist/${encodeURIComponent(playlistSlug(p))}`}>
                   <span className="lib-item-art">
                     <Artwork src={art} title={p.name} fluid />
                   </span>
@@ -119,7 +119,7 @@ export default function PlaylistsPage() {
       <CreatePlaylistModal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        onCreated={(pl) => navigate(`/playlist/${encodeURIComponent(pl.id)}`)}
+        onCreated={(pl) => navigate(`/playlist/${encodeURIComponent(playlistSlug(pl))}`)}
       />
     </div>
   );

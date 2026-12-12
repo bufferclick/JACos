@@ -17,13 +17,16 @@ import LikesPage from './pages/LikesPage';
 import PlaylistsPage from './pages/PlaylistsPage';
 import LocalPlaylistPage from './pages/LocalPlaylistPage';
 import PublicPlaylistPage from './pages/PublicPlaylistPage';
+import AnyPlaylistPage from './pages/AnyPlaylistPage';
 import LibraryPage from './pages/LibraryPage';
 import RecentPage from './pages/RecentPage';
+import MostPlayedPage from './pages/MostPlayedPage';
 import AccountPage from './pages/AccountPage';
 import SignInPage from './pages/SignInPage';
 import TrackPage from './pages/TrackPage';
 import SignInSheet from './components/SignInSheet';
 import ProfileSheet from './components/ProfileSheet';
+import GuestPrompt from './components/GuestPrompt';
 import NavRail from './components/NavRail';
 import TabBar from './components/TabBar';
 import { migrateLegacyLikes } from './lib/localLibrary';
@@ -59,6 +62,8 @@ function RouteSwitch({ route }: { route: ReturnType<typeof useRoute> }) {
       return <LikesPage />;
     case 'recent':
       return <RecentPage />;
+    case 'mostplayed':
+      return <MostPlayedPage />;
     case 'account':
       return <AccountPage key={route.username} username={route.username} />;
     case 'track':
@@ -69,6 +74,8 @@ function RouteSwitch({ route }: { route: ReturnType<typeof useRoute> }) {
       return <PlaylistsPage />;
     case 'localplaylist':
       return <LocalPlaylistPage key={route.id} id={route.id} />;
+    case 'anyplaylist':
+      return <AnyPlaylistPage key={route.id} slug={route.id} />;
     case 'publicplaylist':
       return <PublicPlaylistPage key={route.slug} slug={route.slug} />;
     default:
@@ -126,6 +133,7 @@ export default function App() {
         <Toasts />
         <SignInSheet />
         <ProfileSheet />
+        <GuestPrompt />
       </PlayerProvider>
     </AppErrorBoundary>
   );

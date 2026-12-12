@@ -2,7 +2,7 @@
 
 **Just Another Copy of Sweden's Soundcloud** — paste a public SoundCloud profile or playlist URL and stream what they publish, straight from SoundCloud's own CDN.
 
-[![version](https://img.shields.io/badge/version-0.2.6-ff5500.svg)](package.json)
+[![version](https://img.shields.io/badge/version-0.2.7-ff5500.svg)](package.json)
 [![license](https://img.shields.io/badge/license-MIT-ff5500.svg)](LICENSE)
 
 Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all audio belongs to its uploaders.
@@ -99,6 +99,22 @@ Settings, **About**: version and build timestamp of the running build, GitHub li
 The version in the footer comes from `package.json` at build time (see `src/lib/buildInfo.ts`) — if the live site shows an older number, the deploy is stale, not the code.
 
 ## Changelog
+
+### 0.2.7
+
+**Live listeners, real play counts, permanent links, and a wipe that wipes.**
+
+- **Fixed: refreshing `/playlist/<x>` or `/public/<x>` went grey.** A playlist that was not on the device rendered `NotFound` — but only *after* every hook had run, and the published-playlist variant kept calling hooks while a not-found page was on screen, which is the hook-order crash the error panel was catching. Playlist pages now have exactly one hook order and show a real "this playlist isn't on this device" panel instead of dying.
+- **URLs are permanent, and separated.** Playlists are addressed by **slug**: `/playlist/<name>`, which both your local playlist and a published one answer to (one route tries local, then published, so an old link never dies). Accounts stay at `/<username>`. A numeric id of 8–10 digits is still a SoundCloud playlist, so nothing that worked before breaks.
+- **Live "online" counter in the top bar** (not the sidebar): every open tab heartbeats every 20 s from *any* URL on the site, guests included, and the number animates one step at a time as people arrive or leave. A session is "active" if it was seen in the last 70 seconds.
+- **First visit as a guest** asks, once, whether you want a profile you can share — with a plain "just keep listening" way out. It never appears again after a dismissal, and never for a signed-in account.
+- **Plays are honest now.** A play counts only when **half the track has actually been heard**, measured in listened seconds rather than by where the playhead sits — dragging the timeline to the end counts for nothing. `/most-played` lists every track you have ever played, ordered by how many qualifying plays it has, with the count next to each row, and **Jump back in** now shows one Recently played card and one Most played card.
+- **Dragging the timeline no longer pauses the song**: the seek control swallows the click, so seeking always wins over play/pause.
+- **The "selected block" look is gone**: range inputs and the timeline no longer paint a selection rectangle, only real text is selectable, and the player bar is translucent instead of a hard black band.
+- **Visualiser rebuilt again**: one continuous strip with no centre gap and equal halves, left channel on the left and right channel on the right, a 1024-point FFT with low smoothing so it lands on the beat, and log-spaced bands so bass lines read as movement instead of a blur.
+- **Wiping actually wipes** — and it is the *database*, not just the browser. `@buffer` gets a scope selector (whole database / this device / both) and still needs two confirmations. The server checks the caller's JWT, so nobody else can run it. Applied live: `supabase/wipe.sql`, `supabase/presence.sql`.
+- Database housekeeping done by hand this release: stale libraries/visits removed and the `buffer`/`doue` identities cleared, so the `Buffer` username is free again.
+- Version 0.2.7.
 
 ### 0.2.6
 

@@ -2136,3 +2136,97 @@ a.track-title:hover { color: var(--orange); text-decoration: underline; text-und
   .pb-viz { width: 44px !important; height: 16px !important; }
   .pb-right .track-action, .pb-right .btn-icon { display: none; }
 }
+
+/* ==========================================================================
+   v0.2.7 — transparency, selection, active sessions, most played
+   ========================================================================== */
+
+/* Never paint a slab of orange behind the player bar or a slider. The browser
+   highlights a range input while it is being dragged, which is what showed up
+   as a big selected block under the timeline. */
+::selection { background: rgba(255, 85, 0, .28); color: inherit; }
+.pb-seek, .pb-seek * , .pb-seek-input,
+.volume-slider, .speed-slider { background: transparent !important; }
+.pb-seek-input::-moz-range-track { background: transparent; }
+.pb-seek-input::-webkit-slider-runnable-track { background: transparent; }
+.pb-seek { user-select: none; -webkit-user-select: none; }
+.pb-seek * { user-select: none; }
+
+/* The player bar and its popovers sit on a translucent plate so the page shows
+   through instead of a hard black band. */
+.playerbar {
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
+}
+.pb-viz { background: transparent; display: block; }
+
+/* ---- active sessions pill (top bar) ---- */
+.active-sessions {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px 4px 8px; border-radius: 999px;
+  background: var(--panel); border: 1px solid var(--border-soft);
+  font-size: 11.5px; font-weight: 700; color: var(--text-secondary);
+  white-space: nowrap;
+}
+.active-dot {
+  width: 7px; height: 7px; border-radius: 50%; background: #37b26b;
+  box-shadow: 0 0 0 0 rgba(55,178,107,.6); animation: active-pulse 2.4s ease-out infinite;
+}
+@keyframes active-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(55,178,107,.55); }
+  70% { box-shadow: 0 0 0 7px rgba(55,178,107,0); }
+  100% { box-shadow: 0 0 0 0 rgba(55,178,107,0); }
+}
+.active-count { color: var(--text); font-variant-numeric: tabular-nums; }
+.active-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-faint); }
+
+/* ---- most played ---- */
+.most-played-row { position: relative; display: flex; align-items: stretch; }
+.most-played-rank {
+  flex: 0 0 34px; display: grid; place-items: center;
+  font-size: 12px; font-weight: 800; color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+.most-played-track { flex: 1; min-width: 0; }
+.most-played-track .track-row { border-bottom: 0; }
+.most-played-row { border-bottom: 1px solid var(--border-soft); }
+.most-played-count {
+  flex: 0 0 auto; align-self: center; padding: 2px 9px; margin-right: 10px;
+  border-radius: 999px; background: var(--orange-tint); color: var(--orange);
+  font-size: 11.5px; font-weight: 800; font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 760px) {
+  .active-sessions { padding: 3px 8px; }
+  .active-label { display: none; }
+  .most-played-rank { flex-basis: 22px; font-size: 11px; }
+}
+
+/* ---- first-visit guest prompt ---- */
+.guest-overlay { z-index: 620; }
+.guest-prompt { width: min(420px, 100%); padding: 26px 24px 20px; text-align: center; }
+.guest-hero { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.guest-glyph {
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 26px; font-weight: 800; color: var(--orange); letter-spacing: -0.06em;
+}
+.guest-prompt h2 { margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -0.015em; }
+.guest-prompt p { margin: 0; font-size: 13px; line-height: 1.6; color: var(--ink-2); }
+.guest-prompt code { background: var(--panel); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+.guest-actions { display: flex; flex-direction: column; gap: 8px; margin: 20px 0 12px; }
+.guest-actions .btn { justify-content: center; padding: 11px 18px; }
+.guest-fine { font-size: 11px; color: var(--text-faint); margin: 0; }
+
+/* ---- wipe panel scopes ---- */
+.wipe-scope { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 12px; }
+.wipe-option {
+  display: flex; gap: 10px; align-items: flex-start;
+  padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border-soft);
+  background: var(--panel); cursor: pointer; font-size: 12.5px;
+}
+.wipe-option:hover { border-color: var(--border); }
+.wipe-option.is-active { border-color: var(--orange); background: var(--orange-tint); }
+.wipe-option input { margin-top: 2px; accent-color: var(--orange); }
+.wipe-option strong { display: block; font-size: 12.5px; color: var(--text); }
+.wipe-option-desc { display: block; margin-top: 2px; font-size: 11.5px; line-height: 1.5; color: var(--text-secondary); }

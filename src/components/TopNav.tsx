@@ -10,6 +10,7 @@ import { getThemePref, setThemePref, type ThemePref } from '../lib/theme';
 import { openSignIn } from '../lib/router';
 import { currentUsername, isSignedIn, onAccountChange } from '../lib/account';
 import AccountMenu from './AccountMenu';
+import ActiveSessions from './ActiveSessions';
 
 export const GITHUB_URL = 'https://github.com/bufferclick/JACos';
 
@@ -104,6 +105,7 @@ export default function TopNav() {
           </form>
 
           <div className="topnav-right">
+            <ActiveSessions />
             {signedIn && me ? (
               <AccountMenu />
             ) : (

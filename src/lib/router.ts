@@ -25,7 +25,10 @@ export type Route =
   | { name: 'likes' }
   | { name: 'playlists' }
   | { name: 'recent' }
+  | { name: 'mostplayed' }
   | { name: 'localplaylist'; id: string }
+  /** an old /playlist/<x> link: try the local playlist, then the public one */
+  | { name: 'anyplaylist'; id: string }
   | { name: 'publicplaylist'; slug: string }
   | { name: 'account'; username: string }
   /** a single track page: /<user>/<track> */
@@ -36,7 +39,7 @@ export type Route =
 /** First path segments the app owns; anything else is a `/<username>` profile. */
 export const RESERVED_FIRST = new Set([
   'soundcloud', 'user', 'u', 'playlist', 'playlists', 'resolve', 'search', 'likes', 'library',
-  'recent', 'account', 'signin', 'public', 'api', 'assets', 'static', 'settings',
+  'recent', 'recently-played', 'most-played', 'mostplayed', 'account', 'signin', 'public', 'api', 'assets', 'static', 'settings',
   'download', 'offline', 'sitemap', 'robots', 'favicon', 'og', 'manifest',
   'index', 'help', 'about', '_redirects', 'sw', 'workers',
 ]);
@@ -62,12 +65,17 @@ export function parsePath(pathname: string): Route {
   if (lower === 'library') return { name: 'library' };
   if (lower === 'likes') return { name: 'likes' };
   if (lower === 'recent' || lower === 'recently-played') return { name: 'recent' };
+  if (lower === 'most-played' || lower === 'mostplayed') return { name: 'mostplayed' };
   if (lower === 'signin') return { name: 'signin' };
   // SoundCloud playlists: /playlist/<soundcloud id>
   // JACos playlists:     /playlist/<local id>   (ids that aren't numbers are local)
   if (lower === 'playlist' && rest[0]) {
     const id = rest[0];
-    return /^\d+$/.test(id) && id.length < 12 ? { name: 'playlist', id: Number(id) } : { name: 'localplaylist', id };
+    // MusicBrainz-style 2^53 ids are numeric too; only <= 10 digits are soundcloud.
+    if (/^\d+$/.test(id) && id.length >= 8 && id.length <= 10) return { name: 'playlist', id: Number(id) };
+    // Anything else is a JACos slug. `anyplaylist` lets the page decide between
+    // a local playlist and a published one, so an old link never 404s.
+    return { name: 'anyplaylist', id };
   }
   if (lower === 'playlist') return { name: 'playlists' };
   // old links: /playlists/<local id>

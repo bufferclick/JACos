@@ -4,6 +4,7 @@ import {
   getLocalPlaylists,
   getRecentlyPlayed,
   onLocalLibraryChange,
+  playlistSlug,
 } from '../lib/localLibrary';
 import { artwork } from '../lib/soundcloud';
 import { fmtCount } from '../lib/format';
@@ -114,7 +115,7 @@ export default function LibraryPage() {
               const total = p.tracks.length;
               return (
                 <li key={p.id}>
-                  <a className="lib-item" href={`/playlist/${encodeURIComponent(p.id)}`}>
+                  <a className="lib-item" href={`/playlist/${encodeURIComponent(playlistSlug(p))}`}>
                     <span className="lib-item-art">
                       <Artwork src={art} title={p.name} fluid />
                     </span>

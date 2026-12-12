@@ -255,6 +255,15 @@ export interface RemoteProfile {
   created_at: string;
 }
 
+/**
+ * Owner-only: wipe JACo's *server* data (profiles, libraries, visits, presence
+ * and every other account). The server checks that the caller really is @buffer
+ * from the JWT, so this cannot be triggered by anyone else even with the URL.
+ */
+export async function ownerWipeDatabase(confirm: string): Promise<Record<string, number>> {
+  return rpc<Record<string, number>>('jacos_owner_wipe', { p_confirm: confirm });
+}
+
 /** Exposed for the visit counter; same transport, same auth, same errors. */
 export async function visitRpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
   return rpc<T>(name, args);

@@ -4,11 +4,11 @@ import {
   getLikedTracks,
   getLocalPlaylists,
   onLocalLibraryChange,
+  playlistSlug,
 } from '../lib/localLibrary';
 import { artwork } from '../lib/soundcloud';
 import CreatePlaylistModal from './CreatePlaylistModal';
 import InstallAppButton from './InstallAppButton';
-import VisitCounter from './VisitCounter';
 import { openSignIn } from '../lib/router';
 import { currentUsername, isSignedIn, onAccountChange } from '../lib/account';
 import { ChevronRightIcon, HeartIcon, HomeIcon, LibraryIcon, PlaylistIcon, SearchIcon } from './NavIcons';
@@ -99,7 +99,7 @@ export default function NavRail() {
                 <li key={p.id}>
                   <a
                     className={`rail-playlist${active ? ' is-active' : ''}`}
-                    href={`/playlist/${encodeURIComponent(p.id)}`}
+                    href={`/playlist/${encodeURIComponent(playlistSlug(p))}`}
                     title={`${p.name} — ${p.tracks.length} track${p.tracks.length === 1 ? '' : 's'}`}
                   >
                     <span className="rail-art">
@@ -144,7 +144,6 @@ export default function NavRail() {
         <div className="rail-install">
           <InstallAppButton compact />
         </div>
-        <VisitCounter />
       </div>
 
       <p className="rail-note">
@@ -156,7 +155,7 @@ export default function NavRail() {
       <CreatePlaylistModal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        onCreated={(pl) => navigate(`/playlist/${encodeURIComponent(pl.id)}`)}
+        onCreated={(pl) => navigate(`/playlist/${encodeURIComponent(playlistSlug(pl))}`)}
       />
     </aside>
   );
