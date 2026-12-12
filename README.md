@@ -2,7 +2,7 @@
 
 **Just Another Copy of Sweden's Soundcloud** — paste a public SoundCloud profile or playlist URL and stream what they publish, straight from SoundCloud's own CDN.
 
-[![version](https://img.shields.io/badge/version-0.3.0-ff5500.svg)](package.json)
+[![version](https://img.shields.io/badge/version-0.2.2-ff5500.svg)](package.json)
 [![license](https://img.shields.io/badge/license-MIT-ff5500.svg)](LICENSE)
 
 Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all audio belongs to its uploaders.
@@ -96,9 +96,9 @@ The version in the footer comes from `package.json` at build time (see `src/lib/
 
 ## Changelog
 
-### 0.3.0
+### 0.2.2
 
-**Playback that survives the browser, and the features a player needs.**
+**Playback that survives the browser, and the features a player needs.** Patch bump from 0.2.1 — versions go 0.2.2 → 0.2.3 → … → 0.2.9 → 0.3.0.
 
 - **Fixed: “it says it's playing but there's no sound, until I refresh”.** Browsers refuse audio that starts without a user gesture; `play()` failed, the rejection was swallowed, and the player sat at *paused* looking broken. The player now detects the autoplay block, says **“Press play to start audio”**, and the very next tap or keypress anywhere resumes — no reload.
 - **Fixed: streams that silently stall.** If a stream stops advancing without firing `error` (a dead CDN connection), a watchdog switches to the next source after 15 s instead of spinning forever.
