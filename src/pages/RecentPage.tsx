@@ -7,8 +7,11 @@ import TrackRow from '../components/TrackRow';
 import { toast } from '../lib/toast';
 
 /**
- * Every track you have played, newest first — the page "Recently played → See
- * all" should have always opened (it used to send you to /likes).
+ * Every track you have played, newest first.
+ *
+ * This doubles as the "already on this device" list, so it is searchable —
+ * type a few letters of a title or artist and the list narrows. Before, finding
+ * a song you had played an hour ago meant scrolling.
  */
 export default function RecentPage() {
   const { playQueue, source, status, toggle, shuffle, toggleShuffle } = usePlayer();
@@ -17,8 +20,17 @@ export default function RecentPage() {
 
   useEffect(() => onLocalLibraryChange(() => setTick((t) => t + 1)), []);
 
-  const recent = useMemo(() => getRecentlyPlayed(), [tick]);
-  const totalDuration = recent.reduce((sum, t) => sum + (typeof t.duration === 'number' ? t.duration : 0), 0);
+  const [query, setQuery] = useState('');
+  const all = useMemo(() => getRecentlyPlayed(), [tick]);
+  const recent = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return all;
+    return all.filter((t) => {
+      const hay = `${t.title} ${t.user?.username ?? ''} ${t.genre ?? ''}`.toLowerCase();
+      return q.split(/\s+/).every((word) => hay.includes(word));
+    });
+  }, [all, query]);
+  const totalDuration = all.reduce((sum, t) => sum + (typeof t.duration === 'number' ? t.duration : 0), 0);
   const isThisList = source?.type === 'tracks' && source.title === 'Recently played';
   const isPlaying = isThisList && status === 'playing';
 
@@ -42,8 +54,8 @@ export default function RecentPage() {
       <header className="likes-head">
         <h1>Recently played</h1>
         <p className="likes-sub">
-          {recent.length} track{recent.length === 1 ? '' : 's'}
-          {recent.length > 0 && <> · {fmtTotalDuration(totalDuration)}</>}
+          {query ? `${recent.length} of ${all.length}` : all.length} track{all.length === 1 ? '' : 's'}
+          {all.length > 0 && <> · {fmtTotalDuration(totalDuration)}</>}
         </p>
         <div className="likes-actions">
           <button className="likes-play" onClick={playAll} disabled={recent.length === 0} aria-label={isPlaying ? 'Pause' : 'Play'}>
@@ -57,11 +69,36 @@ export default function RecentPage() {
         </div>
       </header>
 
-      {recent.length === 0 ? (
+      {all.length > 0 && (
+        <label className="recent-search">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <circle cx="7" cy="7" r="5.2" stroke="currentColor" strokeWidth="1.6" />
+            <path d="m11.2 11.2 3.4 3.4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          </svg>
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search what you've played…"
+            aria-label="Search recently played"
+            spellCheck={false}
+          />
+          {query && (
+            <button className="linkish" onClick={() => setQuery('')}>Clear</button>
+          )}
+        </label>
+      )}
+
+      {all.length === 0 ? (
         <div className="empty-panel">
           <h2>Nothing played yet</h2>
           <p>Play a track and it shows up here — newest first, ready to replay.</p>
           <a className="btn btn-orange-solid btn-sm" href="/search">Find something to play</a>
+        </div>
+      ) : recent.length === 0 ? (
+        <div className="empty-panel">
+          <h2>Nothing matches “{query}”</h2>
+          <p>Try a shorter word — this searches titles, artists and genres.</p>
         </div>
       ) : (
         <div className="track-list">
@@ -77,7 +114,7 @@ export default function RecentPage() {
         </div>
       )}
       <p className="list-note">
-        History is kept in this browser.{' '}
+        History is kept in this browser and is what Offline Play draws from.{' '}
         <button className="linkish" onClick={() => toast('Clearing history lands in a later update — your likes and playlists are never touched.')}>
           About history
         </button>

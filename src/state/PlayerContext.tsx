@@ -53,6 +53,8 @@ interface PlayerContextValue {
   /** pitch follows speed, like CapCut's "change audio pitch" (default on) */
   pitchFollowsSpeed: boolean;
   setPitchFollowsSpeed: (v: boolean) => void;
+  /** speed remembered per track id; anything not listed plays at 1× */
+  trackSpeeds: Record<string, number>;
   muted: boolean;
   shuffle: boolean;
   repeat: RepeatMode;
@@ -198,12 +200,33 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     return Number.isFinite(v) && v >= 0 && v <= 1 ? v : 0.5;
   });
   const [muted, setMuted] = useState<boolean>(() => readString('muted') === '1');
-  const [speed, setSpeedState] = useState<number>(() => {
-    const raw = readString('speed');
-    const v = raw === null ? NaN : Number(raw);
-    // 0.1×–10× is the whole range, and it survives a reload
-    return Number.isFinite(v) && v >= 0.1 && v <= 10 ? v : 1;
+  /**
+   * Speed is a property of a *track*, not of the player.
+   *
+   * Slowing down one song to learn it must not slow down everything after it:
+   * the map below remembers the rate for each track id, and a track that has
+   * never been touched plays at 1×. `speed` is the rate of whatever is playing.
+   */
+  const [trackSpeeds, setTrackSpeeds] = useState<Record<string, number>>(() => {
+    const raw = readString('track_speeds');
+    if (!raw) {
+      // migrate the old global setting: it applied to whatever was playing
+      const old = Number(readString('speed'));
+      return Number.isFinite(old) && old >= 0.1 && old <= 10 && old !== 1 ? { global: old } : {};
+    }
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      const out: Record<string, number> = {};
+      for (const [id, v] of Object.entries(parsed ?? {})) {
+        const n = Number(v);
+        if (Number.isFinite(n) && n >= 0.1 && n <= 10) out[id] = n;
+      }
+      return out;
+    } catch {
+      return {};
+    }
   });
+  const [speed, setSpeedState] = useState<number>(1);
   // Pitch follows speed by default: 1.5× is higher and chipmunk-ish, 0.75× is
   // deeper — the way a tape or CapCut's pitch option behaves. Turn it off to
   // keep voices natural (browser pitch-preservation).
@@ -219,6 +242,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [source, setSource] = useState<PlaySource | null>(null);
   const [upNext, setUpNextState] = useState<SCTrack[]>(() => getUpNext());
   const [resumedFrom, setResumedFrom] = useState<number | null>(null);
+  const currentRef = useRef<SCTrack | null>(null);
+  currentRef.current = current;
   const upNextRef = useRef(upNext);
   upNextRef.current = upNext;
   const resumeAppliedRef = useRef(false);
@@ -899,13 +924,30 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  /** Playback rate, 0.1×–10× in 0.05 steps. */
-  const setSpeed = useCallback((v: number) => {
-    if (!Number.isFinite(v)) return;
-    const clamped = Math.round(Math.max(0.1, Math.min(10, v)) * 20) / 20;
-    setSpeedState(clamped);
-    writeString('speed', String(clamped));
-  }, []);
+  /**
+   * Set the rate for the track that is playing (0.1×–10×, 0.05 steps). Other
+   * tracks keep their own rate, and new ones start at 1×.
+   */
+  const setSpeed = useCallback(
+    (v: number) => {
+      if (!Number.isFinite(v)) return;
+      const clamped = Math.round(Math.max(0.1, Math.min(10, v)) * 20) / 20;
+      setSpeedState(clamped);
+      setTrackSpeeds((prev) => {
+        const next = { ...prev };
+        const key = currentRef.current ? String(currentRef.current.id) : 'global';
+        if (Math.abs(clamped - 1) < 0.001) delete next[key];
+        else next[key] = clamped;
+        try {
+          writeString('track_speeds', JSON.stringify(next));
+        } catch {
+          /* storage full — the rate still applies to this session */
+        }
+        return next;
+      });
+    },
+    [],
+  );
 
   const setPitchFollowsSpeed = useCallback((v: boolean) => {
     setPitchFollowsSpeedState(v);
@@ -961,6 +1003,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     withPitch.preservesPitch = keepPitch;
     withPitch.mozPreservesPitch = keepPitch;
   }, [audio, speed, current, pitchFollowsSpeed]);
+
+  // A new track brings its own rate: 1× unless it was changed before.
+  useEffect(() => {
+    if (!current) return;
+    const own = trackSpeeds[String(current.id)] ?? trackSpeeds.global ?? 1;
+    setSpeedState(own);
+    // deliberately only when the track changes — editing the map for the
+    // current track must not fight the audio element
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current?.id]);
 
   // release the object URL / hls instance when the app unmounts
   useEffect(
@@ -1195,6 +1247,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     seekTo,
     setVolume,
     setSpeed,
+    trackSpeeds,
     pitchFollowsSpeed,
     setPitchFollowsSpeed,
     toggleMute,

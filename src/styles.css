@@ -492,7 +492,14 @@ body.has-player .footer { margin-bottom: 64px; }
 /* ------------------------------------------------------------
    Settings modal
    ------------------------------------------------------------ */
-.modal-overlay { position: fixed; inset: 0; z-index: 500; background: rgba(0, 0, 0, 0.66); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); display: flex; align-items: flex-start; justify-content: center; padding: 5vh 16px 16px; }
+.modal-overlay {
+  position: fixed; inset: 0; z-index: 500; background: rgba(0, 0, 0, 0.66);
+  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+  display: flex; align-items: flex-start; justify-content: center;
+  /* never open underneath the player bar (or the phone tab bar) */
+  padding: 5vh 16px calc(var(--playerbar-h, 64px) + var(--tabbar-h, 0px) + 16px);
+  overflow-y: auto; overscroll-behavior: contain;
+}
 .modal { background: var(--bg); border-radius: var(--radius-lg); width: min(560px, 100%); max-height: 86vh; overflow: auto; box-shadow: var(--shadow-pop); }
 .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 22px; border-bottom: 1px solid var(--border-soft); position: sticky; top: 0; background: var(--bg); z-index: 1; }
 .modal-head h2 { margin: 0; font-size: 17px; font-weight: 800; }
@@ -2356,3 +2363,48 @@ body:not(.has-player) .footer { padding-bottom: 24px; }
 .pb-icon:focus:not(:focus-visible),
 .track-action:focus:not(:focus-visible),
 .waveform:focus { outline: none; }
+
+/* ==========================================================================
+   v0.3.0 — selection, dialog clearance, search in recent
+   ========================================================================== */
+
+/* Dragging a page should scroll or scrub, never paint a text selection. Text
+   is selectable in inputs, textareas and the raw-playlist box — everywhere
+   else it is chrome, and a highlight there only ever looks like a bug. */
+body { -webkit-user-select: none; user-select: none; }
+input, textarea, .raw-box, [contenteditable="true"] {
+  -webkit-user-select: text; user-select: text;
+}
+::selection { background: rgba(255, 85, 0, .22); }
+input::selection, textarea::selection, .raw-box::selection { background: rgba(255, 85, 0, .35); }
+
+/* a dialog that is taller than the screen scrolls inside itself */
+.modal { max-height: min(86vh, calc(100dvh - var(--playerbar-h, 64px) - var(--tabbar-h, 0px) - 40px)); }
+@media (max-width: 1023px) {
+  .modal-overlay { padding: 0 0 calc(var(--tabbar-h, 56px) + 8px); }
+  .modal, .modal-sm { max-height: calc(100dvh - var(--tabbar-h, 56px) - 8px); }
+}
+
+/* ---- per-track speed chip ---- */
+.track-speed-pill {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 1px 6px; margin-left: 6px; border-radius: 999px;
+  background: var(--orange-tint); color: var(--orange);
+  font-size: 10.5px; font-weight: 800; font-variant-numeric: tabular-nums;
+  vertical-align: 1px;
+}
+.speed-per-track-note {
+  margin: 8px 0 0; font-size: 11px; line-height: 1.5; color: var(--text-faint);
+}
+
+/* ---- search inside recent ---- */
+.recent-search {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0 0 12px; padding: 8px 12px;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--panel);
+}
+.recent-search input {
+  flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text);
+  font-size: 13.5px; outline: none;
+}
+.recent-search svg { color: var(--text-faint); flex: 0 0 auto; }

@@ -2,7 +2,7 @@
 
 **Just Another Copy of Sweden's Soundcloud** — paste a public SoundCloud profile or playlist URL and stream what they publish, straight from SoundCloud's own CDN.
 
-[![version](https://img.shields.io/badge/version-0.2.9-ff5500.svg)](package.json)
+[![version](https://img.shields.io/badge/version-0.3.0-ff5500.svg)](package.json)
 [![license](https://img.shields.io/badge/license-MIT-ff5500.svg)](LICENSE)
 
 Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all audio belongs to its uploaders.
@@ -114,6 +114,20 @@ Settings, **About**: version and build timestamp of the running build, GitHub li
 The version in the footer comes from `package.json` at build time (see `src/lib/buildInfo.ts`) — if the live site shows an older number, the deploy is stale, not the code.
 
 ## Changelog
+
+### 0.3.0
+
+**Every link loads, on every device — plus per-song speed and real JACoS share links.**
+
+- **The link bug, found.** `vite.config.ts` used `base: './'`, so the bundle was referenced as `./assets/index-<hash>.js`. A refresh on `/playlist/tests` resolves that against `/playlist/`, asks for `/playlist/assets/index-<hash>.js`, and `_redirects` answers *HTML* with a 200 — the script never runs and the page stays empty. Client-side navigation reused the already-loaded bundle, which is exactly why a link "worked until you refreshed". Base is now `/`, asset paths are absolute, and the service worker no longer treats an HTML answer for an asset as the app shell.
+- **Speed belongs to the song.** Slowing one track down no longer slows down everything after it: the rate is stored per track id (`track_speeds`), a new track starts at 1×, and the speed popover says so. Existing global speeds migrate.
+- **Nothing is selectable.** `user-select: none` on the page, text selection kept only in inputs, textareas and the raw-playlist box — dragging never leaves a highlight behind.
+- **Dialogs open above the player.** Overlays reserve the player bar's height (and the phone tab bar's), so "Add to playlist" is never cut off at the bottom.
+- **Recently played is searchable** — title, artist and genre, word by word — since it doubles as the list of what's already on the device.
+- **Copy link copies JACoS links** — `/<artist>/<track>` for tracks, `/soundcloud/<artist>` for artists — not SoundCloud's.
+- **`/playlist/<slug>/raw` survives an empty clipboard**: textarea + `execCommand` fallback.
+- Accounts were reset at the owner's request: the database holds a fresh `@buffer` and `@testacc`, all old identities/libraries removed. The 31-track "Fork of gothangelz" playlist that was published as `buffer` is preserved as raw text in `docs/raw-buffer-playlist.txt` — paste it into **New playlist → Dev mode** to rebuild it exactly.
+- Version 0.3.0.
 
 ### 0.2.9
 

@@ -153,8 +153,9 @@ export default function UserPage({ permalink }: { permalink: string }) {
 
   const copyProfile = async () => {
     try {
-      await navigator.clipboard.writeText(user.permalink_url);
-      toast('Profile link copied.');
+      // the JACoS address for this artist, not the SoundCloud one
+      await navigator.clipboard.writeText(`${window.location.origin}/soundcloud/${encodeURIComponent(user.permalink)}`);
+      toast('JACo’s link copied.');
     } catch {
       toast('Could not copy to clipboard.');
     }
