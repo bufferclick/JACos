@@ -116,6 +116,15 @@ export default function TopNav() {
           </form>
 
           <div className="topnav-right">
+            {signedIn && me ? (
+              <a className="btn btn-orange-solid btn-sm topnav-upload" href="/upload" title="Upload a song to JACo’s">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M8 11V2.6M4.8 5.8 8 2.6l3.2 3.2" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M2.4 11.2v1.6c0 .6.5 1.1 1.1 1.1h9c.6 0 1.1-.5 1.1-1.1v-1.6" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+                </svg>
+                <span>Upload</span>
+              </a>
+            ) : null}
             {signedIn && me ? <NotificationsBell /> : null}
             {signedIn && me ? (
               <AccountMenu />

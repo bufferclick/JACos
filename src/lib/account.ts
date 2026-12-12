@@ -331,6 +331,43 @@ export function keepLocalLibraryForAccount(): void {
   }
 }
 
+/**
+ * Erase everything this device holds for one account (and for whoever is on
+ * screen), then start it empty.
+ *
+ * Reset used to delete three literal keys, so the per-account snapshot — which
+ * is what the lists actually read — kept its copy and quietly restored the
+ * likes and the play history seconds later. This clears the live keys, the
+ * parked snapshot for every account name, and the cached audio bookkeeping.
+ */
+export function eraseLocalLibraryFor(owner: string | null, opts: { allAccounts?: boolean } = {}): void {
+  const names = new Set<string>([owner ? normalizeUsername(owner) : GUEST, activeSnapshot.current]);
+  if (opts.allAccounts) {
+    try {
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const key = localStorage.key(i);
+        if (key?.startsWith('jacos:snapshot:')) names.add(key.slice('jacos:snapshot:'.length));
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  for (const name of names) {
+    try {
+      localStorage.setItem(snapshotKey(name), JSON.stringify({}));
+    } catch {
+      /* ignore */
+    }
+  }
+  applyLibrary(null);
+  // per-track marks are keyed by track id, so they are the same storage for
+  // every account on this device; reset clears them for the account that asked
+  if (owner) {
+    activeSnapshot.current = normalizeUsername(owner);
+  }
+  window.dispatchEvent(new CustomEvent('jacos:library-changed'));
+}
+
 /** The owner whose library is currently on screen (for debugging/UI). */
 export function activeLibraryOwner(): string {
   return activeSnapshot.current;
@@ -367,7 +404,27 @@ const KNOWN_KEY = 'known_accounts';
  * parked under `guest` and comes back when you sign out. Merging is the only
  * operation that copies data between them, and it is always explicit.
  */
-const SNAPSHOT_KEYS = ['liked_tracks', 'local_playlists', 'recently_played', 'recent', 'resume', 'resume_on', 'up_next'];
+/**
+ * Everything that belongs to a person's library. If a key is missing here it
+ * survives a reset and leaks into the next account — which is exactly how a
+ * "reset" account came back with its likes and its most-played.
+ */
+const SNAPSHOT_KEYS = [
+  'liked_tracks',
+  'liked',            // legacy likes key, still read by the migration
+  'local_playlists',
+  'recently_played',
+  'recent_tracks',
+  'recent',
+  'resume',
+  'resume_on',
+  'up_next',
+  'play_counts',
+  'track_speeds',
+  'track_effects',
+  'speed',
+  'offline',          // pinned Offline Play entries
+];
 const GUEST = '__guest';
 const activeSnapshot = { current: GUEST };
 

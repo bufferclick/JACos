@@ -3,7 +3,7 @@ import { getPublicProfile, type RemoteProfile, pullLibrary, updateProfile } from
 import { currentUsername, isSignedIn } from '../lib/account';
 import { getPublicPlaylist } from '../lib/publicPlaylists';
 import { getLocalPlaylist } from '../lib/localLibrary';
-import { useDocumentTitle, navigate, soundcloudArtistPath, soundcloudTrackPath } from '../lib/router';
+import { useDocumentTitle, navigate, openProfileSettings, soundcloudArtistPath, soundcloudTrackPath } from '../lib/router';
 import { toast } from '../lib/toast';
 import { fmtFullCount } from '../lib/format';
 import { artwork, type SCTrack } from '../lib/soundcloud';
@@ -248,8 +248,10 @@ export default function AccountPage({ username }: { username: string }) {
           <div className="account-actions">
             {isMe ? (
               <>
-                <button className="btn btn-outline btn-sm" onClick={() => setEditing((v) => !v)}>
-                  {editing ? 'Cancel' : 'Edit profile'}
+                {/* the same editor as Settings → Profile: one place to change
+                    name, bio, picture and the danger zone */}
+                <button className="btn btn-outline btn-sm" onClick={() => openProfileSettings()}>
+                  Edit profile
                 </button>
                 <button className="btn btn-ghost btn-sm" onClick={() => void copyLink()}>Copy profile link</button>
                 <a className="btn btn-orange-solid btn-sm" href="/upload">+ Upload a song</a>

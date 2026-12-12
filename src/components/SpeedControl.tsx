@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePlayer } from '../state/PlayerContext';
-import { DEFAULT_EFFECTS, isNeutral } from '../lib/audioEffects';
+import { DEFAULT_EFFECTS, MAX_BASS, MAX_REVERB, isNeutral } from '../lib/audioEffects';
 
 /**
  * Playback speed with a custom value, 0.1× to 10×.
@@ -149,12 +149,16 @@ export default function SpeedControl({
               <input
                 type="range"
                 min={0}
-                max={24}
+                max={MAX_BASS}
                 step={1}
                 value={effects.bass}
                 onChange={(e) => setEffects({ bass: Number(e.target.value) })}
                 aria-label="Bass boost"
+                list="bass-marks"
               />
+              <datalist id="bass-marks">
+                <option value="0" /><option value="24" /><option value="60" /><option value="150" />
+              </datalist>
             </label>
             <label className="fx-knob">
               <span className="fx-label">
@@ -163,7 +167,7 @@ export default function SpeedControl({
               <input
                 type="range"
                 min={0}
-                max={100}
+                max={MAX_REVERB}
                 step={5}
                 value={effects.reverb}
                 onChange={(e) => setEffects({ reverb: Number(e.target.value) })}
@@ -171,7 +175,8 @@ export default function SpeedControl({
               />
             </label>
             <p className="fx-hint">
-              Saved for <strong>this song</strong>, like the speed. Downloads can include it — “Custom download”.
+              Bass up to <strong>+150 dB</strong>, reverb up to <strong>500 %</strong>. Saved for{' '}
+              <strong>this song</strong>, like the speed — and “Custom download” bakes it into the file.
             </p>
           </div>
 

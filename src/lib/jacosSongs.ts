@@ -180,24 +180,30 @@ export async function uploadSong(
   const path = `${session.user.id}/${crypto.randomUUID()}.${ext}`;
 
   // XHR, not fetch: progress needs `upload.onprogress`.
+  //
+  // The storage API's standard upload is **multipart** (`cacheControl` + the
+  // file in an unnamed part). Posting the raw File — which is what this used to
+  // do — is the resumable path and answers 400, which is exactly the "Upload
+  // failed (400)" that greeted the first real upload.
   const put = await new Promise<{ ok: boolean; status: number; text: string }>((resolve) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `${STORAGE_UPLOAD}/${path}`);
     xhr.setRequestHeader('apikey', SUPABASE_KEY);
     xhr.setRequestHeader('authorization', `Bearer ${session.access_token}`);
-    xhr.setRequestHeader('x-upsert', 'false');
-    xhr.setRequestHeader('cache-control', 'max-age=31536000');
+    xhr.setRequestHeader('x-upsert', 'true');
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total);
     };
     xhr.onload = () => resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, text: xhr.responseText });
     xhr.onerror = () => resolve({ ok: false, status: 0, text: 'network error' });
-    // The storage API wants the raw object, not multipart: send the File itself.
-    xhr.send(file);
+    const form = new FormData();
+    form.append('cacheControl', '31536000');
+    form.append('', file, file.name || `song.${ext}`);
+    xhr.send(form);
   });
 
   if (!put.ok) {
-    return { ok: false, error: put.status === 413 ? 'That file is too big (max 50 MB).' : `Upload failed (${put.status || 'network'}).` };
+    return { ok: false, error: storageError(put.status, put.text) };
   }
 
   try {
@@ -231,6 +237,22 @@ export async function uploadSong(
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : 'Could not submit the song.' };
   }
+}
+
+/** Turn a storage failure into words, because "failed (400)" fixes nothing. */
+function storageError(status: number, body: string): string {
+  let detail = body;
+  try {
+    const parsed = JSON.parse(body) as { message?: string; error?: string };
+    detail = parsed.message ?? parsed.error ?? body;
+  } catch {
+    /* plain text */
+  }
+  if (status === 413) return 'That file is too big (the limit is 50 MB).';
+  if (status === 401 || status === 403) return 'The upload was refused — sign in again and retry.';
+  if (/bucket not found/i.test(detail)) return 'The audio bucket is missing on the server.';
+  if (/mime/i.test(detail)) return `That file type is not allowed (${detail}).`;
+  return `Upload failed (${status || 'network'})${detail ? `: ${detail.slice(0, 140)}` : ''}`;
 }
 
 /* ------------------------------------------------------------- moderation */

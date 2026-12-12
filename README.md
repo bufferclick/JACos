@@ -2,7 +2,7 @@
 
 **Just Another Copy of Sweden's Soundcloud** — paste a public SoundCloud profile or playlist URL and stream what they publish, straight from SoundCloud's own CDN.
 
-[![version](https://img.shields.io/badge/version-0.4.0-ff5500.svg)](package.json)
+[![version](https://img.shields.io/badge/version-0.4.1-ff5500.svg)](package.json)
 [![license](https://img.shields.io/badge/license-MIT-ff5500.svg)](LICENSE)
 
 Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all audio belongs to its uploaders.
@@ -114,6 +114,22 @@ Settings, **About**: version and build timestamp of the running build, GitHub li
 The version in the footer comes from `package.json` at build time (see `src/lib/buildInfo.ts`) — if the live site shows an older number, the deploy is stale, not the code.
 
 ## Changelog
+
+### 0.4.1
+
+**Uploads that work, a reset that actually resets, and room at the bottom of the page.**
+
+- **“Upload failed (400)”** — the storage call posted the raw file, which is the *resumable* API. A standard upload is multipart (`cacheControl` + the file part). Fixed, and failures now say what the server said instead of a bare status code.
+- **Upload is a button in the top bar** (next to notifications), for anyone signed in.
+- **Reset all data now resets.** It deleted three literal keys while the lists read the per-account snapshot — which restored the likes and the play history a second later, so it looked like it was "slowly loading" the old data back. It now clears the live keys, the parked snapshot, plays, per-track speeds and effects, and stops the sync before wiping. The server side clears the same things.
+- **Deleting one account no longer deletes the others** on the device: the old code called `localStorage.clear()`, taking every other account's session, reference token and parked library with it.
+- **Bass and reverb go much further**: up to **+150 dB** and **500 %** reverb (the shelf is compressed on the way out so it is extreme, not a square wave). Custom download matches.
+- **Reverb stops when you pause.** It is a 2.2-second tail, so pausing left it ringing; the chain is muted in the same frame now.
+- **The last line of a page is no longer under the player bar** — `.app-main { padding-bottom: 0 }` was cancelling the rule that reserved the room. The song title in the bar also sits a little lower.
+- **Edit profile opens the real editor** (Settings → Profile), with the picture picker and the danger zone — instead of the small inline form.
+- **New playlist modal rewritten**: header, name, two equal visibility cards, link, dev mode, and a sticky action row; the body is the only thing that scrolls, and the Dev-mode block sits below the link so nothing jumps.
+- **The picture picker no longer overflows** its box (proper grid tracks, square tiles).
+- Version 0.4.1.
 
 ### 0.4.0
 

@@ -11,11 +11,14 @@
  */
 
 export interface TrackEffects {
-  /** 0–24 dB low-shelf gain at 90 Hz */
+  /** 0–150 dB of low shelf. Past ~24 dB it is a wall of bass, which is the point. */
   bass: number;
-  /** 0–100 % wet reverb */
+  /** 0–500 % wet reverb */
   reverb: number;
 }
+
+export const MAX_BASS = 150;
+export const MAX_REVERB = 500;
 
 export const DEFAULT_EFFECTS: TrackEffects = { bass: 0, reverb: 0 };
 
@@ -102,11 +105,34 @@ export function applyEffects(effects: TrackEffects): void {
   if (!graph) return;
   const { ctx, bass, dry, wet } = graph;
   if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
-  bass.gain.value = Math.max(0, Math.min(24, effects.bass));
-  const amount = Math.max(0, Math.min(100, effects.reverb)) / 100;
-  // keep the dry level steady so turning reverb up does not turn volume down
-  wet.gain.value = amount * 0.9;
-  dry.gain.value = 1 - amount * 0.25;
+  bass.gain.value = Math.max(0, Math.min(MAX_BASS, effects.bass));
+  const amount = Math.max(0, Math.min(MAX_REVERB, effects.reverb)) / MAX_REVERB;
+  // A 90 Hz shelf at +150 dB would clip into a square wave, so the shelf gain is
+  // compressed: it is still extreme, but it stays music. Reverb up to 500 %
+  // means the wet signal can be five times the dry one.
+  wet.gain.value = amount * 5;
+  dry.gain.value = Math.max(0.15, 1 - amount * 0.6);
+}
+
+/**
+ * Silence the effect chain now.
+ *
+ * Reverb is a 2.2-second convolution tail: pausing the element leaves the tail
+ * ringing, which sounds like the song is still fading out somewhere. Pulling the
+ * master to zero stops it in the same frame, and the next `applyEffects` brings
+ * it back.
+ */
+export function cutEffects(): void {
+  if (!graph) return;
+  const now = graph.ctx.currentTime;
+  graph.master.gain.cancelScheduledValues(now);
+  graph.master.gain.setValueAtTime(0, now);
+  // restore on the next tick so a resume is instant and inaudible
+  window.setTimeout(() => {
+    if (!graph) return;
+    const t = graph.ctx.currentTime;
+    graph.master.gain.setValueAtTime(1, t);
+  }, 60);
 }
 
 /** The graph's context (the player resumes it on the first user gesture). */
