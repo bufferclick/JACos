@@ -2,7 +2,7 @@
 
 **Just Another Copy of Sweden's Soundcloud** — paste a public SoundCloud profile or playlist URL and stream what they publish, straight from SoundCloud's own CDN.
 
-[![version](https://img.shields.io/badge/version-0.3.0-ff5500.svg)](package.json)
+[![version](https://img.shields.io/badge/version-0.3.1-ff5500.svg)](package.json)
 [![license](https://img.shields.io/badge/license-MIT-ff5500.svg)](LICENSE)
 
 Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all audio belongs to its uploaders.
@@ -114,6 +114,17 @@ Settings, **About**: version and build timestamp of the running build, GitHub li
 The version in the footer comes from `package.json` at build time (see `src/lib/buildInfo.ts`) — if the live site shows an older number, the deploy is stale, not the code.
 
 ## Changelog
+
+### 0.3.1
+
+**Resume where you were, readable rows, and a stream that gives up instead of hanging.**
+
+- **Refreshing restores the playhead.** The bar now reads `0:43` and the slider sits at `0:43` immediately after a refresh — the audio is attached paused and seeked, instead of only remembering "jump here if you press play". Positions are also re-applied once the element knows its duration, because HLS and freshly-attached blobs ignore the first seek.
+- **A stream that never starts now says so.** An HLS source was treated as good as soon as its *manifest* parsed; if the downloader then found no playable level, nothing failed and playback hung. Now a parsed manifest with no level buffering within ~6 seconds is a dead source: it is skipped and the next one gets a turn, so "tried 2 of 2" ends with a real error instead of silence.
+- **The run time is beside the waveform, not on top of it** — the bars used to cover it.
+- **Profile stats are links**: Plays opens `/<you>/most-played`, Likes and Playlists jump to their tab on the profile.
+- **The playlist Link field works.** The prefix was the whole domain and squeezed the slug input to nothing; it is now just `/playlist/`, the input flexes, and the Dev mode block sits *below* the link choice so turning it on no longer pushes the field out of view.
+- Version 0.3.1.
 
 ### 0.3.0
 

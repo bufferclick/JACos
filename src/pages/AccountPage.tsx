@@ -160,10 +160,33 @@ export default function AccountPage({ username }: { username: string }) {
             {!profile.is_public && <span className="account-private"> · private</span>}
           </p>
           {profile.bio && <p className="account-bio">{profile.bio}</p>}
+          {/* each stat is a link to the page that shows that thing — Plays →
+              most played, Likes → likes, Playlists → playlists */}
           <dl className="account-stats">
-            <div><dt>Plays</dt><dd>{fmtFullCount(plays)}</dd></div>
-            <div><dt>Likes</dt><dd>{fmtFullCount(profile.track_count)}</dd></div>
-            <div><dt>Playlists</dt><dd>{fmtFullCount(profile.playlist_count)}</dd></div>
+            <div>
+              <dt>Plays</dt>
+              <dd>
+                <a className="stat-link" href={`/${encodeURIComponent(profile.username)}/most-played`} title="See every track and its play count">
+                  {fmtFullCount(plays)}
+                </a>
+              </dd>
+            </div>
+            <div>
+              <dt>Likes</dt>
+              <dd>
+                <a className="stat-link" href="#likes" onClick={(e) => { e.preventDefault(); setTab('likes'); scrollToSection('account-library'); }} title="See the liked tracks">
+                  {fmtFullCount(profile.track_count)}
+                </a>
+              </dd>
+            </div>
+            <div>
+              <dt>Playlists</dt>
+              <dd>
+                <a className="stat-link" href="#playlists" onClick={(e) => { e.preventDefault(); setTab('playlists'); scrollToSection('account-library'); }} title="See the playlists">
+                  {fmtFullCount(profile.playlist_count)}
+                </a>
+              </dd>
+            </div>
           </dl>
           {isMe && (
             <div className="account-actions">
@@ -256,7 +279,7 @@ export default function AccountPage({ username }: { username: string }) {
 
       {/* ---------------- library ---------------- */}
       {isMe ? (
-        <section className="account-section" aria-label="Your library">
+        <section className="account-section" id="account-library" aria-label="Your library">
           <div className="tabs" role="tablist">
             <button role="tab" aria-selected={tab === 'likes'} className={`tab${tab === 'likes' ? ' is-active' : ''}`} onClick={() => setTab('likes')}>
               Likes <span className="tab-count">{library?.likes?.length ?? profile.track_count}</span>
@@ -327,6 +350,10 @@ export default function AccountPage({ username }: { username: string }) {
       )}
     </div>
   );
+
+  function scrollToSection(id: string): void {
+    window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
+  }
 
   async function copyLink(): Promise<void> {
     try {

@@ -64,6 +64,8 @@ interface PlayerContextValue {
   upNext: SCTrack[];
   /** a resumable spot was restored from the last visit */
   resumedFrom: number | null;
+  /** a restored position that no audio element is attached to yet */
+  pendingStart: number | null;
   playQueue: (tracks: SCTrack[], startIndex: number, source: PlaySource) => void;
   /** play this track right after the current one */
   playNext: (track: SCTrack) => void;
@@ -242,6 +244,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [source, setSource] = useState<PlaySource | null>(null);
   const [upNext, setUpNextState] = useState<SCTrack[]>(() => getUpNext());
   const [resumedFrom, setResumedFrom] = useState<number | null>(null);
+  /** where the playhead should sit once a source is attached */
+  const [pendingStart, setPendingStart] = useState<number | null>(null);
   const currentRef = useRef<SCTrack | null>(null);
   currentRef.current = current;
   const upNextRef = useRef(upNext);
@@ -349,11 +353,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           const { default: HlsJs } = await import('hls.js'); // code-split: only loaded for HLS sources
           if (token !== loadToken.current) throw new Error('superseded');
           if (HlsJs.isSupported()) {
-            const hls = new HlsJs({ enableWorker: true, lowLatencyMode: false });
+            const hls = new HlsJs({
+              enableWorker: true,
+              lowLatencyMode: false,
+              // SoundCloud's HLS is a single quality ladder of short segments;
+              // asking for contiguous buffering avoids the "empty buffer, never
+              // fires canplay" state that some of their playlists land in.
+              backBufferLength: 30,
+            });
             hlsRef.current = hls;
             await new Promise<void>((resolve, reject) => {
               let settled = false;
               let switched = false;
+              let manifestParsed = false;
               const fail = (message: string) => {
                 if (settled) return;
                 settled = true;
@@ -368,22 +380,57 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
                 nextSkip.add(sourceKey);
                 void loadRef.current(track, { skip: nextSkip, attempt: attempt + 1 });
               };
-              hls.on(HlsJs.Events.MANIFEST_PARSED, () => {
+              const parsed = () => {
                 if (settled) return;
                 settled = true;
                 clearTimeout(timer);
                 resolve();
+              };
+              hls.on(HlsJs.Events.MANIFEST_PARSED, () => {
+                manifestParsed = true;
+                // A 2-of-2 attempt used to die here: the manifest parsed, the
+                // downloader then found nothing playable, and nobody was told.
+                // Keep a short leash: if no level is loading shortly after the
+                // manifest, this source is dead and the next one gets a turn.
+                window.setTimeout(() => {
+                  if (settled) return;
+                  if ((hls.currentLevel ?? -1) < 0 && audio.readyState < 2) {
+                    fail('the HLS stream never started buffering');
+                  }
+                }, Math.min(budget, 6_000));
+                parsed();
               });
               hls.on(HlsJs.Events.ERROR, (_evt, data) => {
                 if (!data?.fatal) return;
-                // before playback starts this is just a bad source; afterwards
-                // it means the stream died mid-track — retry on another one.
+                // Before playback this is just a bad source; afterwards it
+                // means the stream died mid-track — retry on a different one.
                 if (!settled) fail(`HLS error: ${data.details ?? 'fatal'}`);
                 else switchToNext();
+              });
+              hls.on(HlsJs.Events.LEVEL_LOADED, () => {
+                // a real segment list arrived; give the element a moment to be
+                // playable instead of trusting manifest-parsed alone
+                window.setTimeout(() => {
+                  if (settled) return;
+                  if (audio.readyState >= 2) parsed();
+                  else if (manifestParsed && (hls.currentLevel ?? -1) < 0) {
+                    fail('the HLS stream has no playable level');
+                  }
+                }, 1_500);
               });
               hls.loadSource(url);
               hls.attachMedia(audio);
             });
+            // hls.js can need a nudge: a paused element with a loaded source
+            // sometimes only reports canplay after an explicit play() attempt.
+            if (audio.readyState < 2) {
+              try {
+                await audio.play();
+                audio.pause();
+              } catch {
+                /* the real play() below decides */
+              }
+            }
             attached = true;
           }
         } catch (err) {
@@ -442,11 +489,26 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         try {
           await audio.play();
           if (typeof opts.startAt === 'number' && opts.startAt > 1) {
+            const at = opts.startAt;
             try {
-              audio.currentTime = opts.startAt;
+              audio.currentTime = at;
             } catch {
               /* seeking before metadata is best-effort */
             }
+            // HLS and freshly-attached blobs often ignore the first seek; set
+            // it again once the element knows its duration, and only if the
+            // user has not already moved the playhead somewhere else.
+            const reapply = () => {
+              if (Math.abs(audio.currentTime - at) > 1.5 && audio.currentTime < 1) {
+                try {
+                  audio.currentTime = at;
+                } catch {
+                  /* ignore */
+                }
+              }
+            };
+            audio.addEventListener('loadedmetadata', reapply, { once: true });
+            window.setTimeout(reapply, 900);
           }
           // playback actually started — remember it for the Library page
           recordPlayedTrack(track);
@@ -834,6 +896,48 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     };
   }, [audio]);
 
+  /**
+   * Attach a track's audio and park the playhead at `at`, without starting
+   * playback. Used when restoring the last session: the element needs a source
+   * for `currentTime` to mean anything, and the bar should show the restored
+   * second immediately.
+   */
+  const primeAt = useCallback(
+    async (track: SCTrack, at: number) => {
+      try {
+        const chain = await buildAudioChain(track).catch(() => []);
+        const cached = await getCachedAudio(track.id).catch(() => null);
+        releaseSource();
+        if (cached) {
+          const url = URL.createObjectURL(cached);
+          objectUrlRef.current = url;
+          audio.src = url;
+        } else if (chain[0]) {
+          const url = await chain[0].resolveUrl();
+          audio.src = url;
+        } else {
+          // no source yet: show the restored second anyway, so the UI is right
+          setPendingStart(at);
+          return;
+        }
+        audio.load();
+        const apply = () => {
+          try {
+            audio.currentTime = Math.min(at, Math.max(0, (audio.duration || Infinity) - 0.5));
+          } catch {
+            /* duration not known yet — the loadedmetadata retry will fix it */
+          }
+        };
+        if (audio.readyState >= 1) apply();
+        else audio.addEventListener('loadedmetadata', apply, { once: true });
+        setPendingStart(null);
+      } catch {
+        /* restoring is a convenience, never a reason to fail the boot */
+      }
+    },
+    [audio, releaseSource],
+  );
+
   /** Offer the last session's track again — paused, at the saved second. */
   const resumeLastSession = useCallback(async () => {
     if (resumeAppliedRef.current) return;
@@ -852,10 +956,18 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       currentTrackRef.current = track;
       setDuration(Number.isFinite(entry.duration) && entry.duration > 0 ? entry.duration : (track.duration || 0) / 1000);
       setStatus('paused');
-      setResumedFrom(entry.position);
+      // The playhead is put back **now**, not on the next press: after a
+      // refresh the bar must already read 0:43 and the slider must already sit
+      // at 0:43. `startAt` only recorded where to jump *if* playback started,
+      // which is why a restored session looked like it had forgotten.
+      const at = Math.max(0, entry.position);
+      setResumedFrom(at);
+      setPendingStart(at);
       setQueue([track]);
       setIndex(0);
       setSource({ type: 'single', title: 'Resumed' });
+      // load the audio (paused) so seeking and the duration are real
+      void primeAt(track, at);
     } catch {
       /* offline, or the track is gone — resuming is a convenience, never a
          reason to fail the boot */
@@ -1234,6 +1346,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     source,
     upNext,
     resumedFrom,
+    pendingStart,
     playQueue,
     playNext,
     addToQueue,
