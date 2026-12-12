@@ -223,6 +223,39 @@ export async function onRequestGet(context: PagesEventContext<Env>): Promise<Res
   const path = url.searchParams.get('path') ?? '';
 
   // ---- health probe: the SPA uses this to tell "no bridge" from "bad bridge"
+  // ---- diagnostics: run three real upstream calls and report each one.
+  //      Turns "it errors sometimes" into a one-tap answer from Settings.
+  if (url.searchParams.get('diag') === '1' && !path) {
+    const checks: { name: string; ok: boolean; status: number; detail: string }[] = [];
+    const run = async (name: string, target: string, params: URLSearchParams) => {
+      const r = await scFetch(target, params, env);
+      let detail = '';
+      if (r.status < 200 || r.status >= 300) {
+        try {
+          detail = (JSON.parse(r.body) as { message?: string }).message ?? '';
+        } catch {
+          detail = r.body.slice(0, 160);
+        }
+      }
+      checks.push({ name, ok: r.status >= 200 && r.status < 300, status: r.status, detail });
+    };
+    try {
+      await getClientId(true, env);
+      await run('search', `${API}/search/tracks`, new URLSearchParams({ q: 'harvey', limit: '1' }));
+      await run('resolve user', `${API}/resolve`, new URLSearchParams({ url: 'https://soundcloud.com/soundcloud' }));
+      await run('track', `${API}/tracks/1`, new URLSearchParams());
+    } catch (err) {
+      return new Response(
+        JSON.stringify({ bridge: 'jacos', ok: false, message: `client_id failed: ${(err as Error).message ?? err}`, checks }),
+        { status: 200, headers: jsonHeaders() },
+      );
+    }
+    return new Response(JSON.stringify({ bridge: 'jacos', ok: checks.every((c) => c.ok), checks }), {
+      status: 200,
+      headers: jsonHeaders(),
+    });
+  }
+
   if (url.searchParams.get('probe') === '1' && !path) {
     try {
       const clientId = await getClientId(url.searchParams.get('fresh') === '1', env);

@@ -7,6 +7,8 @@ import { resolveUrl, ClientIdUnavailableError, ApiError } from '../lib/soundclou
 import { navigate } from '../lib/router';
 import { toast } from '../lib/toast';
 import { getThemePref, setThemePref, type ThemePref } from '../lib/theme';
+import { openSignIn } from '../lib/router';
+import { currentUsername, isSignedIn, onAccountChange } from '../lib/account';
 
 export const GITHUB_URL = 'https://github.com/bufferclick/JACos';
 
@@ -15,6 +17,10 @@ export default function TopNav() {
   const [busy, setBusy] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [theme, setTheme] = useState<ThemePref>(() => getThemePref());
+  const [signedIn, setSignedIn] = useState(() => isSignedIn());
+  const me = currentUsername();
+
+  useEffect(() => onAccountChange(() => setSignedIn(isSignedIn())), []);
 
   useEffect(() => {
     const open = () => setSettingsOpen(true);
@@ -92,6 +98,16 @@ export default function TopNav() {
           </form>
 
           <div className="topnav-right">
+            {signedIn && me ? (
+              <a className="topnav-account" href={`/${encodeURIComponent(me)}`} title={`Your profile — /${me}`}>
+                <span className="topnav-avatar" aria-hidden="true">{me.slice(0, 1).toUpperCase()}</span>
+                <span className="topnav-username">@{me}</span>
+              </a>
+            ) : (
+              <button className="btn btn-ghost btn-sm topnav-signin" onClick={() => openSignIn()}>
+                Sign in
+              </button>
+            )}
             <button
               className="icon-btn theme-btn"
               onClick={() => {

@@ -1,0 +1,18 @@
+{
+  "name": "JACo's Soundcloud",
+  "short_name": "JACo's",
+  "description": "Just Another Copy of Sweden's Soundcloud — search, stream and keep SoundCloud tracks, with offline playback.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#121212",
+  "theme_color": "#ff5500",
+  "categories": ["music", "entertainment"],
+  "icons": [
+    { "src": "/favicon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/favicon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/favicon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}

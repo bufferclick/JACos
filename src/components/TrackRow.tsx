@@ -46,7 +46,7 @@ export default function TrackRow({
   const baseLikes = track.likes_count ?? track.favoritings_count ?? 0;
   const likeCount = baseLikes + (isLiked ? 1 : 0);
   const uploader = track.user?.username;
-  const uploaderHref = track.user ? `#/user/${encodeURIComponent(track.user.permalink)}` : undefined;
+  const uploaderHref = track.user ? `/user/${encodeURIComponent(track.user.permalink)}` : undefined;
 
   const mobileArt = artwork(track.artwork_url, 't120x120');
   const plays = track.playback_count;

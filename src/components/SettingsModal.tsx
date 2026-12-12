@@ -26,6 +26,10 @@ import {
 } from '../lib/audioCache';
 import { forgetSourceMemory, getDownloadApi, getSourceMemory, setDownloadApi, type SourceMemory } from '../lib/mediaSources';
 import { appVersion, buildLabel } from '../lib/buildInfo';
+import { runBridgeDiagnostics } from '../lib/soundcloud';
+import { currentUsername, isSignedIn, signOutAccount, onAccountChange } from '../lib/account';
+import { openSignIn } from '../lib/router';
+import { canPromptInstall, isIOS, isStandalone, promptInstall } from '../lib/pwa';
 import { getMirrorUrl, setMirrorUrl, probeMirror, MIRROR_WORKER_PATH } from '../lib/mirrors';
 import { readString, writeString } from '../lib/storage';
 import { usePlayer } from '../state/PlayerContext';
@@ -55,6 +59,15 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
   const [mirrorTesting, setMirrorTesting] = useState(false);
   const [resumeOn, setResumeOn] = useState(() => readString('resume_on') !== '0');
   const { speed, setSpeed } = usePlayer();
+  const [diagLines, setDiagLines] = useState<string[]>([]);
+  const [diagBusy, setDiagBusy] = useState(false);
+  const [signedIn, setSignedIn] = useState(() => isSignedIn());
+  const [accountName, setAccountName] = useState<string | null>(() => currentUsername());
+
+  useEffect(() => onAccountChange(() => {
+    setSignedIn(isSignedIn());
+    setAccountName(currentUsername());
+  }), []);
 
   const refreshPlaybackInfo = () => {
     void getAudioCacheStats().then(setCacheStats).catch(() => setCacheStats(null));
@@ -243,8 +256,26 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
               <button className="btn btn-ghost btn-sm" onClick={() => void diagnose()} disabled={diagnosing}>
                 {diagnosing ? 'Checking…' : 'Run connection check'}
               </button>
+              <button
+                className="btn btn-ghost btn-sm"
+                disabled={diagBusy}
+                onClick={async () => {
+                  setDiagBusy(true);
+                  setDiagLines(['Running…']);
+                  const result = await runBridgeDiagnostics();
+                  setDiagLines(result.lines.length > 0 ? result.lines : ['No answer from the bridge.']);
+                  setDiagBusy(false);
+                }}
+              >
+                {diagBusy ? 'Diagnosing…' : 'Diagnostics'}
+              </button>
             </div>
             {diagnosis && <p className="modal-status" role="status">{diagnosis}</p>}
+            {diagLines.length > 0 && (
+              <ul className="diag-list">
+                {diagLines.map((line, i) => <li key={i}>{line}</li>)}
+              </ul>
+            )}
             <p className="modal-help" style={{ marginTop: 10 }}>
               SoundCloud has no public API keys, so JACos detects the same client_id the web player uses.
               Detection normally just works. If it doesn&rsquo;t (or expires), open soundcloud.com in a tab,
@@ -297,7 +328,7 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
               {!cacheSupported
                 ? 'Not supported in this browser'
                 : cacheStats
-                  ? `${cacheStats.count} track${cacheStats.count === 1 ? '' : 's'} · ${formatBytes(cacheStats.bytes)} of ${formatBytes(cacheStats.maxBytes)}`
+                  ? `${cacheStats.count} track${cacheStats.count === 1 ? '' : 's'} · ${formatBytes(cacheStats.bytes)} of ${formatBytes(cacheStats.maxBytes)}${cacheStats.pinned ? ` · ${cacheStats.pinned} saved offline` : ''}`
                   : 'Checking…'}
             </p>
             <p className="modal-status">

@@ -1,0 +1,294 @@
+import { useEffect, useMemo, useState } from 'react';
+import { getPublicProfile, type RemoteProfile, pullLibrary, updateProfile } from '../lib/supabase';
+import { currentUsername, isSignedIn } from '../lib/account';
+import { getPublicPlaylist } from '../lib/publicPlaylists';
+import { useDocumentTitle, navigate } from '../lib/router';
+import { toast } from '../lib/toast';
+import { fmtFullCount } from '../lib/format';
+import { artwork, type SCTrack } from '../lib/soundcloud';
+import TrackRow from '../components/TrackRow';
+import { usePlayer } from '../state/PlayerContext';
+import type { LocalPlaylist } from '../lib/localLibrary';
+
+/**
+ * `/username` — someone's JACo's profile.
+ *
+ * Public by default: their top four most-played tracks as the artwork grid
+ * (a half grid when they've played fewer than four), likes, playlists and a
+ * play counter. The owner additionally gets profile settings inline.
+ *
+ * The same path also serves public playlist links, so when no account matches
+ * we fall back: public playlist → SoundCloud permalink → not found.
+ */
+export default function AccountPage({ username }: { username: string }) {
+  const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading');
+  const [profile, setProfile] = useState<RemoteProfile | null>(null);
+  const [library, setLibrary] = useState<{ likes?: SCTrack[]; playlists?: LocalPlaylist[] } | null>(null);
+  const [tab, setTab] = useState<'likes' | 'playlists'>('likes');
+  const [editing, setEditing] = useState(false);
+  const [displayName, setDisplayName] = useState('');
+  const [bio, setBio] = useState('');
+  const [isPublic, setIsPublic] = useState(true);
+  useDocumentTitle(username);
+
+  const me = currentUsername();
+  const isMe = !!me && me === username.toLowerCase();
+  const { current, status } = usePlayer();
+
+  useEffect(() => {
+    let cancelled = false;
+    setState('loading');
+    (async () => {
+      const p = await getPublicProfile(username);
+      if (cancelled) return;
+      if (!p) {
+        // not an account — maybe a public playlist link, maybe a SoundCloud handle
+        const playlist = await getPublicPlaylist(username).catch(() => null);
+        if (cancelled) return;
+        if (playlist) {
+          navigate(`/public/${encodeURIComponent(username)}`, { replace: true });
+          return;
+        }
+        setState('missing');
+        return;
+      }
+      setProfile(p);
+      setDisplayName(p.display_name ?? '');
+      setBio(p.bio ?? '');
+      setIsPublic(p.is_public);
+      setState('ready');
+      // the library is only readable for your own account (RLS)
+      if (isMe) {
+        const lib = (await pullLibrary()) as { likes?: SCTrack[]; playlists?: LocalPlaylist[] } | null;
+        if (!cancelled) setLibrary(lib);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [username, isMe]);
+
+  const topTracks = useMemo(() => (profile?.top_tracks ?? []).slice(0, 4), [profile]);
+  const plays = profile?.plays ?? 0;
+  const title = profile?.display_name?.trim() || profile?.username || username;
+
+  const save = async () => {
+    try {
+      await updateProfile({ display_name: displayName.trim(), bio: bio.trim(), is_public: isPublic });
+      setProfile((p) => (p ? { ...p, display_name: displayName.trim(), bio: bio.trim(), is_public: isPublic } : p));
+      setEditing(false);
+      toast('Profile saved.');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not save the profile.');
+    }
+  };
+
+  if (state === 'loading') {
+    return (
+      <div className="page container account-page" aria-busy="true">
+        <div className="account-hero">
+          <div className="skel" style={{ width: 132, height: 132, borderRadius: '50%' }} />
+          <div style={{ flex: 1 }}>
+            <div className="skel" style={{ width: 220, height: 30, marginBottom: 12 }} />
+            <div className="skel" style={{ width: 160, height: 16 }} />
+          </div>
+        </div>
+        <div className="top-grid">
+          {Array.from({ length: 4 }).map((_, i) => <div key={i} className="skel" style={{ aspectRatio: '1', borderRadius: 8 }} />)}
+        </div>
+      </div>
+    );
+  }
+
+  if (state === 'missing' || !profile) {
+    return (
+      <div className="page container">
+        <div className="empty-panel">
+          <h2>No JACo’s profile called “{username}”</h2>
+          <p>
+            Usernames are 2–24 characters: letters, digits and <code>. _ - ? !</code>, no spaces.
+            {!isSignedIn() && <> Want it? <button className="linkish" onClick={() => navigate('/signin')}>Create an account</button>.</>}
+          </p>
+          <a className="btn btn-outline btn-sm" href={`/user/${encodeURIComponent(username)}`}>
+            Look for “{username}” on SoundCloud instead
+          </a>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="page container account-page">
+      {/* ---------------- hero ---------------- */}
+      <header className="account-hero">
+        <div className={`account-avatar${topTracks.length === 0 ? ' is-empty' : ''}`}>
+          {topTracks.slice(0, 4).map((t, i) => {
+            const art = artwork(t.artwork_url, 't300x300');
+            return (
+              <span key={`${t.id}-${i}`} className="account-avatar-cell">
+                {art ? <img src={art} alt="" loading="lazy" /> : <span className="account-avatar-fallback" aria-hidden="true">{t.title.slice(0, 1)}</span>}
+              </span>
+            );
+          })}
+          {topTracks.length === 0 && <span className="account-avatar-empty" aria-hidden="true">♪</span>}
+        </div>
+
+        <div className="account-info">
+          <h1 className="account-name">{title}</h1>
+          <p className="account-handle">
+            /{profile.username}
+            {!profile.is_public && <span className="account-private"> · private</span>}
+          </p>
+          {profile.bio && <p className="account-bio">{profile.bio}</p>}
+          <dl className="account-stats">
+            <div><dt>Plays</dt><dd>{fmtFullCount(plays)}</dd></div>
+            <div><dt>Likes</dt><dd>{fmtFullCount(profile.track_count)}</dd></div>
+            <div><dt>Playlists</dt><dd>{fmtFullCount(profile.playlist_count)}</dd></div>
+          </dl>
+          {isMe && (
+            <div className="account-actions">
+              <button className="btn btn-outline btn-sm" onClick={() => setEditing((v) => !v)}>
+                {editing ? 'Cancel' : 'Edit profile'}
+              </button>
+              <button className="btn btn-ghost btn-sm" onClick={() => void copyLink()}>Copy profile link</button>
+            </div>
+          )}
+        </div>
+      </header>
+
+      {editing && isMe && (
+        <section className="account-edit">
+          <label className="field-label" htmlFor="display-name">Display name</label>
+          <input id="display-name" className="text-input" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder={profile.username} maxLength={40} />
+          <label className="field-label" htmlFor="bio">Bio</label>
+          <textarea id="bio" className="text-input" value={bio} onChange={(e) => setBio(e.target.value)} rows={3} maxLength={280} placeholder="A line about your taste." />
+          <label className="account-visibility">
+            <input type="checkbox" checked={isPublic} onChange={(e) => setIsPublic(e.target.checked)} />
+            <span>Public profile — anyone with the link can see your top tracks, likes and playlists.</span>
+          </label>
+          <button className="btn btn-orange-solid btn-sm" onClick={() => void save()}>Save profile</button>
+        </section>
+      )}
+
+      {/* ---------------- top 4 grid ---------------- */}
+      <section className="account-section" aria-label="Most played">
+        <div className="section-head">
+          <h2>Most played</h2>
+          <span className="section-note">Top {Math.max(1, topTracks.length)} of {fmtFullCount(plays)} play{plays === 1 ? '' : 's'}</span>
+        </div>
+        {topTracks.length === 0 ? (
+          <div className="empty-panel">
+            <h2>No plays yet</h2>
+            <p>Finish a track and it appears here — the four most-played become the artwork grid.</p>
+          </div>
+        ) : (
+          <div className={`top-grid count-${topTracks.length}`}>
+            {topTracks.map((t, i) => {
+              const art = artwork(t.artwork_url, 't500x500');
+              const rank = typeof t.plays === 'number' ? t.plays : 0;
+              return (
+                <a
+                  key={`${t.id}-${i}`}
+                  className="top-card"
+                  href={t.permalink_url ?? '#'}
+                  target={t.permalink_url ? '_blank' : undefined}
+                  rel="noreferrer"
+                  title={`${t.title}${rank ? ` — ${rank} play${rank === 1 ? '' : 's'}` : ''}`}
+                >
+                  <span className="top-art">
+                    {art ? <img src={art} alt="" loading="lazy" /> : <span className="top-art-fallback" aria-hidden="true">{t.title.slice(0, 1)}</span>}
+                    <span className="top-rank" aria-hidden="true">#{i + 1}</span>
+                    {rank > 0 && <span className="top-plays">{fmtFullCount(rank)} play{rank === 1 ? '' : 's'}</span>}
+                  </span>
+                  <span className="top-title">{t.title}</span>
+                  <span className="top-sub">{t.username ?? 'SoundCloud'}</span>
+                </a>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* ---------------- library ---------------- */}
+      {isMe ? (
+        <section className="account-section" aria-label="Your library">
+          <div className="tabs" role="tablist">
+            <button role="tab" aria-selected={tab === 'likes'} className={`tab${tab === 'likes' ? ' is-active' : ''}`} onClick={() => setTab('likes')}>
+              Likes <span className="tab-count">{library?.likes?.length ?? profile.track_count}</span>
+            </button>
+            <button role="tab" aria-selected={tab === 'playlists'} className={`tab${tab === 'playlists' ? ' is-active' : ''}`} onClick={() => setTab('playlists')}>
+              Playlists <span className="tab-count">{library?.playlists?.length ?? profile.playlist_count}</span>
+            </button>
+          </div>
+
+          {tab === 'likes' ? (
+            (library?.likes?.length ?? 0) > 0 ? (
+              <div className="track-list">
+                {library!.likes!.map((track, i) => (
+                  <TrackRow
+                    key={track.id}
+                    track={track}
+                    index={i}
+                    queueTracks={library!.likes!}
+                    source={{ type: 'tracks', id: 2_000_000_001, title: 'Likes' }}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="empty-panel">
+                <h2>No likes yet</h2>
+                <p>Tap the heart on any track and it lands here, on every device you sign in to.</p>
+                <a className="btn btn-orange-solid btn-sm" href="/search">Find tracks</a>
+              </div>
+            )
+          ) : (library?.playlists?.length ?? 0) > 0 ? (
+            <ul className="lib-list">
+              {library!.playlists!.map((p) => (
+                <li key={p.id}>
+                  <a className="lib-item" href={`/playlists/${encodeURIComponent(p.id)}`}>
+                    <span className="lib-item-art">
+                      {artwork(p.tracks[0]?.artwork_url, 't200x200') ? (
+                        <img src={artwork(p.tracks[0]?.artwork_url, 't200x200') ?? ''} alt="" loading="lazy" />
+                      ) : (
+                        <span className="lib-item-fallback" aria-hidden="true">{p.name.slice(0, 1).toUpperCase()}</span>
+                      )}
+                    </span>
+                    <span className="lib-item-meta">
+                      <span className="lib-item-title">{p.name}</span>
+                      <span className="lib-item-sub">Playlist · {p.tracks.length} track{p.tracks.length === 1 ? '' : 's'}</span>
+                    </span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="empty-panel">
+              <h2>No playlists yet</h2>
+              <p>Make one from any track with the ＋ button — it follows you to other devices.</p>
+            </div>
+          )}
+        </section>
+      ) : (
+        <section className="account-section">
+          <div className="empty-panel">
+            <h2>{profile.track_count} like{profile.track_count === 1 ? '' : 's'} · {profile.playlist_count} playlist{profile.playlist_count === 1 ? '' : 's'}</h2>
+            <p>{title} keeps their library private — the top tracks and counters above are what they share.</p>
+          </div>
+        </section>
+      )}
+
+      {current && status === 'playing' && (
+        <p className="list-note">Now playing: {current.title}</p>
+      )}
+    </div>
+  );
+
+  async function copyLink(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/${profile?.username}`);
+      toast('Profile link copied.');
+    } catch {
+      toast(`/${profile?.username}`);
+    }
+  }
+}

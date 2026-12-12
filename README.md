@@ -2,7 +2,7 @@
 
 **Just Another Copy of Sweden's Soundcloud** — paste a public SoundCloud profile or playlist URL and stream what they publish, straight from SoundCloud's own CDN.
 
-[![version](https://img.shields.io/badge/version-0.2.2-ff5500.svg)](package.json)
+[![version](https://img.shields.io/badge/version-0.2.3-ff5500.svg)](package.json)
 [![license](https://img.shields.io/badge/license-MIT-ff5500.svg)](LICENSE)
 
 Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all audio belongs to its uploaders.
@@ -82,7 +82,11 @@ npx wrangler pages dev dist
 
 ## Routes
 
-Hash routes: `#/`, `#/user/<permalink>`, `#/playlist/<id>`, `#/search/<query>`, `#/likes`, `#/playlists`, `#/playlists/<id>`. On the Pages site, link-style URLs like `/bfrend` or `/bfrend/sets/<set>` are rewritten to the right page at boot.
+Real paths, no `#`: `/`, `/search/<query>`, `/library`, `/likes`, `/recent`, `/playlists`, `/playlists/<id>`, `/playlist/<soundcloud-id>`, `/user/<permalink>`, `/public/<slug>`, `/signin`, and **`/<username>`** for JACo's accounts. A single path segment tries: account → public playlist → SoundCloud profile. Old `#/…` links are migrated silently on first load.
+
+## Accounts
+
+`supabase/accounts.sql` creates `jacos_profiles` / `jacos_libraries` plus the RPCs behind `/<username>` (top-4 most-played grid, counters, library sync). Sign-up is username + 6-character password; Supabase Auth sees `<username>@users.jacos.local`, so **email autoconfirm must stay on** for sign-ups to work without a mail server.
 
 ## Settings
 
@@ -96,7 +100,21 @@ The version in the footer comes from `package.json` at build time (see `src/lib/
 
 ## Changelog
 
-### 0.2.2
+### 0.2.3
+
+**Accounts, real URLs, offline play — and the "works after a refresh" bugs, gone.**
+
+- **Fixed: "No working source … tried 2 of 2", then it plays after a refresh.** The failure retry carried its `skip` set forward, so it skipped every source it had just tried and gave up without trying anything; a reload started clean, which is why refresh "fixed" it. The retry now forgets that track's source memory, rebuilds the chain from freshly signed URLs, and gives each source a longer window (22 s) because a cold CDN is slow exactly once.
+- **Fixed: "The server bridge is not deployed here", once, then fine.** Two causes: a **404 JSON** answer (SoundCloud saying one track in a playlist is deleted) was treated as "no bridge" and poisoned the session, and any HTML/empty answer was believed instantly. Now only a real route 404 counts as missing, HTML is confirmed with a `?probe=1` before it is believed, and a deleted track is retried individually so the rest of the playlist still loads.
+- **No more `#` in URLs.** The router moved from hash routes to real paths (`/likes`, `/recent`, `/username`), with `pushState`, a link interceptor, back/forward support, and a one-time silent migration of old `#/…` links. Links no longer glitch, and a profile is a shareable `/username`.
+- **Accounts.** Anyone can create a profile with just a username (no spaces; `._-?!` allowed) and a 6-character password. It lives at `/<username>`, public by default, showing likes, playlists and — as the artwork — your **top four most-played tracks** (a half grid with two, etc.), plus a play counter that goes up every time a track finishes. Signing up asks **"Merge current data with new account?"**; merging only ever adds to what is already in the browser.
+- **Library sync**: likes, playlists and history mirror to the account (debounced) so they follow you between devices. Cached *audio* stays device-local by design — sync is metadata, not re-hosted music.
+- **Fixed: Library → Recently played → "See all" opened `/likes`.** It opens the new **`/recent`** page; the Recently played tiles on Home and the Library strip now open that page too instead of jumping straight into playback.
+- **Playlist icons**: every playlist can carry a glyph (♪ ♥ 🔥 ☾ ★ ⚡ …) shown when it has no artwork, from the playlist page.
+- **Offline play**: cache ceiling raised to **5 GB**, and **Save to Offline Play** in every track's … menu pins a track so eviction never removes it (it still works with the automatic cache switched off). **Download JACo's as an app** is in the main menu / Library header / Settings, backed by a service worker + manifest so the installed app opens with no network.
+- **Mobile pass**: the profile grid, sign-in sheet, install rows, icons and diagnostics all reflow at 760 px and 420 px; nothing overflows, tap targets stay 44 px.
+- Migration for the new tables/RPCs: `supabase/accounts.sql`.
+- Version 0.2.3.
 
 **Playback that survives the browser, and the features a player needs.** Patch bump from 0.2.1 — versions go 0.2.2 → 0.2.3 → … → 0.2.9 → 0.3.0.
 

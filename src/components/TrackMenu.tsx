@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePlayer } from '../state/PlayerContext';
 import { toast } from '../lib/toast';
-import { downloadTrack } from '../lib/download';
+import { downloadTrack, saveTrackOffline, removeTrackOffline } from '../lib/download';
+import { hasCachedAudio } from '../lib/audioCache';
 import { trackPageUrl } from '../lib/mirrors';
 import type { SCTrack } from '../lib/soundcloud';
 
@@ -21,8 +22,17 @@ export default function TrackMenu({
 }) {
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
+  const [offline, setOffline] = useState(false);
   const { playNext, addToQueue, current } = usePlayer();
   const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void hasCachedAudio(track.id).then((v) => alive && setOffline(v)).catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [track.id, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -53,6 +63,28 @@ export default function TrackMenu({
         );
       } else {
         toast(result.reason, { ttl: 6000 });
+      }
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  const toggleOffline = async () => {
+    setOpen(false);
+    if (offline) {
+      await removeTrackOffline(track.id);
+      setOffline(false);
+      toast(`Removed “${track.title}” from Offline Play.`);
+      return;
+    }
+    setSaving('Saving for offline…');
+    try {
+      const result = await saveTrackOffline(track, (label) => setSaving(`Saving via ${label}…`));
+      if (result.ok) {
+        setOffline(true);
+        toast(`“${track.title}” is saved for offline play (${Math.round(result.bytes / 1024)} KB).`);
+      } else {
+        toast(result.reason, { ttl: 7000 });
       }
     } finally {
       setSaving(null);
@@ -103,6 +135,13 @@ export default function TrackMenu({
           <button role="menuitem" onClick={() => { addToQueue(track); setOpen(false); }}>
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M2 4h12M2 8h9M2 12h6" strokeLinecap="round"/><path d="M12.5 9.5v4M10.5 11.5h4" strokeLinecap="round"/></svg>
             Add to queue
+          </button>
+          <button role="menuitem" onClick={() => void toggleOffline()}>
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+              <path d="M8 2.2v7.4M4.9 6.5 8 9.6l3.1-3.1" strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M3 11.2v1.6c0 .6.5 1.1 1.1 1.1h7.8c.6 0 1.1-.5 1.1-1.1v-1.6" strokeLinecap="round" />
+            </svg>
+            {offline ? 'Remove from Offline Play' : 'Save to Offline Play'}
           </button>
           <button role="menuitem" onClick={() => void save()}>
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M8 2v8M4.5 7 8 10.5 11.5 7" strokeLinecap="round" strokeLinejoin="round"/><path d="M2.5 13h11" strokeLinecap="round"/></svg>
