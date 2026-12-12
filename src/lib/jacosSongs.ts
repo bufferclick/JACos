@@ -271,16 +271,23 @@ export async function reviewUpload(id: string, accept: boolean, note?: string): 
   }
 }
 
-export async function modBan(username: string, kind: 'account' | 'ip' | 'device', value: string, reason: string): Promise<boolean> {
+export async function modBan(
+  username: string,
+  kind: 'account' | 'ip',
+  value: string,
+  reason: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
     await rpcCall('jacos_mod_ban', { p_username: username, p_kind: kind, p_value: value, p_reason: reason });
-    return true;
-  } catch {
-    return false;
+    return { ok: true };
+  } catch (err) {
+    // "not allowed" was the answer whenever the server refused, and the panel
+    // said nothing — which is how banning yourself looked like it worked.
+    return { ok: false, error: err instanceof Error ? err.message : 'The server refused that ban.' };
   }
 }
 
-export async function modUnban(username: string, kind: 'account' | 'ip' | 'device' = 'account'): Promise<boolean> {
+export async function modUnban(username: string, kind: 'account' | 'ip' = 'account'): Promise<boolean> {
   try {
     await rpcCall('jacos_mod_unban', { p_username: username, p_kind: kind });
     return true;

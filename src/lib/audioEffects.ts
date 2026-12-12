@@ -11,14 +11,17 @@
  */
 
 export interface TrackEffects {
-  /** 0–150 dB of low shelf. Past ~24 dB it is a wall of bass, which is the point. */
+  /** 0–100 % bass boost (mapped to a +18 dB shelf at the top) */
   bass: number;
-  /** 0–500 % wet reverb */
+  /** 0–100 % reverb */
   reverb: number;
 }
 
-export const MAX_BASS = 150;
-export const MAX_REVERB = 500;
+export const MAX_BASS = 100;
+export const MAX_REVERB = 100;
+
+/** What 100 % bass boost means in dB. Past about +18 dB the shelf clips. */
+const MAX_BASS_DB = 18;
 
 export const DEFAULT_EFFECTS: TrackEffects = { bass: 0, reverb: 0 };
 
@@ -38,6 +41,8 @@ interface Graph {
 
 let graph: Graph | null = null;
 let impulse: AudioBuffer | null = null;
+/** last settings applied, so resuming restores exactly them */
+let currentEffects: TrackEffects = { ...DEFAULT_EFFECTS };
 
 /** A short, smooth impulse response — a room, not a cathedral. */
 function makeImpulse(ctx: AudioContext, seconds = 2.2, decay = 2.6): AudioBuffer {
@@ -102,16 +107,16 @@ export function attachEffects(audio: HTMLAudioElement): Graph | null {
 
 /** Apply one track's settings. Silently does nothing without Web Audio. */
 export function applyEffects(effects: TrackEffects): void {
+  currentEffects = { ...effects };
   if (!graph) return;
   const { ctx, bass, dry, wet } = graph;
   if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
-  bass.gain.value = Math.max(0, Math.min(MAX_BASS, effects.bass));
+  bass.gain.value = (Math.max(0, Math.min(MAX_BASS, effects.bass)) / MAX_BASS) * MAX_BASS_DB;
+  // 100 % reverb is a clearly wet room, not a cathedral of feedback: the wet
+  // signal tops out at 0.85 of the dry one.
   const amount = Math.max(0, Math.min(MAX_REVERB, effects.reverb)) / MAX_REVERB;
-  // A 90 Hz shelf at +150 dB would clip into a square wave, so the shelf gain is
-  // compressed: it is still extreme, but it stays music. Reverb up to 500 %
-  // means the wet signal can be five times the dry one.
-  wet.gain.value = amount * 5;
-  dry.gain.value = Math.max(0.15, 1 - amount * 0.6);
+  wet.gain.value = amount * 0.85;
+  dry.gain.value = 1 - amount * 0.25;
 }
 
 /**
@@ -125,15 +130,30 @@ export function applyEffects(effects: TrackEffects): void {
 export function cutEffects(): void {
   if (!graph) return;
   const now = graph.ctx.currentTime;
-  graph.master.gain.cancelScheduledValues(now);
-  graph.master.gain.setValueAtTime(0, now);
+  const { master, wet, convolver } = graph;
+  // The reverb tail lives inside the convolver; muting the output alone leaves
+  // it *running* for another couple of seconds, which is audible the moment
+  // anything else starts. Killing the wet send and restarting the convolver
+  // drops the tail for real.
+  wet.gain.cancelScheduledValues(now);
+  wet.gain.setValueAtTime(0, now);
+  try {
+    convolver.buffer = null;
+    convolver.buffer = impulse;
+  } catch {
+    /* older engines — the mute below still silences it */
+  }
+  master.gain.cancelScheduledValues(now);
+  master.gain.setValueAtTime(0, now);
   // restore on the next tick so a resume is instant and inaudible
   window.setTimeout(() => {
     if (!graph) return;
-    const t = graph.ctx.currentTime;
-    graph.master.gain.setValueAtTime(1, t);
-  }, 60);
+    graph.master.gain.setValueAtTime(1, graph.ctx.currentTime);
+    applyEffects(currentEffects);
+  }, 70);
 }
+
+
 
 /** The graph's context (the player resumes it on the first user gesture). */
 export function effectsContext(): AudioContext | null {

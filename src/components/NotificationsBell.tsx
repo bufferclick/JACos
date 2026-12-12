@@ -65,7 +65,11 @@ export default function NotificationsBell() {
               </a>
             </div>
             {pending > 0 && (
-              <a className="notif-bell-row is-queue" href={`/${encodeURIComponent(me ?? '')}/notifications`} onClick={() => setOpen(false)}>
+              <a
+                className="notif-bell-row is-queue"
+                href={`/${encodeURIComponent(me ?? '')}/notifications#review-queue`}
+                onClick={() => setOpen(false)}
+              >
                 <span className="notif-bell-dot" aria-hidden="true" />
                 <span>
                   <strong>{pending} song{pending === 1 ? '' : 's'} waiting for review</strong>

@@ -5,6 +5,7 @@ import { toast } from '../lib/toast';
 import { downloadTrack, saveTrackOffline, removeTrackOffline } from '../lib/download';
 import { isNeutral } from '../lib/audioEffects';
 import UnblockedVersions from './UnblockedVersions';
+import { useUnblockCount } from '../hooks/useUnblockCount';
 import { navigate } from '../lib/router';
 import { hasCachedAudio } from '../lib/audioCache';
 import { jacosTrackUrl, trackPageUrl } from '../lib/mirrors';
@@ -32,6 +33,7 @@ export default function TrackMenu({
   const [offline, setOffline] = useState(false);
   const { playNext, addToQueue, playQueue, current, speed, effects } = usePlayer();
   const isJacos = !!(track as SCTrack & { jacos?: boolean }).jacos;
+  const unblockCount = useUnblockCount(isJacos ? null : track);
   // only the *playing* song's effects can be rendered; another row is untouched
   const hasEffects = current?.id === track.id && !isNeutral(effects);
   /** null = dialog closed; otherwise the choice being made */
@@ -226,11 +228,11 @@ export default function TrackMenu({
             </svg>
             Unblock the song…
           </button>
-          <button role="menuitem" onClick={() => { setOpen(false); setVersionsOpen(true); }}>
+          <button role="menuitem" onClick={() => { setOpen(false); setVersionsOpen(true); }} disabled={unblockCount === 0}>
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
               <path d="M2.5 5.2h11M2.5 8h11M2.5 10.8h7" strokeLinecap="round" />
             </svg>
-            Unblocked versions
+            Unblocks{unblockCount > 0 ? ` (${unblockCount})` : ' — none yet'}
           </button>
         </div>
       )}

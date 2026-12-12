@@ -21,7 +21,7 @@ export default function ModPanelPage({ username }: { username: string }) {
   const [target, setTarget] = useState<{ username: string; is_banned?: boolean } | null>(null);
   const [reason, setReason] = useState('');
   const [value, setValue] = useState('');
-  const [kind, setKind] = useState<'account' | 'ip' | 'device'>('account');
+  const [kind, setKind] = useState<'account' | 'ip'>('account');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -47,13 +47,18 @@ export default function ModPanelPage({ username }: { username: string }) {
 
   const submit = async () => {
     if (kind !== 'account' && !value.trim()) {
-      toast(kind === 'ip' ? 'Enter the IP address to ban.' : 'Enter the device id to ban.');
+      toast('Enter the IP address to ban.');
       return;
     }
     setBusy(true);
-    const ok = await modBan(username, kind, kind === 'account' ? username : value.trim(), reason.trim());
+    const result = await modBan(username, kind, kind === 'account' ? username : value.trim(), reason.trim());
     setBusy(false);
-    toast(ok ? `${kind} ban applied to ${username}.` : 'The server refused that ban.');
+    if (result.ok) {
+      setTarget((t) => (t ? { ...t, is_banned: kind === 'account' } : t));
+      toast(`${kind === 'account' ? 'Account' : 'IP'} ban applied to ${username}.`);
+    } else {
+      toast(result.error, { ttl: 7000 });
+    }
   };
 
   return (
@@ -67,7 +72,7 @@ export default function ModPanelPage({ username }: { username: string }) {
       </header>
 
       <div className="mod-kinds" role="radiogroup" aria-label="Ban kind">
-        {(['account', 'ip', 'device'] as const).map((option) => (
+        {(['account', 'ip'] as const).map((option) => (
           <button
             key={option}
             role="radio"
@@ -75,13 +80,11 @@ export default function ModPanelPage({ username }: { username: string }) {
             className={`mod-kind${kind === option ? ' is-active' : ''}`}
             onClick={() => setKind(option)}
           >
-            <strong>{option === 'account' ? 'Account ban' : option === 'ip' ? 'IP ban' : 'Device ban'}</strong>
+            <strong>{option === 'account' ? 'Account ban' : 'IP ban'}</strong>
             <small>
               {option === 'account'
-                ? 'The account stops working and the name stays taken.'
-                : option === 'ip'
-                  ? 'This address cannot create an account again.'
-                  : 'This browser cannot create an account again.'}
+                ? 'The profile shows the name with [BANNED]; it cannot sign up again under it.'
+                : 'This address cannot create an account again.'}
             </small>
           </button>
         ))}
@@ -89,21 +92,17 @@ export default function ModPanelPage({ username }: { username: string }) {
 
       {kind !== 'account' && (
         <>
-          <label className="upload-label" htmlFor="mod-value">
-            {kind === 'ip' ? 'IP address' : 'Device id'}
-          </label>
+          <label className="upload-label" htmlFor="mod-value">IP address</label>
           <input
             id="mod-value"
             className="nlp-input"
             value={value}
             onChange={(e) => setValue(e.target.value)}
-            placeholder={kind === 'ip' ? '203.0.113.7' : 'the hash shown in their profile settings'}
+            placeholder="203.0.113.7"
             spellCheck={false}
           />
           <p className="slug-status">
-            {kind === 'ip'
-              ? 'A web page cannot read an IP on its own — it comes from the signup record, which needs a server.'
-              : 'Device ids are hashes the app generates per browser. They can be cleared, so this is a speed bump, not a lock.'}
+            A web page cannot read an IP on its own — it has to come from the signup record on the server.
           </p>
         </>
       )}
@@ -125,7 +124,10 @@ export default function ModPanelPage({ username }: { username: string }) {
           className="btn btn-outline"
           disabled={busy}
           onClick={() => {
-            void modUnban(username).then((ok) => toast(ok ? `${username} is unbanned.` : 'Could not unban.'));
+            void modUnban(username).then((ok) => {
+              if (ok) setTarget((t) => (t ? { ...t, is_banned: false } : t));
+              toast(ok ? `${username} is unbanned.` : 'Could not unban.');
+            });
           }}
         >
           Lift account ban

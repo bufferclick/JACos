@@ -1,10 +1,12 @@
-import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
+import { useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { usePlayer, type PlaySource } from '../state/PlayerContext';
 import Waveform from './Waveform';
 import AddToPlaylistButton from './AddToPlaylistButton';
 import TrackMenu from './TrackMenu';
 import { artwork, type SCTrack } from '../lib/soundcloud';
 import { fmtCount, fmtDuration } from '../lib/format';
+import { useUnblockCount } from '../hooks/useUnblockCount';
+import UnblockedSheet from './UnblockedSheet';
 import Artwork from './Artwork';
 import { soundcloudArtistPath, soundcloudTrackPath } from '../lib/router';
 import TrackPageLink from './TrackPageLink';
@@ -50,6 +52,8 @@ export default function TrackRow({
   // A song that was changed once says so, even when it is not the one playing.
   const ownSpeed = trackSpeeds[String(track.id)] ?? 1;
   const ownFx = trackEffects[String(track.id)];
+  const unblockCount = useUnblockCount(track);
+  const [unblocksOpen, setUnblocksOpen] = useState(false);
 
   const active = current?.id === track.id && playSource?.type === source.type && (source.id === undefined || playSource.id === source.id);
   const playing = active && status === 'playing';
@@ -186,6 +190,19 @@ export default function TrackRow({
           )}
 
           <AddToPlaylistButton track={track} />
+          {unblockCount > 0 && (
+            <button
+              className="badge-btn unblocks-badge"
+              onClick={() => setUnblocksOpen(true)}
+              title={`${unblockCount} unblocked version${unblockCount === 1 ? '' : 's'} of this song`}
+            >
+              <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                <rect x="3.2" y="7" width="9.6" height="6.6" rx="1.6" />
+                <path d="M5.6 7V5.2a2.4 2.4 0 0 1 4.8 0" strokeLinecap="round" />
+              </svg>
+              unblocks{unblockCount > 1 ? ` ${unblockCount}` : ''}
+            </button>
+          )}
           <TrackMenu track={track} />
           {onRemove && (
             <button className="badge-btn" onClick={onRemove} aria-label="Remove from this playlist" title="Remove from this playlist">
@@ -211,6 +228,10 @@ export default function TrackRow({
           )}
         </div>
       </div>
+
+      {unblocksOpen && (
+        <UnblockedSheet track={track} count={unblockCount} onClose={() => setUnblocksOpen(false)} />
+      )}
     </div>
   );
 }

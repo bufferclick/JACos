@@ -50,6 +50,24 @@ export default function NotificationsPage() {
     void load();
   }, [load]);
 
+  /**
+   * A notification whose link is *this* page used to do nothing when clicked,
+   * which read as "the approval will not open". Scroll to the part it means.
+   */
+  useEffect(() => {
+    const here = window.location.pathname.replace(/\/+$/, '');
+    const onClick = (e: MouseEvent) => {
+      const anchor = (e.target as HTMLElement | null)?.closest('a');
+      if (!anchor) return;
+      const href = anchor.getAttribute('href') ?? '';
+      if (!href.startsWith('/') || href.split('#')[0].replace(/\/+$/, '') !== here) return;
+      e.preventDefault();
+      document.getElementById('review-queue')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+    document.addEventListener('click', onClick);
+    return () => document.removeEventListener('click', onClick);
+  }, []);
+
   if (!session) {
     return (
       <div className="page container">
@@ -77,7 +95,7 @@ export default function NotificationsPage() {
       <h1 className="notif-h1">Notifications</h1>
 
       {isOwner && (
-        <section className="review-queue" aria-label="Songs waiting for review">
+        <section className="review-queue" id="review-queue" aria-label="Songs waiting for review">
           <h2>
             Waiting for review <span className="tab-count">{pending.length}</span>
           </h2>
@@ -92,7 +110,10 @@ export default function NotificationsPage() {
                     <strong>{upload.title}</strong>
                     <small>
                       by{' '}
-                      <a href={`/${encodeURIComponent(upload.username)}`}>{upload.username}</a>
+                      <a className="review-author" href={`/${encodeURIComponent(upload.username)}`}>
+                        {upload.username}
+                      </a>{' '}
+                      — <a href={`/${encodeURIComponent(upload.username)}`}>view profile</a>
                       {upload.duration_ms ? ` · ${fmtDuration(upload.duration_ms)}` : ''}
                     </small>
                     {upload.description && <p>{upload.description}</p>}
@@ -112,6 +133,7 @@ export default function NotificationsPage() {
                     onChange={(e) => setNote((prev) => ({ ...prev, [upload.id]: e.target.value }))}
                   />
                   <button className="btn btn-sm btn-orange-solid" onClick={() => void decide(upload, true)}>Accept</button>
+                  <a className="btn btn-sm btn-outline" href={`/${encodeURIComponent(upload.username)}/${encodeURIComponent(upload.slug)}`} target="_blank" rel="noreferrer">Preview page</a>
                   <button className="btn btn-sm btn-outline" onClick={() => void decide(upload, false)}>Deny</button>
                   <a className="btn btn-sm btn-ghost" href={`/${encodeURIComponent(upload.username)}/mod`}>Mod panel</a>
                 </div>
@@ -127,7 +149,9 @@ export default function NotificationsPage() {
           <ul className="notif-list">
             {myUploads.map((song) => (
               <li key={song.id} className="notif-row">
-                <span className={`notif-status is-${song.status}`}>{song.status}</span>
+                <span className={`notif-status is-${song.status}`}>
+                  {song.status === 'pending' ? 'In review' : song.status === 'approved' ? 'Live' : 'Denied'}
+                </span>
                 <span className="notif-body">
                   <strong>{song.title}</strong>
                   <small>

@@ -2807,3 +2807,34 @@ body.has-player .footer { padding-bottom: calc(var(--playerbar-h) + var(--tabbar
   .nlp-actions { padding: 12px 0 14px; }
   .nlp-actions .btn { flex: 1 1 0; }
 }
+
+/* ---- banned profile ---- */
+.banned-profile {
+  max-width: 640px; margin: 40px auto; padding: 26px;
+  border: 1px solid rgba(217,83,79,.45); border-radius: 14px; background: rgba(217,83,79,.06);
+  text-align: center;
+}
+.banned-name { font-size: 24px; font-weight: 800; display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.banned-tag {
+  font-size: 13px; font-weight: 800; letter-spacing: .06em; color: #ff6b66;
+  border: 1px solid rgba(255,107,102,.5); border-radius: 6px; padding: 2px 8px;
+}
+.banned-note { margin-top: 10px; font-size: 12.5px; color: var(--text-secondary); line-height: 1.55; }
+
+/* ---- unblocks badge ---- */
+.unblocks-badge { gap: 5px; }
+.unblocks-badge:hover { color: var(--orange); border-color: rgba(255,85,0,.4); }
+
+/* ---- review author link ---- */
+.review-author { color: var(--ink); font-weight: 700; text-decoration: none; }
+.review-author:hover { color: var(--orange); }
+
+/* ---- unblocks chip on a card ---- */
+.card-unblocks {
+  position: absolute; left: 6px; bottom: 6px; z-index: 2;
+  font-size: 10px; font-weight: 800; letter-spacing: .02em;
+  padding: 2px 7px; border-radius: 999px; cursor: pointer;
+  background: rgba(0,0,0,.72); color: var(--orange); border: 1px solid rgba(255,85,0,.55);
+  backdrop-filter: blur(3px);
+}
+.card-unblocks:hover { background: var(--orange); color: #000; }

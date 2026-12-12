@@ -109,7 +109,7 @@ create table if not exists public.jacos_uploads (
   mime         text,
   /** the liked SoundCloud track the uploader chose as artwork */
   artwork_url  text,
-  status       text not null default 'approved'
+  status       text not null default 'pending'
                check (status in ('pending', 'approved', 'denied')),
   review_note  text,
   reviewed_by  text,

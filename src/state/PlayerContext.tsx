@@ -123,6 +123,20 @@ function isAutoplayBlock(err: unknown): boolean {
   return !!e && (e.name === 'NotAllowedError' || /not allowed|user gesture|gesture/i.test(e.message ?? ''));
 }
 
+/**
+ * The best uploaded copy standing in for a track that will not play — by
+ * SoundCloud id first, then by title/artist, since a blocked page is often only
+ * known by its name. Never throws: a failure here must not mask the real error.
+ */
+async function findUnblockedCopy(track: SCTrack) {
+  try {
+    const copies = await getUnblockedVersions(track.id, track.title, track.user?.username ?? '');
+    return copies[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** A stalled stream gets this long to resume before we switch sources. */
 const STALL_TIMEOUT_MS = 15_000;
 
@@ -702,19 +716,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         if (superseded()) return;
 
         /* ---- 4. somebody else's unblocked copy of this song ---- */
-        // A blocked SoundCloud track often *is* playable — as a JACo's upload
-        // that stands in for it. This is the whole point of unblocks, so it is
-        // tried before giving up, and the listener is told which one is playing.
-        if (!track.jacos && (full.policy === 'BLOCK' || full.policy === 'DENY' || full.streamable === false || tried.length > 0)) {
-          const copies = await getUnblockedVersions(
-            full.id,
-            full.title,
-            full.user?.username ?? '',
-          ).catch(() => []);
+        // Whatever went wrong — blocked region, dead CDN, no stream at all — an
+        // uploaded copy is the answer if one exists. This runs on *every*
+        // failure, not only on "SoundCloud refuses this track", because from the
+        // listener's side the two are the same thing: it did not play.
+        if (!track.jacos) {
+          const copy = await findUnblockedCopy(full);
           if (superseded()) return;
-          if (copies.length > 0) {
-            const copy = copies[0];
-            toast(`“${track.title}” is blocked — playing the unblocked version by ${copy.username}.`);
+          if (copy) {
+            toast(`“${track.title}” would not play — playing the unblocked version by ${copy.username}.`, { ttl: 6000 });
             void loadRef.current(songToTrack(copy), { attempt });
             return;
           }
@@ -726,6 +736,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           `No working source for “${track.title}” — tried ${tried.length} of ${chain.length} (${tried.join(', ')}).`,
         );
       } catch (err) {
+        if (superseded()) return;
+        // even a thrown error gets one last chance at an unblocked copy
+        if (!track.jacos) {
+          const copy = await findUnblockedCopy(track).catch(() => null);
+          if (copy && !superseded()) {
+            toast(`“${track.title}” would not play — playing the unblocked version by ${copy.username}.`, { ttl: 6000 });
+            void loadRef.current(songToTrack(copy), { attempt });
+            return;
+          }
+        }
         if (superseded()) return;
         const message = err instanceof Error ? err.message : 'Could not load this track.';
         setStatus('error');
