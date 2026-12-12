@@ -10,6 +10,9 @@ import { useEffect, useRef, useState } from 'react';
  *
  * **Pitch follows speed** by default — 1.5× is audibly higher, 0.75× is deeper,
  * like a tape played fast. Switching that off keeps voices natural.
+ *
+ * The rate is stored **per track**, so a slowed-down song does not slow down
+ * everything you play after it.
  */
 export default function SpeedControl({
   speed,
@@ -125,7 +128,9 @@ export default function SpeedControl({
             </span>
           </label>
 
-          <p className="speed-hint">0.1× to 10×, saved for next time.</p>
+          <p className="speed-hint">
+            0.1× to 10×. This rate belongs to <strong>this song</strong> — the next track starts at 1× again.
+          </p>
         </div>
       )}
     </div>

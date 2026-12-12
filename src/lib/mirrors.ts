@@ -53,6 +53,21 @@ export const MIRROR_WORKER_PATH = 'infra/mirror-worker';
 /* -------------------------------------------------------------------------- */
 
 /** Canonical soundcloud.com URL for a track (what mirrors expect). */
+/**
+ * The JACoS page for a track — `/<artist>/<track>`.
+ *
+ * This is what "Copy link" hands out: a link into JACoS, which is the thing
+ * being shared. (SoundCloud URLs are still used for *resolving* audio via
+ * `scPageUrl`; they are just not what the copy button produces.)
+ */
+export function jacosTrackUrl(track: SCTrack): string {
+  const artist = track.user?.permalink || (track.user?.username ? track.user.username.toLowerCase().replace(/[^a-z0-9]+/g, '-') : '');
+  const slug = track.permalink || track.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  if (artist && slug) return `${typeof window !== 'undefined' ? window.location.origin : ''}/${encodeURIComponent(artist)}/${encodeURIComponent(slug)}`;
+  return `${typeof window !== 'undefined' ? window.location.origin : ''}/soundcloud/tracks/${track.id}`;
+}
+
+/** The SoundCloud page for a track — used to resolve audio, not to share. */
 export function trackPageUrl(track: SCTrack): string {
   if (track.permalink_url) return track.permalink_url;
   const user = track.user?.permalink;

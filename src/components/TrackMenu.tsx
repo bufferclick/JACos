@@ -4,7 +4,7 @@ import { usePlayer } from '../state/PlayerContext';
 import { toast } from '../lib/toast';
 import { downloadTrack, saveTrackOffline, removeTrackOffline } from '../lib/download';
 import { hasCachedAudio } from '../lib/audioCache';
-import { trackPageUrl } from '../lib/mirrors';
+import { jacosTrackUrl, trackPageUrl } from '../lib/mirrors';
 import type { SCTrack } from '../lib/soundcloud';
 
 /**
@@ -121,10 +121,10 @@ export default function TrackMenu({
 
   const copyLink = async () => {
     setOpen(false);
-    const url = trackPageUrl(track);
+    const url = jacosTrackUrl(track);
     try {
       await navigator.clipboard.writeText(url);
-      toast('SoundCloud link copied.');
+      toast('JACo’s link copied.');
     } catch {
       toast(url);
     }
