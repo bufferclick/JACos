@@ -439,10 +439,38 @@ export function clearResumeEntry(): void {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Up next — the second half of the queue, editable                           */
+/* Unblocks — which copy a song fell back to, and when                       */
 /* -------------------------------------------------------------------------- */
 
 const UP_NEXT_KEY = 'up_next';
+
+/**
+ * An unblocked copy the player switched to *for a song*, and when.
+ *
+ * Remembers the fact but never acts on it silently: the next time that song is
+ * played the original is tried first again. The old behaviour — always playing
+ * the fallback afterwards — made a working song permanently play someone else's
+ * upload, with no way back.
+ */
+const UNBLOCK_AT_KEY = 'unblock_switched';
+
+export function noteUnblockSwitch(trackId: number): void {
+  if (!Number.isFinite(trackId)) return;
+  const map = readJSON<Record<string, number>>(UNBLOCK_AT_KEY, {});
+  map[String(trackId)] = Date.now();
+  const entries = Object.entries(map).sort((a, b) => b[1] - a[1]).slice(0, 200);
+  try {
+    writeJSONStrict(UNBLOCK_AT_KEY, Object.fromEntries(entries));
+  } catch {
+    /* best effort */
+  }
+}
+
+export function unblockSwitchedAt(trackId: number): number | null {
+  const map = readJSON<Record<string, number>>(UNBLOCK_AT_KEY, {});
+  const value = map[String(trackId)];
+  return typeof value === 'number' && value > 0 ? value : null;
+}
 
 export function getUpNext(): SCTrack[] {
   const list = readJSON<SCTrack[]>(UP_NEXT_KEY, []);

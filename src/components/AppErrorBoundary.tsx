@@ -50,6 +50,12 @@ export default class AppErrorBoundary extends Component<Props, State> {
           playlists are untouched.
         </p>
         <pre className="crash-detail">{String(error?.message || error)}</pre>
+        {error?.stack && (
+          <details className="crash-trace">
+            <summary>Where it broke</summary>
+            <pre className="crash-detail">{error.stack}</pre>
+          </details>
+        )}
         <div className="crash-actions">
           <button className="btn btn-orange-solid" onClick={() => window.location.reload()}>Reload the page</button>
           <a className="btn btn-outline" href="/">Back to Home</a>

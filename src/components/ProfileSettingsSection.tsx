@@ -119,52 +119,68 @@ export default function ProfileSettingsSection() {
               : 'Pick a song you have liked and its artwork becomes your picture.'}
           </small>
         </span>
-        <button className="btn btn-outline btn-sm" onClick={() => {
-          setLikes(getLikedTracks());
-          setPfpOpen((v) => !v);
-        }}>
-          {pfp ? 'Change' : 'Choose'}
-        </button>
-        {pfp && (
+        <span className="pfp-actions">
           <button
-            className="btn btn-ghost btn-sm"
+            className="btn btn-outline btn-sm"
             onClick={() => {
-              void setProfilePfp(null).then((ok) => {
-                if (!ok) { toast('Could not remove the picture.'); return; }
-                setPfp(null);
-                toast('Profile picture removed — back to your most-played grid.');
-              });
+              setLikes(getLikedTracks());
+              setPfpOpen((v) => !v);
             }}
           >
-            Remove
+            {pfp ? 'Change' : 'Choose'}
           </button>
-        )}
+          {pfp && (
+            <button
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                void setProfilePfp(null).then((ok) => {
+                  if (!ok) { toast('Could not remove the picture.'); return; }
+                  setPfp(null);
+                  toast('Profile picture removed — back to your most-played grid.');
+                });
+              }}
+            >
+              Remove
+            </button>
+          )}
+        </span>
       </div>
+
       {pfpOpen && (
-        <div className="liked-art-picker" role="listbox" aria-label="Profile picture from your likes">
+        <div className="pfp-picker-wrap">
+          <div className="pfp-picker-head">
+            <strong>Pick from your likes</strong>
+            <button className="linkish" onClick={() => setPfpOpen(false)}>Close</button>
+          </div>
           {likes.length === 0 ? (
             <p className="unblocked-note">Like a song first — your picture is chosen from your likes.</p>
           ) : (
-            likes.map((track) => (
-              <button
-                key={track.id}
-                type="button"
-                role="option"
-                aria-selected={false}
-                className="liked-art-tile"
-                onClick={() => {
-                  void setProfilePfp(track).then((ok) => {
-                    if (!ok) { toast('Could not set the picture.'); return; }
-                    setPfp({ title: track.title, artwork_url: track.artwork_url });
-                    setPfpOpen(false);
-                    toast('Profile picture set.');
-                  });
-                }}
-              >
-                <img src={artwork(track.artwork_url, 't200x200') ?? ''} alt="" />
-                <span>{track.title}</span>
-              </button>
-            ))
+            <div className="liked-art-picker is-fresh" role="listbox" aria-label="Profile picture from your likes">
+              {likes.map((track) => (
+                <button
+                  key={track.id}
+                  type="button"
+                  role="option"
+                  aria-selected={pfp?.title === track.title}
+                  className={`liked-art-tile${pfp?.title === track.title ? ' is-active' : ''}`}
+                  onClick={() => {
+                    void setProfilePfp(track).then((ok) => {
+                      if (!ok) { toast('Could not set the picture.'); return; }
+                      setPfp({ title: track.title, artwork_url: track.artwork_url });
+                      setPfpOpen(false);
+                      toast('Profile picture set.');
+                    });
+                  }}
+                >
+                  {artwork(track.artwork_url, 't200x200') ? (
+                    <img src={artwork(track.artwork_url, 't200x200') ?? ''} alt="" loading="lazy" />
+                  ) : (
+                    <span className="liked-art-fallback" aria-hidden="true">♪</span>
+                  )}
+                  <span>{track.title}</span>
+                </button>
+              ))}
+            </div>
           )}
         </div>
       )}

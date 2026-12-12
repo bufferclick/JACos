@@ -3264,3 +3264,132 @@ body.has-player .footer { padding-bottom: calc(var(--playerbar-h) + var(--tabbar
   .pl-sheet.is-in { transform: none; }
   .pl-sheet-foot .pl-btn { flex: 1; }
 }
+
+/* ==========================================================================
+   v0.4.4 — create-playlist list, pfp picker, wipe report, effect number box
+   ========================================================================== */
+
+/* ---- create playlist: a flat list of rows, nothing clever ---- */
+.cpl { display: flex; flex-direction: column; max-height: min(88dvh, calc(100dvh - 32px)); }
+.cpl-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 16px 18px 10px; border-bottom: 1px solid var(--border-soft);
+}
+.cpl-head h2 { margin: 0; font-size: 17px; letter-spacing: -.01em; }
+.cpl-body {
+  display: flex; flex-direction: column; gap: 16px;
+  padding: 16px 18px; overflow-y: auto; -webkit-overflow-scrolling: touch;
+}
+.cpl-row { display: flex; flex-direction: column; gap: 6px; }
+.cpl-label {
+  font-size: 11.5px; font-weight: 800; letter-spacing: .06em;
+  text-transform: uppercase; color: var(--text-faint);
+}
+.cpl-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.cpl-choice {
+  display: flex; flex-direction: column; gap: 2px; align-items: flex-start;
+  padding: 9px 10px; border-radius: 9px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--field);
+  font: inherit; color: var(--text); text-align: left; min-width: 0;
+}
+.cpl-choice:hover:not(:disabled) { border-color: var(--text-faint); }
+.cpl-choice.is-on { border-color: var(--orange); background: var(--orange-tint); }
+.cpl-choice-title { font-size: 13px; font-weight: 700; }
+.cpl-choice-note { font-size: 10.5px; color: var(--text-secondary); }
+.cpl-link {
+  display: flex; align-items: stretch; border-radius: 7px; overflow: hidden;
+  border: 1px solid var(--border); background: var(--field);
+}
+.cpl-link:focus-within { border-color: var(--orange); }
+.cpl-link > span {
+  display: flex; align-items: center; padding-left: 11px;
+  font-family: var(--mono); font-size: 12.5px; color: var(--text-faint);
+}
+.cpl-link .text-input { border: 0; border-radius: 0; background: none; font-family: var(--mono); font-size: 13px; }
+.cpl-hint { margin: 0; font-size: 11.5px; color: var(--text-faint); line-height: 1.4; }
+.cpl-hint-available { color: #37b26b; }
+.cpl-hint-taken, .cpl-hint-invalid, .cpl-hint-error { color: var(--danger); }
+.cpl-textarea { resize: vertical; font-family: var(--mono); font-size: 12.5px; line-height: 1.5; min-height: 92px; }
+.cpl-foot {
+  display: flex; justify-content: flex-end; gap: 8px;
+  padding: 12px 18px 16px; border-top: 1px solid var(--border-soft); background: var(--panel);
+}
+.cpl-foot .btn { min-width: 96px; justify-content: center; }
+
+@media (max-width: 480px) {
+  .cpl-choices { grid-template-columns: minmax(0, 1fr); }
+  .cpl-foot .btn { flex: 1; }
+}
+
+/* ---- profile picture picker: its own boxed list, not a stray strip ---- */
+.pfp-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.pfp-picker-wrap {
+  margin: -6px 0 14px; padding: 10px;
+  border: 1px solid var(--border); border-radius: 11px; background: var(--panel);
+}
+.pfp-picker-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; margin-bottom: 8px; font-size: 12.5px;
+}
+.pfp-picker-head .linkish { font-size: 12px; }
+.liked-art-picker {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 8px; max-height: 260px; overflow-y: auto; padding: 2px;
+}
+.liked-art-tile {
+  display: flex; flex-direction: column; gap: 4px; padding: 4px; min-width: 0;
+  border: 2px solid transparent; border-radius: 8px; background: transparent;
+  cursor: pointer; text-align: left; font: inherit; color: inherit;
+}
+.liked-art-tile img, .liked-art-fallback {
+  display: block; width: 100%; aspect-ratio: 1 / 1; border-radius: 6px;
+  object-fit: cover; background: var(--panel-grey);
+}
+.liked-art-fallback { display: grid; place-items: center; color: var(--text-faint); font-size: 18px; }
+.liked-art-tile > span:last-child {
+  font-size: 10.5px; color: var(--text-secondary);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.liked-art-tile:hover { border-color: var(--border); }
+.liked-art-tile.is-active { border-color: var(--orange); }
+
+/* ---- wipe report ---- */
+.wipe-result { margin-top: 12px; padding: 12px; border-radius: 10px; border: 1px solid var(--border); }
+.wipe-result.is-error { border-color: rgba(217,83,79,.5); background: rgba(217,83,79,.06); }
+.wipe-report {
+  margin: 8px 0; padding: 8px 10px; border-radius: 8px;
+  background: var(--panel-grey); color: var(--text-secondary);
+  font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; word-break: break-word;
+}
+.wipe-report-list { list-style: none; margin: 8px 0 10px; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.wipe-report-list li { display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px; color: var(--text-secondary); }
+.wipe-report-list strong { color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* ---- effect knob: slider + an exact number ---- */
+.fx-knob { display: flex; flex-direction: column; gap: 4px; }
+.fx-label { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.fx-number { display: inline-flex; align-items: center; gap: 3px; font-size: 11.5px; color: var(--text-faint); }
+.fx-input {
+  width: 62px; padding: 3px 6px; border-radius: 6px; text-align: right;
+  border: 1px solid var(--border); background: var(--field); color: var(--text);
+  font: inherit; font-size: 12px; font-variant-numeric: tabular-nums;
+}
+.fx-input:focus { border-color: var(--orange); outline: none; }
+.fx-scale {
+  display: flex; justify-content: space-between;
+  font-size: 9.5px; color: var(--text-faint); font-variant-numeric: tabular-nums;
+  margin-top: -2px;
+}
+
+/* ---- crash detail, collapsible ---- */
+.crash-trace { margin: 0 0 14px; font-size: 12px; color: var(--text-secondary); }
+.crash-trace summary { cursor: pointer; color: var(--text-secondary); padding: 4px 0; }
+.crash-trace summary:hover { color: var(--text); }
+
+/* the picker's own scroll box: without this the grid inherited a fixed height
+   and showed a stray scrollbar across the settings sheet (the "glitched" row) */
+.liked-art-picker.is-fresh {
+  max-height: 250px; height: auto; border: 0; background: none; padding: 0;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 8px; overflow-y: auto; scrollbar-gutter: auto;
+}

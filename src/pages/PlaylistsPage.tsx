@@ -1,242 +1,126 @@
 import { useEffect, useMemo, useState } from 'react';
-import {
-  deleteLocalPlaylist,
-  getLocalPlaylists,
-  onLocalLibraryChange,
-  playlistSlug,
-  type LocalPlaylist,
-} from '../lib/localLibrary';
-import { usePlayer } from '../state/PlayerContext';
-import { hashPlaylistId } from '../lib/localLibrary';
+import { getLocalPlaylists, deleteLocalPlaylist, onLocalLibraryChange, playlistSlug } from '../lib/localLibrary';
+import CreatePlaylistModal from '../components/CreatePlaylistModal';
+import { navigate } from '../lib/router';
+import Artwork from '../components/Artwork';
+import { artwork } from '../lib/soundcloud';
 import { toast } from '../lib/toast';
-import CreatePlaylistButton from '../components/playlists/CreatePlaylistButton';
-import PlaylistTile from '../components/playlists/PlaylistTile';
-
-type Filter = 'all' | 'public' | 'private';
+import { ChevronRightIcon } from '../components/NavIcons';
 
 /**
- * The playlists screen: every playlist you have, as cards, with the few actions
- * that apply to a *set* of them — search, filter, bulk delete — and one button
- * to make a new one.
- *
- * Cards rather than a list because a playlist is a picture (its first cover) as
- * much as a name, and because this is the same shape the app uses elsewhere.
+ * Playlists — SoundCloud app's list screen: a search field, one "Create new"
+ * action and a row per playlist (artwork, name, type · track count).
  */
 export default function PlaylistsPage() {
-  const { playQueue, toggle, current, source, status } = usePlayer();
   const [tick, setTick] = useState(0);
-  const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<Filter>('all');
-  const [selecting, setSelecting] = useState(false);
-  const [chosen, setChosen] = useState<Set<string>>(new Set());
-  const [confirmId, setConfirmId] = useState<string | null>(null);
-  const [confirmBulk, setConfirmBulk] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [filter, setFilter] = useState('');
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
   useEffect(() => onLocalLibraryChange(() => setTick((t) => t + 1)), []);
-  // a delete confirmation lapses on its own, so a stray tap cannot delete later
-  useEffect(() => {
-    if (!confirmId) return;
-    const t = window.setTimeout(() => setConfirmId((c) => (c === confirmId ? null : c)), 4000);
-    return () => window.clearTimeout(t);
-  }, [confirmId]);
-  useEffect(() => {
-    if (!confirmBulk) return;
-    const t = window.setTimeout(() => setConfirmBulk(false), 4000);
-    return () => window.clearTimeout(t);
-  }, [confirmBulk]);
 
-  const all = useMemo(() => getLocalPlaylists(), [tick]);
-  const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return all.filter((p) => {
-      if (filter === 'public' && p.visibility !== 'public') return false;
-      if (filter === 'private' && p.visibility === 'public') return false;
-      return q ? p.name.toLowerCase().includes(q) : true;
-    });
-  }, [all, filter, query]);
+  const playlists = useMemo(() => getLocalPlaylists(), [tick]);
+  const q = filter.trim().toLowerCase();
+  const shown = q ? playlists.filter((p) => p.name.toLowerCase().includes(q)) : playlists;
 
-  const counts = useMemo(
-    () => ({
-      all: all.length,
-      public: all.filter((p) => p.visibility === 'public').length,
-      private: all.filter((p) => p.visibility !== 'public').length,
-    }),
-    [all],
-  );
-
-  /** the playlist currently feeding the player, if any */
-  const playingId = source?.type === 'local' ? source.id : null;
-  const isPlaying = (p: LocalPlaylist) => playingId === hashPlaylistId(p.id) && status === 'playing';
-  const isCurrent = (p: LocalPlaylist) => playingId === hashPlaylistId(p.id) && !!current;
-
-  const play = (p: LocalPlaylist, list = p.tracks) => {
-    if (list.length === 0) {
-      toast('That playlist is empty — add a song first.');
+  const remove = (id: string, playlistName: string) => {
+    if (confirmingId !== id) {
+      setConfirmingId(id);
+      window.setTimeout(() => setConfirmingId((c) => (c === id ? null : c)), 4000);
       return;
     }
-    if (playingId === hashPlaylistId(p.id)) {
-      toggle();
-      return;
-    }
-    playQueue(list, 0, { type: 'local', id: hashPlaylistId(p.id), title: p.name });
-  };
-
-  const toggleChosen = (id: string) => {
-    setChosen((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const deleteOne = (p: LocalPlaylist) => {
-    if (confirmId !== p.id) {
-      setConfirmId(p.id);
-      return;
-    }
-    setConfirmId(null);
-    deleteLocalPlaylist(p.id);
-    toast(`Deleted “${p.name}”.`);
-  };
-
-  const deleteChosen = () => {
-    if (chosen.size === 0) return;
-    if (!confirmBulk) {
-      setConfirmBulk(true);
-      return;
-    }
-    const count = chosen.size;
-    for (const id of chosen) deleteLocalPlaylist(id);
-    setChosen(new Set());
-    setSelecting(false);
-    setConfirmBulk(false);
-    toast(`Deleted ${count} playlist${count === 1 ? '' : 's'}.`);
+    setConfirmingId(null);
+    deleteLocalPlaylist(id);
+    toast(`Deleted “${playlistName}”.`);
   };
 
   return (
-    <div className="page container pl-page">
-      <header className="pl-hero">
-        <div>
+    <div className="page container list-page">
+      <header className="list-hero">
+        <div className="list-hero-text">
           <h1>Playlists</h1>
-          <p className="pl-hero-sub">
-            {counts.all === 0
-              ? 'None yet — your first one takes a few seconds.'
-              : `${counts.all} playlist${counts.all === 1 ? '' : 's'} · ${counts.public} public · ${counts.private} on this device`}
-          </p>
+          <p className="list-sub">{playlists.length} playlist{playlists.length === 1 ? '' : 's'}</p>
         </div>
-        <div className="pl-hero-actions">
-          {all.length > 0 && (
-            <button
-              type="button"
-              className={`pl-btn pl-btn-ghost${selecting ? ' is-on' : ''}`}
-              onClick={() => {
-                setSelecting((on) => !on);
-                setChosen(new Set());
-                setConfirmBulk(false);
-              }}
-            >
-              {selecting ? 'Cancel' : 'Select'}
-            </button>
-          )}
-          <CreatePlaylistButton />
+        <div className="list-hero-actions">
+          <button className="btn btn-orange-solid btn-sm btn-create" onClick={() => setCreateOpen(true)}>
+            <span aria-hidden="true">＋</span> Create new
+          </button>
         </div>
       </header>
 
-      {all.length > 0 && (
-        <div className="pl-toolbar">
-          <label className="pl-search">
-            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" aria-hidden="true">
-              <circle cx="7" cy="7" r="5" stroke="currentColor" strokeWidth="1.6" />
-              <path d="m10.8 10.8 3 3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-            </svg>
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search playlists"
-              aria-label="Search playlists"
-              spellCheck={false}
-            />
-          </label>
-          <div className="pl-seg" role="tablist" aria-label="Filter playlists">
-            {(['all', 'public', 'private'] as const).map((key) => (
-              <button
-                key={key}
-                role="tab"
-                aria-selected={filter === key}
-                className={`pl-seg-btn${filter === key ? ' is-on' : ''}`}
-                onClick={() => setFilter(key)}
-              >
-                {key === 'all' ? 'All' : key === 'public' ? 'Public' : 'On device'}
-                <span className="pl-seg-count">{counts[key]}</span>
-              </button>
-            ))}
-          </div>
-        </div>
+      {playlists.length > 0 && (
+        <form className="search list-search" role="search" onSubmit={(e) => e.preventDefault()}>
+          <svg className="search-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <circle cx="7" cy="7" r="5.2" stroke="currentColor" strokeWidth="1.6" />
+            <path d="m11.2 11.2 3.4 3.4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          </svg>
+          <input
+            type="search"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder={`Search ${playlists.length} playlist${playlists.length === 1 ? '' : 's'}`}
+            aria-label="Search your playlists"
+            spellCheck={false}
+          />
+        </form>
       )}
 
-      {selecting && (
-        <div className="pl-bulk">
-          <span>
-            {chosen.size} selected
-          </span>
-          <button
-            type="button"
-            className="pl-btn pl-btn-ghost"
-            onClick={() => setChosen(new Set(visible.map((p) => p.id)))}
-          >
-            All
-          </button>
-          <button
-            type="button"
-            className={`pl-btn pl-btn-danger${confirmBulk ? ' is-confirming' : ''}`}
-            onClick={deleteChosen}
-            disabled={chosen.size === 0}
-          >
-            {confirmBulk ? `Really delete ${chosen.size}?` : 'Delete'}
-          </button>
-        </div>
-      )}
-
-      {all.length === 0 ? (
-        <div className="pl-empty-panel">
+      {playlists.length === 0 ? (
+        <div className="empty-panel">
           <h2>No playlists yet</h2>
-          <p>Start one here, or press the playlist button on any song anywhere in JACo’s and it lands in a new list.</p>
+          <p>Create one above — or press the add button (＋) on any track anywhere in JACos and start there.</p>
         </div>
-      ) : visible.length === 0 ? (
-        <div className="pl-empty-panel">
-          <h2>Nothing here</h2>
-          <p>{query.trim() ? `No playlist matches “${query.trim()}”.` : 'No playlists under this filter.'}</p>
+      ) : shown.length === 0 ? (
+        <div className="empty-panel">
+          <h2>Nothing matches “{filter.trim()}”</h2>
+          <p>Try a shorter search.</p>
         </div>
       ) : (
-        <div className="pl-grid">
-          {visible.map((p) => (
-            <div key={p.id} className="pl-cell">
-              <PlaylistTile
-                playlist={p}
-                playing={isPlaying(p)}
-                onPlay={() => play(p)}
-                selected={chosen.has(p.id)}
-                onSelect={selecting ? () => toggleChosen(p.id) : undefined}
-              />
-              <div className="pl-cell-actions">
-                {isCurrent(p) && <span className="pl-now">Playing</span>}
-                <a className="pl-mini" href={`/playlist/${encodeURIComponent(playlistSlug(p))}`}>
-                  Open
+        <ul className="lib-list">
+          {shown.map((p) => {
+            const art = artwork(p.tracks[0]?.artwork_url, 't200x200');
+            const count = p.tracks.length;
+            return (
+              <li key={p.id} className="lib-item-row">
+                <a className="lib-item" href={`/playlist/${encodeURIComponent(playlistSlug(p))}`}>
+                  <span className="lib-item-art">
+                    <Artwork src={art} title={p.name} fluid />
+                  </span>
+                  <span className="lib-item-meta">
+                    <span className="lib-item-title">{p.name}</span>
+                    <span className="lib-item-sub">
+                      {p.visibility === 'public' ? 'Public playlist' : 'Playlist'} · {count} track{count === 1 ? '' : 's'}
+                    </span>
+                  </span>
+                  <span className="lib-item-trailing">
+                    <ChevronRightIcon className="lib-item-chevron" />
+                  </span>
                 </a>
                 <button
-                  type="button"
-                  className={`pl-mini${confirmId === p.id ? ' is-danger' : ''}`}
-                  onClick={() => deleteOne(p)}
+                  className={`lib-item-delete${confirmingId === p.id ? ' is-confirming' : ''}`}
+                  onClick={() => remove(p.id, p.name)}
+                  aria-label={confirmingId === p.id ? `Confirm deleting ${p.name}` : `Delete ${p.name}`}
+                  title={confirmingId === p.id ? 'Tap again to delete' : 'Delete playlist'}
                 >
-                  {confirmId === p.id ? 'Sure?' : 'Delete'}
+                  {confirmingId === p.id ? (
+                    <span className="lib-item-delete-text">Delete?</span>
+                  ) : (
+                    <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+                      <path d="M4.5 4.5h11M8 4.5V3h4v1.5M6 4.5l.7 11h6.6l.7-11M8.6 7.5v5M11.4 7.5v5" />
+                    </svg>
+                  )}
                 </button>
-              </div>
-            </div>
-          ))}
-        </div>
+              </li>
+            );
+          })}
+        </ul>
       )}
+
+      <CreatePlaylistModal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onCreated={(pl) => navigate(`/playlist/${encodeURIComponent(playlistSlug(pl))}`)}
+      />
     </div>
   );
 }

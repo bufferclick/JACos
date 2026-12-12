@@ -11,10 +11,11 @@ import {
 import type Hls from 'hls.js';
 import { getTrackById, hydrateTrack, type SCTrack } from '../lib/soundcloud';
 import { toast } from '../lib/toast';
-import { applyEffects, attachEffects, cutEffects, DEFAULT_EFFECTS, isNeutral, MAX_BASS, MAX_REVERB, resumeEffects, type TrackEffects } from '../lib/audioEffects';
+import { applyEffects, attachEffects, cutEffects, DEFAULT_EFFECTS, isNeutral, MAX_BASS, MAX_REVERB, resumeEffects, resumeEffectsAsync, type TrackEffects } from '../lib/audioEffects';
 import { readString, writeString } from '../lib/storage';
 import {
   recordQualifiedPlay,
+  noteUnblockSwitch,
   getLikedTracks,
   recordPlayedTrack,
   toggleLikedTrack,
@@ -135,6 +136,19 @@ async function findUnblockedCopy(track: SCTrack) {
   } catch {
     return null;
   }
+}
+
+/**
+ * Where the listener actually was, in seconds, or null.
+ *
+ * Used when a source has to be swapped mid-song (stream → downloaded copy) so
+ * the replacement starts at the same place instead of at 0:00.
+ */
+function resumeFromSeconds(audio: HTMLAudioElement): number | null {
+  const at = audio.currentTime;
+  if (!Number.isFinite(at) || at < 1) return null;
+  if (audio.ended) return null;
+  return at;
 }
 
 /** A stalled stream gets this long to resume before we switch sources. */
@@ -520,6 +534,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (attempt === 0) fallbackDepthRef.current = 0;
 
       attemptingRef.current = true;
+      // Web Audio refuses to carry cross-origin media that was fetched without
+      // CORS: the element plays, the graph outputs silence. JACo's uploads come
+      // from the storage CDN, so ask for CORS explicitly (the bucket allows it).
+      // Same-origin blobs and the cache do not care either way.
+      audio.crossOrigin = track.jacos ? 'anonymous' : null;
       releaseSource();
       currentTrackRef.current = track;
       setCurrent(track);
@@ -527,14 +546,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setErrorMessage(null);
       setDuration((track.duration || 0) / 1000);
 
-      const play = async () => {
+      const play = async (override?: { startAt?: number }) => {
         try {
-          // the effect chain must be running before sound goes through it
+          // the effect chain must be running before sound goes through it, and
+          // the resume has to *finish* — starting play while the context is
+          // still suspended is what made the first press of a JACo's upload
+          // silent until you pressed it again.
           attachEffects(audio);
           resumeEffects();
+          await resumeEffectsAsync();
           await audio.play();
-          if (typeof opts.startAt === 'number' && opts.startAt > 1) {
-            const at = opts.startAt;
+          const startAt = override?.startAt ?? opts.startAt;
+          if (typeof startAt === 'number' && startAt > 1) {
+            const at = startAt;
             try {
               audio.currentTime = at;
             } catch {
@@ -702,13 +726,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             }
             if (superseded()) return;
             rememberSourceResult(track.id, source.key, true);
-            if (tried.length > 0) {
-              toast(`Streamed playback failed — downloaded the track instead (${source.label}).`);
-            }
+            // Silence is not a feature: the old version announced this and then
+            // started the song from 0:00, which read as "the song paused and
+            // jumped to the beginning" for no reason. Resuming from where the
+            // listener already was makes the swap inaudible, so there is
+            // nothing to announce.
+            const resumeAt = resumeFromSeconds(audio);
             // keep what we just downloaded
             void putCachedAudio(track.id, blob, { title: track.title, source: source.key });
             attemptingRef.current = false;
-            await play();
+            await play(typeof resumeAt === 'number' ? { startAt: resumeAt } : undefined);
             return;
           } catch {
             if (superseded()) return;
@@ -727,6 +754,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           const copy = await findUnblockedCopy(full);
           if (superseded()) return;
           if (copy) {
+            // Remember that this happened, but do not make it permanent: the
+            // original gets tried again next time (see `noteUnblockSwitch`).
+            noteUnblockSwitch(track.id);
             toast(`“${track.title}” would not play — playing the unblocked version by ${copy.username}.`, { ttl: 6000 });
             void loadRef.current(songToTrack(copy), { attempt });
             return;
@@ -744,6 +774,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         if (!track.jacos) {
           const copy = await findUnblockedCopy(track).catch(() => null);
           if (copy && !superseded()) {
+            noteUnblockSwitch(track.id);
             toast(`“${track.title}” would not play — playing the unblocked version by ${copy.username}.`, { ttl: 6000 });
             void loadRef.current(songToTrack(copy), { attempt });
             return;
@@ -826,12 +857,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const playQueue = useCallback(
     (tracks: SCTrack[], startIndex: number, src: PlaySource) => {
-      const playable = tracks.filter(isFullTrack);
+      // A list that arrived malformed must never take the page down with it.
+      const list = Array.isArray(tracks) ? tracks : [];
+      const playable = list.filter(isFullTrack);
       if (playable.length === 0) {
         toast('No streamable tracks in this list.');
         return;
       }
-      const fullIndex = tracks.filter(isFullTrack).indexOf(tracks[startIndex] as SCTrack);
+      const fullIndex = list.filter(isFullTrack).indexOf(list[startIndex] as SCTrack);
       const clamped = Math.max(0, Math.min(playable.length - 1, fullIndex === -1 ? 0 : fullIndex));
       setQueue(playable);
       setIndex(clamped);
