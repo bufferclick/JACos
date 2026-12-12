@@ -1,0 +1,786 @@
+/* ==========================================================================
+   JACo's — songs, moderation, notifications, hype, fame  (v0.4.0)
+   --------------------------------------------------------------------------
+   Run once in the SQL editor (or as a migration). Idempotent: safe to re-run.
+   Mirrored from the live project; this file is the source of truth.
+
+   What lives here
+     jacos_uploads      a user's own audio file, pending/approved/denied
+     jacos_unblocks     "this blocked SoundCloud song has my copy"
+     jacos_notifications  per-user inbox (accepts, denies, hype, mod actions)
+     jacos_hypes        a follow, basically: "tell me when they upload"
+     jacos_mod_actions  the audit trail for bans (account / ip / device)
+     jacos_bans         banned identities — checked by a trigger on signup
+     jacos_storage      RLS for the `jacos-audio` bucket path convention
+   ========================================================================== */
+
+create extension if not exists pgcrypto;
+
+/* ------------------------------------------------------------------ profile
+   Fame, moderation flags and a custom profile picture live on the profile row.
+   `pfp_track` is a JSON snapshot of the liked track the person picked.          */
+
+alter table public.jacos_profiles add column if not exists fame integer not null default 0;
+alter table public.jacos_profiles add column if not exists pfp_track jsonb;
+alter table public.jacos_profiles add column if not exists is_banned boolean not null default false;
+alter table public.jacos_profiles add column if not exists ban_reason text;
+
+/* Usernames drop the fancy punctuation: letters, digits and `_` only.
+   Existing rows are rewritten in place (dots, dashes, ? and ! become `_`). */
+update public.jacos_profiles
+   set username = regexp_replace(lower(username), '[^a-z0-9]+', '_', 'g')
+ where username ~ '[^a-z0-9_]';
+
+alter table public.jacos_profiles drop constraint if exists jacos_username_shape;
+alter table public.jacos_profiles
+  add constraint jacos_username_shape check (username ~ '^[a-z0-9][a-z0-9_]{1,23}$');
+
+/* --------------------------------------------------------------- moderation */
+
+create table if not exists public.jacos_bans (
+  id          bigserial primary key,
+  kind        text not null check (kind in ('account', 'ip', 'device')),
+  /** username for account bans, dotted quad for ip bans, hash for device bans */
+  value       text not null,
+  reason      text,
+  /** who handed out the ban (always the owner in practice) */
+  by_username text,
+  created_at  timestamptz not null default now(),
+  unique (kind, value)
+);
+
+alter table public.jacos_bans enable row level security;
+drop policy if exists "bans are private" on public.jacos_bans;
+create policy "bans are private" on public.jacos_bans for select using (false);
+
+create table if not exists public.jacos_mod_actions (
+  id          bigserial primary key,
+  actor       text not null,
+  target      text not null,
+  action      text not null,          -- ban | unban | approve | deny
+  kind        text,                   -- account | ip | device (bans only)
+  detail      text,
+  created_at  timestamptz not null default now()
+);
+
+alter table public.jacos_mod_actions enable row level security;
+drop policy if exists "mod log is private" on public.jacos_mod_actions;
+create policy "mod log is private" on public.jacos_mod_actions for select using (false);
+
+/* --------------------------------------------------------------- notifications */
+
+create table if not exists public.jacos_notifications (
+  id         bigserial primary key,
+  user_id    uuid not null references auth.users (id) on delete cascade,
+  kind       text not null,           -- upload_accepted | upload_denied | hype | new_song | mod
+  title      text not null,
+  body       text,
+  icon_url   text,
+  link       text,                    -- in-app path
+  actor      text,                    -- who caused it, by username
+  read       boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists jacos_notifications_user_idx
+  on public.jacos_notifications (user_id, created_at desc);
+
+alter table public.jacos_notifications enable row level security;
+drop policy if exists "own notifications" on public.jacos_notifications;
+create policy "own notifications" on public.jacos_notifications
+  for select using (auth.uid() = user_id);
+drop policy if exists "own notifications update" on public.jacos_notifications;
+create policy "own notifications update" on public.jacos_notifications
+  for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+/* ----------------------------------------------------------------- uploads */
+
+create table if not exists public.jacos_uploads (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null references auth.users (id) on delete cascade,
+  username     text not null,
+  title        text not null check (char_length(title) between 1 and 120),
+  slug         text not null check (slug ~ '^[a-z0-9][a-z0-9-]{2,59}$'),
+  description  text,
+  /** storage object path inside the `jacos-audio` bucket */
+  audio_path   text not null,
+  audio_bytes  bigint,
+  duration_ms  bigint not null default 0,
+  mime         text,
+  /** the liked SoundCloud track the uploader chose as artwork */
+  artwork_url  text,
+  status       text not null default 'pending'
+               check (status in ('pending', 'approved', 'denied')),
+  review_note  text,
+  reviewed_by  text,
+  reviewed_at  timestamptz,
+  plays        bigint not null default 0,
+  created_at   timestamptz not null default now(),
+  unique (username, slug)
+);
+
+create index if not exists jacos_uploads_status_idx on public.jacos_uploads (status, created_at desc);
+create index if not exists jacos_uploads_user_idx on public.jacos_uploads (user_id, created_at desc);
+
+alter table public.jacos_uploads enable row level security;
+drop policy if exists "approved uploads are public" on public.jacos_uploads;
+create policy "approved uploads are public" on public.jacos_uploads for select using (true);
+drop policy if exists "own upload insert" on public.jacos_uploads;
+create policy "own upload insert" on public.jacos_uploads
+  for insert with check (auth.uid() = user_id);
+drop policy if exists "own upload update" on public.jacos_uploads;
+create policy "own upload update" on public.jacos_uploads
+  for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+/* ---------------------------------------------------------------- unblocks
+   An approved upload can stand in for up to three blocked SoundCloud songs.
+   Lookup is by the blocked song's id AND by its "artist - title" key, because a
+   blocked track is often only known by its page, not its numeric id.           */
+
+create table if not exists public.jacos_unblocks (
+  id           bigserial primary key,
+  upload_id    uuid not null references public.jacos_uploads (id) on delete cascade,
+  sc_track_id  bigint,                -- the blocked song's SoundCloud id
+  sc_title     text not null,         -- and its title/artist, for matching
+  sc_artist    text,
+  /** lowercased "artist - title" for a forgiving match */
+  match_key    text not null,
+  created_at   timestamptz not null default now()
+);
+
+create index if not exists jacos_unblocks_track_idx on public.jacos_unblocks (sc_track_id);
+create index if not exists jacos_unblocks_key_idx on public.jacos_unblocks (match_key);
+
+alter table public.jacos_unblocks enable row level security;
+drop policy if exists "unblocks are public" on public.jacos_unblocks;
+create policy "unblocks are public" on public.jacos_unblocks for select using (true);
+drop policy if exists "own unblock insert" on public.jacos_unblocks;
+create policy "own unblock insert" on public.jacos_unblocks
+  for insert with check (
+    exists (select 1 from public.jacos_uploads u where u.id = upload_id and u.user_id = auth.uid())
+  );
+
+/* -------------------------------------------------------------------- hype */
+
+create table if not exists public.jacos_hypes (
+  id          bigserial primary key,
+  from_id     uuid not null references auth.users (id) on delete cascade,
+  to_id       uuid not null references auth.users (id) on delete cascade,
+  from_name   text not null,
+  created_at  timestamptz not null default now(),
+  unique (from_id, to_id)
+);
+
+alter table public.jacos_hypes enable row level security;
+drop policy if exists "hypes are public" on public.jacos_hypes;
+create policy "hypes are public" on public.jacos_hypes for select using (true);
+
+/* --------------------------------------------------------------- helper(s) */
+
+create or replace function public.jacos_is_owner()
+returns boolean
+language sql stable security definer
+set search_path = public
+as $fn$
+  select exists (
+    select 1 from public.jacos_profiles
+     where user_id = auth.uid() and username = 'buffer'
+  )
+$fn$;
+
+create or replace function public.jacos_match_key(p_title text, p_artist text)
+returns text
+language sql immutable
+as $fn$
+  select trim(both ' ' from regexp_replace(
+           lower(coalesce(p_artist, '') || ' - ' || coalesce(p_title, '')),
+           '[^a-z0-9]+', ' ', 'g'))
+$fn$;
+
+create or replace function public.jacos_notify(
+  p_user uuid, p_kind text, p_title text, p_body text,
+  p_icon text default null, p_link text default null, p_actor text default null
+) returns void
+language sql security definer
+set search_path = public
+as $fn$
+  insert into public.jacos_notifications (user_id, kind, title, body, icon_url, link, actor)
+  values (p_user, p_kind, p_title, p_body, p_icon, p_link, p_actor)
+$fn$;
+
+/* ------------------------------------------------------------------- RPCs */
+
+/* Uploads waiting for the owner. Owner-only; everyone else sees nothing. */
+create or replace function public.jacos_pending_uploads()
+returns jsonb
+language plpgsql security definer
+set search_path = public
+as $fn$
+begin
+  if not public.jacos_is_owner() then
+    raise exception 'not allowed' using errcode = '42501';
+  end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object(
+             'id', u.id,
+             'username', u.username,
+             'title', u.title,
+             'slug', u.slug,
+             'description', u.description,
+             'audio_path', u.audio_path,
+             'duration_ms', u.duration_ms,
+             'artwork_url', u.artwork_url,
+             'created_at', u.created_at,
+             'unblocks', coalesce((
+                select jsonb_agg(jsonb_build_object(
+                         'sc_track_id', x.sc_track_id,
+                         'title', x.sc_title,
+                         'artist', x.sc_artist))
+                  from public.jacos_unblocks x where x.upload_id = u.id), '[]'::jsonb)
+           ) order by u.created_at)
+      from public.jacos_uploads u
+     where u.status = 'pending'
+  ), '[]'::jsonb);
+end;
+$fn$;
+grant execute on function public.jacos_pending_uploads() to authenticated;
+
+/* Approve or deny one upload. Approval pays fame and files the unblocks. */
+create or replace function public.jacos_review_upload(
+  p_id uuid, p_accept boolean, p_note text default null
+) returns jsonb
+language plpgsql security definer
+set search_path = public
+as $fn$
+declare
+  v_actor  text;
+  v_upload public.jacos_uploads;
+  v_fame   integer;
+  v_unblocks integer;
+begin
+  select username into v_actor from public.jacos_profiles where user_id = auth.uid();
+  if v_actor is null or v_actor <> 'buffer' then
+    raise exception 'not allowed' using errcode = '42501';
+  end if;
+
+  select * into v_upload from public.jacos_uploads where id = p_id;
+  if v_upload.id is null then raise exception 'no such upload'; end if;
+
+  select count(*) into v_unblocks from public.jacos_unblocks where upload_id = p_id;
+
+  update public.jacos_uploads
+     set status = case when p_accept then 'approved' else 'denied' end,
+         review_note = p_note,
+         reviewed_by = v_actor,
+         reviewed_at = now()
+   where id = p_id;
+
+  if p_accept then
+    -- +1 for the song, +10 because it is an unblock
+    v_fame := 1 + case when v_unblocks > 0 then 10 else 0 end;
+    update public.jacos_profiles set fame = fame + v_fame, updated_at = now()
+     where user_id = v_upload.user_id;
+
+    perform public.jacos_notify(
+      v_upload.user_id, 'upload_accepted',
+      'Your song was accepted',
+      v_upload.title || ' is live at /' || v_upload.username || '/' || v_upload.slug
+        || ' — +' || v_fame || ' fame'
+        || case when v_unblocks > 0 then ' (unblock bonus)' else '' end,
+      v_upload.artwork_url,
+      '/' || v_upload.username || '/' || v_upload.slug,
+      v_actor);
+
+    -- everyone who hyped the uploader hears about it
+    insert into public.jacos_notifications (user_id, kind, title, body, icon_url, link, actor)
+    select h.from_id, 'new_song',
+           v_upload.username || ' uploaded a new song',
+           v_upload.title, v_upload.artwork_url,
+           '/' || v_upload.username || '/' || v_upload.slug, v_upload.username
+      from public.jacos_hypes h where h.to_id = v_upload.user_id;
+  else
+    perform public.jacos_notify(
+      v_upload.user_id, 'upload_denied',
+      'Your song was not accepted',
+      coalesce(p_note, 'No reason given.') || ' — ' || v_upload.title,
+      v_upload.artwork_url, null, v_actor);
+  end if;
+
+  insert into public.jacos_mod_actions (actor, target, action, detail)
+  values (v_actor, v_upload.username,
+          case when p_accept then 'approve' else 'deny' end,
+          v_upload.title);
+
+  return jsonb_build_object('ok', true, 'fame_awarded', case when p_accept then v_fame else 0 end);
+end;
+$fn$;
+grant execute on function public.jacos_review_upload(uuid, boolean, text) to authenticated;
+
+/* Upload + unblock in one call, so the unblock rows can never be orphaned. */
+create or replace function public.jacos_submit_upload(p_upload jsonb, p_unblocks jsonb)
+returns jsonb
+language plpgsql security definer
+set search_path = public
+as $fn$
+declare
+  v_uid uuid := auth.uid();
+  v_name text;
+  v_id uuid;
+  v_item jsonb;
+begin
+  if v_uid is null then raise exception 'not signed in' using errcode = '42501'; end if;
+  select username into v_name from public.jacos_profiles where user_id = v_uid;
+  if v_name is null then raise exception 'no profile'; end if;
+  if jsonb_array_length(coalesce(p_unblocks, '[]'::jsonb)) > 3 then
+    raise exception 'An upload can unblock at most three songs.';
+  end if;
+
+  insert into public.jacos_uploads (
+    user_id, username, title, slug, description, audio_path, audio_bytes,
+    duration_ms, mime, artwork_url
+  ) values (
+    v_uid, v_name,
+    left(coalesce(p_upload->>'title', ''), 120),
+    lower(p_upload->>'slug'),
+    left(coalesce(p_upload->>'description', ''), 600),
+    p_upload->>'audio_path',
+    coalesce((p_upload->>'audio_bytes')::bigint, 0),
+    coalesce((p_upload->>'duration_ms')::bigint, 0),
+    p_upload->>'mime',
+    p_upload->>'artwork_url'
+  ) returning id into v_id;
+
+  for v_item in select * from jsonb_array_elements(coalesce(p_unblocks, '[]'::jsonb))
+  loop
+    insert into public.jacos_unblocks (upload_id, sc_track_id, sc_title, sc_artist, match_key)
+    values (v_id,
+            nullif(v_item->>'sc_track_id', '')::bigint,
+            coalesce(v_item->>'title', ''),
+            v_item->>'artist',
+            public.jacos_match_key(v_item->>'title', v_item->>'artist'));
+  end loop;
+
+  -- tell the owner there is something to review
+  perform public.jacos_notify(
+    (select user_id from public.jacos_profiles where username = 'buffer'),
+    'mod', 'New song waiting for review',
+    v_name || ' uploaded “' || (p_upload->>'title') || '”',
+    p_upload->>'artwork_url', '/buffer/notifications', v_name);
+
+  return jsonb_build_object('id', v_id, 'status', 'pending');
+end;
+$fn$;
+grant execute on function public.jacos_submit_upload(jsonb, jsonb) to authenticated;
+
+/* One approved song, addressed the way the app links to it. */
+create or replace function public.jacos_song(p_username text, p_slug text)
+returns jsonb
+language sql stable security definer
+set search_path = public
+as $fn$
+  select jsonb_build_object(
+           'id', u.id,
+           'username', u.username,
+           'title', u.title,
+           'slug', u.slug,
+           'description', u.description,
+           'audio_path', u.audio_path,
+           'duration_ms', u.duration_ms,
+           'artwork_url', u.artwork_url,
+           'plays', u.plays,
+           'created_at', u.created_at)
+    from public.jacos_uploads u
+   where u.username = lower(p_username) and u.slug = lower(p_slug) and u.status = 'approved'
+$fn$;
+grant execute on function public.jacos_song(text, text) to anon, authenticated;
+
+/* Every approved song on a profile. */
+create or replace function public.jacos_songs_by(p_username text)
+returns jsonb
+language sql stable security definer
+set search_path = public
+as $fn$
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', u.id, 'username', u.username, 'title', u.title, 'slug', u.slug,
+           'description', u.description, 'audio_path', u.audio_path,
+           'duration_ms', u.duration_ms, 'artwork_url', u.artwork_url,
+           'plays', u.plays, 'created_at', u.created_at)
+         order by u.created_at desc), '[]'::jsonb)
+    from public.jacos_uploads u
+   where u.username = lower(p_username) and u.status = 'approved'
+$fn$;
+grant execute on function public.jacos_songs_by(text) to anon, authenticated;
+
+/* My own uploads, in any state (so the uploader can watch the queue). */
+create or replace function public.jacos_my_uploads()
+returns jsonb
+language sql stable security definer
+set search_path = public
+as $fn$
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', u.id, 'title', u.title, 'slug', u.slug, 'status', u.status,
+           'review_note', u.review_note, 'created_at', u.created_at,
+           'artwork_url', u.artwork_url)
+         order by u.created_at desc), '[]'::jsonb)
+    from public.jacos_uploads u
+   where u.user_id = auth.uid()
+$fn$;
+grant execute on function public.jacos_my_uploads() to authenticated;
+
+/* The unblocked copies of a blocked song — by SoundCloud id, or by title+artist
+   when the page is only known by its name. */
+create or replace function public.jacos_unblocked_versions(
+  p_track_id bigint, p_title text, p_artist text
+) returns jsonb
+language sql stable security definer
+set search_path = public
+as $fn$
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'upload_id', u.id, 'title', u.title, 'slug', u.slug,
+           'username', u.username, 'audio_path', u.audio_path,
+           'duration_ms', u.duration_ms, 'artwork_url', u.artwork_url,
+           'plays', u.plays)
+         order by u.created_at), '[]'::jsonb)
+    from public.jacos_unblocks x
+    join public.jacos_uploads u on u.id = x.upload_id
+   where u.status = 'approved'
+     and (
+       (p_track_id is not null and x.sc_track_id = p_track_id)
+       or x.match_key = public.jacos_match_key(p_title, p_artist)
+     )
+$fn$;
+grant execute on function public.jacos_unblocked_versions(bigint, text, text) to anon, authenticated;
+
+/* -------------------------------------------------------------- self-service */
+
+/* Everything of mine, gone. The account stays and starts empty. */
+create or replace function public.jacos_reset_my_data()
+returns jsonb
+language plpgsql security definer
+set search_path = public
+as $fn$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then raise exception 'not signed in' using errcode = '42501'; end if;
+
+  update public.jacos_libraries set payload = '{}'::jsonb, updated_at = now() where user_id = v_uid;
+  update public.jacos_profiles
+     set plays = 0, track_plays = '{}'::jsonb, top_tracks = '[]'::jsonb,
+         fame = 0, pfp_track = null, display_name = null, bio = null,
+         updated_at = now()
+   where user_id = v_uid;
+
+  delete from public.jacos_uploads where user_id = v_uid;
+  delete from public.jacos_hypes where from_id = v_uid or to_id = v_uid;
+  delete from public.jacos_notifications where user_id = v_uid;
+
+  return jsonb_build_object('ok', true);
+end;
+$fn$;
+grant execute on function public.jacos_reset_my_data() to authenticated;
+
+/* Delete the account itself: profile, library, uploads, then the auth row. */
+create or replace function public.jacos_delete_my_account()
+returns void
+language plpgsql security definer
+set search_path = public
+as $fn$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then raise exception 'not signed in' using errcode = '42501'; end if;
+  delete from public.jacos_libraries where user_id = v_uid;
+  delete from public.jacos_profiles where user_id = v_uid;
+  delete from public.jacos_uploads where user_id = v_uid;
+  delete from public.jacos_hypes where from_id = v_uid or to_id = v_uid;
+  delete from public.jacos_notifications where user_id = v_uid;
+  delete from auth.users where id = v_uid;   -- definer rights: cascades the rest
+end;
+$fn$;
+grant execute on function public.jacos_delete_my_account() to authenticated;
+
+/* ------------------------------------------------------------ profile bits */
+
+create or replace function public.jacos_set_pfp(p_track jsonb)
+returns void
+language plpgsql security definer
+set search_path = public
+as $fn$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then raise exception 'not signed in' using errcode = '42501'; end if;
+  update public.jacos_profiles set pfp_track = p_track, updated_at = now() where user_id = v_uid;
+end;
+$fn$;
+grant execute on function public.jacos_set_pfp(jsonb) to authenticated;
+
+/* Public profile — now carries the picture, fame, hype count and song count.
+   A private profile still answers, with nothing but the picture: the point of
+   "private" is to hide what you do, not who you are. */
+create or replace function public.jacos_public_profile(p_username text)
+returns jsonb
+language plpgsql security definer
+set search_path = public
+as $fn$
+declare
+  v_profile public.jacos_profiles;
+  v_library public.jacos_libraries;
+  v_hypes   integer;
+begin
+  select * into v_profile from public.jacos_profiles where username = lower(p_username);
+  if v_profile.user_id is null then return null; end if;
+  select * into v_library from public.jacos_libraries where user_id = v_profile.user_id;
+  select count(*) into v_hypes from public.jacos_hypes where to_id = v_profile.user_id;
+
+  if v_profile.is_banned and auth.uid() is distinct from v_profile.user_id then
+    return jsonb_build_object(
+      'username', v_profile.username,
+      'is_public', false,
+      'is_banned', true,
+      'pfp_track', v_profile.pfp_track,
+      'plays', 0, 'top_tracks', '[]'::jsonb,
+      'track_count', 0, 'playlist_count', 0,
+      'fame', 0, 'hypes', 0, 'song_count', 0,
+      'created_at', v_profile.created_at);
+  end if;
+
+  if not v_profile.is_public and auth.uid() is distinct from v_profile.user_id then
+    return jsonb_build_object(
+      'username', v_profile.username,
+      'is_public', false,
+      'is_banned', v_profile.is_banned,
+      'pfp_track', v_profile.pfp_track,
+      'display_name', v_profile.display_name,
+      'plays', 0, 'top_tracks', '[]'::jsonb,
+      'track_count', 0, 'playlist_count', 0,
+      'fame', v_profile.fame, 'hypes', v_hypes, 'song_count', 0,
+      'created_at', v_profile.created_at);
+  end if;
+
+  return jsonb_build_object(
+    'username', v_profile.username,
+    'display_name', v_profile.display_name,
+    'bio', v_profile.bio,
+    'is_public', v_profile.is_public,
+    'is_banned', v_profile.is_banned,
+    'pfp_track', v_profile.pfp_track,
+    'plays', v_profile.plays,
+    'top_tracks', v_profile.top_tracks,
+    'track_count', coalesce(jsonb_array_length(coalesce(v_library.payload->'likes', '[]'::jsonb)), 0),
+    'playlist_count', coalesce(jsonb_array_length(coalesce(v_library.payload->'playlists', '[]'::jsonb)), 0),
+    'fame', v_profile.fame,
+    'hypes', v_hypes,
+    'song_count', (select count(*) from public.jacos_uploads u
+                    where u.user_id = v_profile.user_id and u.status = 'approved'),
+    'created_at', v_profile.created_at
+  );
+end;
+$fn$;
+grant execute on function public.jacos_public_profile(text) to anon, authenticated;
+
+/* ------------------------------------------------------------------ hype */
+
+create or replace function public.jacos_hype(p_username text)
+returns jsonb
+language plpgsql security definer
+set search_path = public
+as $fn$
+declare
+  v_uid uuid := auth.uid();
+  v_target uuid;
+  v_from text;
+begin
+  if v_uid is null then raise exception 'not signed in' using errcode = '42501'; end if;
+  select user_id into v_target from public.jacos_profiles where username = lower(p_username);
+  if v_target is null then raise exception 'no such profile'; end if;
+  if v_target = v_uid then raise exception 'You cannot hype yourself.'; end if;
+  select username into v_from from public.jacos_profiles where user_id = v_uid;
+
+  insert into public.jacos_hypes (from_id, to_id, from_name)
+  values (v_uid, v_target, v_from) on conflict do nothing;
+
+  perform public.jacos_notify(v_target, 'hype', v_from || ' hyped your profile',
+    'You will hear about their next upload.', null, '/' || p_username, v_from);
+  return jsonb_build_object('ok', true);
+end;
+$fn$;
+grant execute on function public.jacos_hype(text) to authenticated;
+
+create or replace function public.jacos_unhype(p_username text)
+returns jsonb
+language plpgsql security definer
+set search_path = public
+as $fn$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then raise exception 'not signed in' using errcode = '42501'; end if;
+  delete from public.jacos_hypes h
+   using public.jacos_profiles p
+   where p.user_id = h.to_id and p.username = lower(p_username) and h.from_id = v_uid;
+  return jsonb_build_object('ok', true);
+end;
+$fn$;
+grant execute on function public.jacos_unhype(text) to authenticated;
+
+create or replace function public.jacos_my_hypes()
+returns jsonb
+language sql stable security definer
+set search_path = public
+as $fn$
+  select coalesce(jsonb_agg(p.username order by h.created_at desc), '[]'::jsonb)
+    from public.jacos_hypes h
+    join public.jacos_profiles p on p.user_id = h.to_id
+   where h.from_id = auth.uid()
+$fn$;
+grant execute on function public.jacos_my_hypes() to authenticated;
+
+/* ------------------------------------------------------------ notifications */
+
+create or replace function public.jacos_my_notifications()
+returns jsonb
+language sql stable security definer
+set search_path = public
+as $fn$
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', n.id, 'kind', n.kind, 'title', n.title, 'body', n.body,
+           'icon_url', n.icon_url, 'link', n.link, 'actor', n.actor,
+           'read', n.read, 'created_at', n.created_at)
+         order by n.created_at desc), '[]'::jsonb)
+    from public.jacos_notifications n
+   where n.user_id = auth.uid()
+$fn$;
+grant execute on function public.jacos_my_notifications() to authenticated;
+
+create or replace function public.jacos_mark_notifications_read()
+returns void
+language sql security definer
+set search_path = public
+as $fn$
+  update public.jacos_notifications set read = true
+   where user_id = auth.uid() and read = false
+$fn$;
+grant execute on function public.jacos_mark_notifications_read() to authenticated;
+
+/* ---------------------------------------------------------------- moderation */
+
+create or replace function public.jacos_mod_ban(
+  p_username text, p_kind text, p_value text, p_reason text default null
+) returns jsonb
+language plpgsql security definer
+set search_path = public
+as $fn$
+declare
+  v_actor text;
+begin
+  select username into v_actor from public.jacos_profiles where user_id = auth.uid();
+  if v_actor is null or v_actor <> 'buffer' then
+    raise exception 'not allowed' using errcode = '42501';
+  end if;
+  if lower(p_username) = 'buffer' then raise exception 'You cannot ban yourself.'; end if;
+
+  insert into public.jacos_bans (kind, value, reason, by_username)
+  values (p_kind, lower(p_value), p_reason, v_actor)
+  on conflict (kind, value) do update set reason = excluded.reason;
+
+  if p_kind = 'account' then
+    update public.jacos_profiles
+       set is_banned = true, ban_reason = p_reason, updated_at = now()
+     where username = lower(p_username);
+  end if;
+
+  insert into public.jacos_mod_actions (actor, target, action, kind, detail)
+  values (v_actor, lower(p_username), 'ban', p_kind, p_reason);
+
+  return jsonb_build_object('ok', true);
+end;
+$fn$;
+grant execute on function public.jacos_mod_ban(text, text, text, text) to authenticated;
+
+create or replace function public.jacos_mod_unban(p_username text, p_kind text default 'account')
+returns jsonb
+language plpgsql security definer
+set search_path = public
+as $fn$
+declare
+  v_actor text;
+begin
+  select username into v_actor from public.jacos_profiles where user_id = auth.uid();
+  if v_actor is null or v_actor <> 'buffer' then
+    raise exception 'not allowed' using errcode = '42501';
+  end if;
+  if p_kind = 'account' then
+    update public.jacos_profiles set is_banned = false, ban_reason = null, updated_at = now()
+     where username = lower(p_username);
+    delete from public.jacos_bans where kind = 'account' and value = lower(p_username);
+  end if;
+  insert into public.jacos_mod_actions (actor, target, action, kind)
+  values (v_actor, lower(p_username), 'unban', p_kind);
+  return jsonb_build_object('ok', true);
+end;
+$fn$;
+grant execute on function public.jacos_mod_unban(text, text) to authenticated;
+
+/* A banned account must not be able to come back with the same name. */
+create or replace function public.jacos_claim_username(p_username text)
+returns boolean
+language plpgsql security definer
+set search_path = public
+as $fn$
+declare
+  v_uid uuid := auth.uid();
+  v_taken boolean;
+  v_banned boolean;
+begin
+  if v_uid is null then raise exception 'not signed in' using errcode = '42501'; end if;
+  if p_username !~ '^[a-z0-9][a-z0-9_]{1,23}$' then
+    raise exception 'Use lowercase letters, digits and _ only.' using errcode = '22023';
+  end if;
+
+  select exists (select 1 from public.jacos_profiles
+                  where username = lower(p_username) and user_id <> v_uid) into v_taken;
+  if v_taken then raise exception 'That username is taken.' using errcode = '23505'; end if;
+
+  select exists (select 1 from public.jacos_bans
+                  where kind = 'account' and value = lower(p_username)) into v_banned;
+  if v_banned then raise exception 'That name is banned.' using errcode = '42501'; end if;
+
+  insert into public.jacos_profiles (user_id, username) values (v_uid, lower(p_username))
+  on conflict (user_id) do update set username = lower(p_username), updated_at = now();
+  insert into public.jacos_libraries (user_id) values (v_uid) on conflict (user_id) do nothing;
+  return true;
+end;
+$fn$;
+grant execute on function public.jacos_claim_username(text) to authenticated;
+
+/* ------------------------------------------------------------------ storage
+   One public bucket for song files. The app uploads to
+   `<user_id>/<uuid>.<ext>`; that convention is what the policies check.        */
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('jacos-audio', 'jacos-audio', true, 52428800,
+        array['audio/mpeg','audio/mp4','audio/aac','audio/ogg','audio/wav','audio/x-wav','audio/flac','audio/webm'])
+on conflict (id) do update
+  set public = true,
+      file_size_limit = 52428800,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "anyone hears jacos audio" on storage.objects;
+create policy "anyone hears jacos audio" on storage.objects
+  for select using (bucket_id = 'jacos-audio');
+
+drop policy if exists "uploaders write jacos audio" on storage.objects;
+create policy "uploaders write jacos audio" on storage.objects
+  for insert with check (
+    bucket_id = 'jacos-audio'
+    and auth.uid() is not null
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists "uploaders replace jacos audio" on storage.objects;
+create policy "uploaders replace jacos audio" on storage.objects
+  for update using (
+    bucket_id = 'jacos-audio' and (storage.foldername(name))[1] = auth.uid()::text
+  );

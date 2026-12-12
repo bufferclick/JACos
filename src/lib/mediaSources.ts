@@ -327,6 +327,21 @@ async function resolveDownloadApi(track: SCTrack): Promise<string> {
  * — i.e. "this track has no playable stream" without a single attempt.
  */
 export async function buildAudioChain(track: SCTrack): Promise<AudioSource[]> {
+  // A JACo's upload is a file in our own bucket: one source, no fallbacks, no
+  // SoundCloud round-trip. It plays (and downloads) exactly like a normal track.
+  if (track.jacos && track.jacos_audio) {
+    const url = track.jacos_audio;
+    return [
+      {
+        key: 'jacos',
+        label: "JACo's",
+        kind: 'file',
+        cacheRank: 0,
+        resolveUrl: async () => url,
+        download: async () => fetchAudioBytes(url),
+      },
+    ];
+  }
   const full = await hydrateTrack(track).catch(() => track);
   const sources: AudioSource[] = getStreamCandidates(full).map((candidate) => ({
     key: candidate.key,

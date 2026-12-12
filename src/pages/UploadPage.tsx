@@ -1,0 +1,475 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useDocumentTitle, navigate } from '../lib/router';
+import { getLikedTracks } from '../lib/localLibrary';
+import { artwork, searchTracks, type SCTrack } from '../lib/soundcloud';
+import { toast } from '../lib/toast';
+import { getSession } from '../lib/supabase';
+import { uploadSong } from '../lib/jacosSongs';
+import { SLUG_RE, slugProblem } from '../lib/publicPlaylists';
+
+/**
+ * Upload a song to JACo's.
+ *
+ * The file, a title, a slug, a description, and — as the artwork — one of the
+ * songs you already liked. Then it goes into @buffer's review queue: approved
+ * songs appear on your profile at `/<you>/<slug>` and earn +1 fame (+10 more if
+ * the file stands in for a blocked SoundCloud song).
+ *
+ * SoundCloud ids and JACo's ids share the URL space the same way SoundCloud's
+ * own site does: `/soundcloud/<artist>/<track>` vs `/<you>/<song>`.
+ */
+export default function UploadPage() {
+  useDocumentTitle('Upload a song');
+  const session = getSession();
+  const [file, setFile] = useState<File | null>(null);
+  const [title, setTitle] = useState('');
+  const [slug, setSlug] = useState('');
+  const [slugTouched, setSlugTouched] = useState(false);
+  const [description, setDescription] = useState('');
+  const [artworkTrack, setArtworkTrack] = useState<SCTrack | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [isUnblock, setIsUnblock] = useState(false);
+  const [unblockQuery, setUnblockQuery] = useState('');
+  const [unblockResults, setUnblockResults] = useState<SCTrack[]>([]);
+  const [unblockSearching, setUnblockSearching] = useState(false);
+  const [unblockPicks, setUnblockPicks] = useState<SCTrack[]>([]);
+  const [durationMs, setDurationMs] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [done, setDone] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const liked = useMemo(() => getLikedTracks().slice(0, 60), []);
+
+  // Arriving from a blocked track's menu ("Unblock the song…"): start in unblock
+  // mode with that song already chosen.
+  useEffect(() => {
+    let target: { id: number; title: string; artist: string } | null = null;
+    try {
+      const raw = sessionStorage.getItem('jacos:unblock-target');
+      if (raw) target = JSON.parse(raw) as { id: number; title: string; artist: string };
+    } catch {
+      target = null;
+    }
+    if (!target) return;
+    setIsUnblock(true);
+    setTitle(target.title);
+    setUnblockPicks([
+      {
+        id: target.id,
+        title: target.title,
+        duration: 0,
+        artwork_url: null,
+        user: { id: 0, username: target.artist, permalink: target.artist, permalink_url: '', avatar_url: null },
+      },
+    ]);
+    try {
+      sessionStorage.removeItem('jacos:unblock-target');
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  // read the duration from the file before it is sent
+  useEffect(() => {
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    const probe = new Audio();
+    probe.preload = 'metadata';
+    probe.src = url;
+    const onMeta = () => {
+      if (Number.isFinite(probe.duration)) setDurationMs(Math.round(probe.duration * 1000));
+      URL.revokeObjectURL(url);
+    };
+    probe.addEventListener('loadedmetadata', onMeta);
+    return () => {
+      probe.removeEventListener('loadedmetadata', onMeta);
+      URL.revokeObjectURL(url);
+    };
+  }, [file]);
+
+  // title → slug, until the person edits the slug themselves
+  useEffect(() => {
+    if (slugTouched) return;
+    setSlug(
+      title
+        .toLowerCase()
+        .normalize('NFKD')
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 60),
+    );
+  }, [title, slugTouched]);
+
+  // search SoundCloud for the blocked song(s) this file stands in for
+  useEffect(() => {
+    if (!isUnblock || unblockQuery.trim().length < 2) {
+      setUnblockResults([]);
+      return;
+    }
+    let cancelled = false;
+    setUnblockSearching(true);
+    const timer = window.setTimeout(() => {
+      void searchTracks(unblockQuery.trim())
+        .then((result) => {
+          if (!cancelled) setUnblockResults(result.items.slice(0, 12));
+        })
+        .catch(() => {
+          if (!cancelled) setUnblockResults([]);
+        })
+        .finally(() => {
+          if (!cancelled) setUnblockSearching(false);
+        });
+    }, 350);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isUnblock, unblockQuery]);
+
+  if (!session) {
+    return (
+      <div className="page container">
+        <div className="empty-state">
+          <h2>Sign in to upload</h2>
+          <p>Songs are tied to an account, so your name is on what you upload.</p>
+          <button className="btn btn-orange-solid" onClick={() => navigate('/signin')}>
+            Sign in
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const slugProblemText = slug.length === 0 ? null : slugProblem(slug);
+  const canSubmit =
+    !!file && title.trim().length > 0 && SLUG_RE.test(slug) && !slugProblemText && !busy;
+
+  const togglePick = (track: SCTrack) => {
+    setUnblockPicks((prev) => {
+      if (prev.some((t) => t.id === track.id)) return prev.filter((t) => t.id !== track.id);
+      if (prev.length >= 3) {
+        toast('Up to three songs per upload.');
+        return prev;
+      }
+      return [...prev, track];
+    });
+  };
+
+  const submit = async () => {
+    if (!file || !canSubmit) return;
+    setBusy(true);
+    setProgress(0);
+    const result = await uploadSong(
+      file,
+      {
+        title,
+        slug,
+        description,
+        artwork_url: artworkTrack?.artwork_url ?? null,
+        durationMs,
+      },
+      isUnblock
+        ? unblockPicks.map((t) => ({
+            sc_track_id: t.id,
+            title: t.title,
+            artist: t.user?.username ?? '',
+          }))
+        : [],
+      (fraction) => setProgress(fraction),
+    );
+    setBusy(false);
+    if (!result.ok) {
+      toast(result.error);
+      return;
+    }
+    setDone(true);
+    toast(
+      isUnblock && unblockPicks.length > 0
+        ? 'Uploaded — waiting for review. Accepting it earns you +11 fame.'
+        : 'Uploaded — waiting for review. Accepting it earns you +1 fame.',
+    );
+  };
+
+  if (done) {
+    return (
+      <div className="page container narrow">
+        <div className="empty-state">
+          <h2>Waiting for review</h2>
+          <p>
+            “{title}” is in @buffer’s queue. Once it is accepted it appears at{' '}
+            <code>/{session.user.username}/{slug}</code> and you earn fame.
+          </p>
+          <div className="hero-actions">
+            <a className="btn btn-orange-solid" href={`/${encodeURIComponent(session.user.username ?? '')}/songs`}>
+              See my songs
+            </a>
+            <a className="btn btn-outline" href="/">
+              Back to Home
+            </a>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="page container narrow upload-page">
+      <header className="upload-head">
+        <h1>Upload a song</h1>
+        <p>
+          Your own audio file, on JACo’s. Every accepted song earns <strong>+1 fame</strong>; an accepted unblock of a
+          blocked song earns <strong>+10</strong>.
+        </p>
+      </header>
+
+      {/* ---- file ---- */}
+      <label className="upload-label" htmlFor="upload-file">Audio file</label>
+      <div
+        className={`upload-drop${file ? ' has-file' : ''}`}
+        onClick={() => fileRef.current?.click()}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault();
+          const dropped = e.dataTransfer.files?.[0];
+          if (dropped) setFile(dropped);
+        }}
+      >
+        <input
+          ref={fileRef}
+          id="upload-file"
+          type="file"
+          accept="audio/*"
+          hidden
+          onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+        />
+        {file ? (
+          <>
+            <strong>{file.name}</strong>
+            <span>{(file.size / 1_048_576).toFixed(1)} MB{durationMs ? ` · ${formatClock(durationMs)}` : ''}</span>
+          </>
+        ) : (
+          <>
+            <strong>Choose a file or drop it here</strong>
+            <span>mp3, m4a, wav, flac or ogg · up to 50 MB</span>
+          </>
+        )}
+      </div>
+
+      {/* ---- title / slug / description ---- */}
+      <label className="upload-label" htmlFor="upload-title">Title</label>
+      <input
+        id="upload-title"
+        className="nlp-input"
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        maxLength={120}
+        placeholder="Harvey"
+      />
+
+      <label className="upload-label" htmlFor="upload-slug">Link</label>
+      <div className="slug-field">
+        <span className="slug-prefix">/{session.user.username}/</span>
+        <input
+          id="upload-slug"
+          className="text-input slug-input"
+          value={slug}
+          onChange={(e) => {
+            setSlugTouched(true);
+            setSlug(e.target.value.toLowerCase().replace(/\s+/g, '-'));
+          }}
+          maxLength={60}
+          placeholder="harvey"
+          spellCheck={false}
+        />
+      </div>
+      <p className={`slug-status${slugProblemText ? ' slug-invalid' : ''}`}>
+        {slugProblemText ?? (slug ? `Plays at /${session.user.username}/${slug}` : 'Lowercase letters, digits, hyphens.')}
+      </p>
+
+      <label className="upload-label" htmlFor="upload-desc">Description</label>
+      <textarea
+        id="upload-desc"
+        className="nlp-dev-input"
+        rows={3}
+        maxLength={600}
+        value={description}
+        onChange={(e) => setDescription(e.target.value)}
+        placeholder="Where it comes from, who made it, anything worth saying."
+      />
+
+      {/* ---- artwork from your likes ---- */}
+      <span className="upload-label">Artwork</span>
+      <button type="button" className="upload-art-pick" onClick={() => setPickerOpen((v) => !v)}>
+        {artworkTrack ? (
+          <>
+            <img src={artwork(artworkTrack.artwork_url, 't120x120') ?? ''} alt="" />
+            <span>
+              <strong>{artworkTrack.title}</strong>
+              <small>{artworkTrack.user?.username}</small>
+            </span>
+            <span className="upload-art-change">Change</span>
+          </>
+        ) : (
+          <>
+            <span className="upload-art-empty" aria-hidden="true">♪</span>
+            <span>
+              <strong>Pick artwork from your likes</strong>
+              <small>No file uploads — choose a song you already liked</small>
+            </span>
+          </>
+        )}
+      </button>
+
+      {pickerOpen && (
+        <div className="liked-art-picker" role="listbox" aria-label="Artwork from your likes">
+          {liked.length === 0 ? (
+            <p className="unblocked-note">You have not liked anything yet — like a song first, then come back.</p>
+          ) : (
+            liked.map((track) => (
+              <button
+                type="button"
+                key={track.id}
+                role="option"
+                aria-selected={artworkTrack?.id === track.id}
+                className={`liked-art-tile${artworkTrack?.id === track.id ? ' is-active' : ''}`}
+                onClick={() => {
+                  setArtworkTrack(track);
+                  setPickerOpen(false);
+                }}
+              >
+                <img src={artwork(track.artwork_url, 't200x200') ?? ''} alt="" />
+                <span>{track.title}</span>
+              </button>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* ---- is this an unblock? ---- */}
+      <label className="upload-check">
+        <input type="checkbox" checked={isUnblock} onChange={(e) => setIsUnblock(e.target.checked)} />
+        <span>
+          <strong>This is an unblock of a blocked song</strong>
+          <small>
+            If the song is blocked on SoundCloud, your file plays instead — and accepted unblocks earn +10 fame.
+          </small>
+        </span>
+      </label>
+
+      {isUnblock && (
+        <div className="unblock-picker">
+          <input
+            className="nlp-input"
+            value={unblockQuery}
+            onChange={(e) => setUnblockQuery(e.target.value)}
+            placeholder="Search the blocked song — title or artist"
+            spellCheck={false}
+          />
+          {unblockPicks.length > 0 && (
+            <div className="unblock-picked">
+              {unblockPicks.map((track) => (
+                <button
+                  key={track.id}
+                  type="button"
+                  className="unblock-chip"
+                  onClick={() => togglePick(track)}
+                  title="Remove"
+                >
+                  {track.title} <span aria-hidden="true">×</span>
+                </button>
+              ))}
+              <span className="unblock-picked-count">{unblockPicks.length}/3</span>
+            </div>
+          )}
+          <div className="unblock-results">
+            {unblockSearching && <p className="unblocked-note">Searching…</p>}
+            {!unblockSearching && unblockResults.length === 0 && unblockQuery.trim().length >= 2 && (
+              <p className="unblocked-note">Nothing found — try the artist name.</p>
+            )}
+            {unblockResults.map((track) => {
+              const picked = unblockPicks.some((t) => t.id === track.id);
+              return (
+                <div key={track.id} className={`unblock-result${picked ? ' is-picked' : ''}`}>
+                  <img src={artwork(track.artwork_url, 't120x120') ?? ''} alt="" />
+                  <span className="unblock-result-text">
+                    <strong>{track.title}</strong>
+                    <small>{track.user?.username}</small>
+                  </span>
+                  <PreviewButton track={track} />
+                  <button type="button" className="btn btn-sm btn-outline" onClick={() => togglePick(track)}>
+                    {picked ? 'Remove' : 'Select'}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <div className="upload-actions">
+        {busy && progress > 0 && progress < 1 && (
+          <div className="upload-progress" aria-hidden="true">
+            <span style={{ width: `${Math.round(progress * 100)}%` }} />
+          </div>
+        )}
+        <button className="btn btn-orange-solid" onClick={() => void submit()} disabled={!canSubmit}>
+          {busy ? 'Uploading…' : 'Upload for review'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** A 15-second listen, so a candidate can be checked before it is chosen. */
+function PreviewButton({ track }: { track: SCTrack }) {
+  const [playing, setPlaying] = useState(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  const toggle = async () => {
+    if (playing) {
+      audioRef.current?.pause();
+      setPlaying(false);
+      return;
+    }
+    try {
+      const { buildAudioChain } = await import('../lib/mediaSources');
+      const chain = await buildAudioChain(track);
+      if (chain.length === 0) {
+        toast('No preview available for that one.');
+        return;
+      }
+      const url = await chain[0].resolveUrl();
+      if (!audioRef.current) audioRef.current = new Audio();
+      const el = audioRef.current;
+      el.src = url;
+      el.currentTime = 0;
+      await el.play();
+      setPlaying(true);
+      window.setTimeout(() => {
+        el.pause();
+        setPlaying(false);
+      }, 15_000);
+      el.onended = () => setPlaying(false);
+    } catch {
+      toast('Could not preview that one.');
+    }
+  };
+
+  return (
+    <button type="button" className="unblocked-play" onClick={() => void toggle()} aria-label={playing ? 'Stop preview' : 'Preview'}>
+      {playing ? (
+        <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
+      ) : (
+        <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10-6.5z" /></svg>
+      )}
+    </button>
+  );
+}
+
+function formatClock(ms: number): string {
+  const total = Math.round(ms / 1000);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}

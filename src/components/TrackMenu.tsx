@@ -3,6 +3,9 @@ import { createPortal } from 'react-dom';
 import { usePlayer } from '../state/PlayerContext';
 import { toast } from '../lib/toast';
 import { downloadTrack, saveTrackOffline, removeTrackOffline } from '../lib/download';
+import { isNeutral } from '../lib/audioEffects';
+import UnblockedVersions from './UnblockedVersions';
+import { navigate } from '../lib/router';
 import { hasCachedAudio } from '../lib/audioCache';
 import { jacosTrackUrl, trackPageUrl } from '../lib/mirrors';
 import type { SCTrack } from '../lib/soundcloud';
@@ -16,17 +19,24 @@ export default function TrackMenu({
   track,
   size = 'row',
   align = 'right',
+  onUnblock,
 }: {
   track: SCTrack;
   size?: 'row' | 'bar';
   align?: 'left' | 'right';
+  /** open the upload form pre-filled to unblock this exact song */
+  onUnblock?: (track: SCTrack) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
-  const { playNext, addToQueue, current, speed } = usePlayer();
+  const { playNext, addToQueue, playQueue, current, speed, effects } = usePlayer();
+  const isJacos = !!(track as SCTrack & { jacos?: boolean }).jacos;
+  // only the *playing* song's effects can be rendered; another row is untouched
+  const hasEffects = current?.id === track.id && !isNeutral(effects);
   /** null = dialog closed; otherwise the choice being made */
   const [askSpeed, setAskSpeed] = useState(false);
+  const [versionsOpen, setVersionsOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -60,20 +70,26 @@ export default function TrackMenu({
    * up version" are different files.
    */
   const save = async () => {
-    if (speed !== 1) {
+    // Anything non-standard about *this* song — a speed other than 1× or a
+    // bass/reverb of its own — makes "download" ambiguous, so ask which file.
+    if (speed !== 1 || hasEffects) {
       setAskSpeed(true);
       return;
     }
     setOpen(false);
-    void runSave(1);
+    void runSave(1, false);
   };
 
-  const runSave = async (atSpeed: number) => {
+  const runSave = async (atSpeed: number, withEffects: boolean) => {
     setAskSpeed(false);
     setOpen(false);
-    setSaving(atSpeed === 1 ? 'Starting…' : `Rendering at ${atSpeed}×…`);
+    setSaving(withEffects ? 'Rendering your custom version…' : atSpeed === 1 ? 'Starting…' : `Rendering at ${atSpeed}×…`);
     try {
-      const result = await downloadTrack(track, (label) => setSaving(`Fetching via ${label}…`), { speed: atSpeed });
+      const result = await downloadTrack(
+        track,
+        (label) => setSaving(`Fetching via ${label}…`),
+        { speed: atSpeed, effects: withEffects ? effects : null },
+      );
       if (result.ok) {
         if (result.speed && result.speed !== 1) {
           toast(
@@ -179,12 +195,72 @@ export default function TrackMenu({
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M6.5 9.5 9.5 6.5M7 4.5 8.4 3a2.5 2.5 0 0 1 3.5 3.5L10.5 8" strokeLinecap="round"/><path d="M9 11.5 7.6 13A2.5 2.5 0 0 1 4.1 9.5L5.5 8" strokeLinecap="round"/></svg>
             Copy link
           </button>
-          <a role="menuitem" href={trackPageUrl(track)} target="_blank" rel="noreferrer" onClick={() => setOpen(false)}>
-            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M6.5 3.5h-3v9h9v-3M9.5 2.5h4v4M13.5 2.5 7.8 8.2" strokeLinecap="round" strokeLinejoin="round"/></svg>
-            Open on SoundCloud
-          </a>
+          {!isJacos && (
+            <a role="menuitem" href={trackPageUrl(track)} target="_blank" rel="noreferrer" onClick={() => setOpen(false)}>
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M6.5 3.5h-3v9h9v-3M9.5 2.5h4v4M13.5 2.5 7.8 8.2" strokeLinecap="round" strokeLinejoin="round"/></svg>
+              Open on SoundCloud
+            </a>
+          )}
+          {!isJacos && <span className="track-menu-sep" aria-hidden="true" />}
+          <button
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              // the form reads this so the blocked song is already picked
+              try {
+                sessionStorage.setItem(
+                  'jacos:unblock-target',
+                  JSON.stringify({ id: track.id, title: track.title, artist: track.user?.username ?? '' }),
+                );
+              } catch {
+                /* private mode */
+              }
+              if (onUnblock) onUnblock(track);
+              else navigate('/upload?unblock=1');
+            }}
+          >
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+              <rect x="3.2" y="7" width="9.6" height="6.6" rx="1.6" />
+              <path d="M5.6 7V5.2a2.4 2.4 0 0 1 4.8 0" strokeLinecap="round" />
+              <path d="M8 10v1.6" strokeLinecap="round" />
+            </svg>
+            Unblock the song…
+          </button>
+          <button role="menuitem" onClick={() => { setOpen(false); setVersionsOpen(true); }}>
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+              <path d="M2.5 5.2h11M2.5 8h11M2.5 10.8h7" strokeLinecap="round" />
+            </svg>
+            Unblocked versions
+          </button>
         </div>
       )}
+
+      {versionsOpen &&
+        createPortal(
+          <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && setVersionsOpen(false)}>
+            <div className="modal modal-sm" role="dialog" aria-modal="true" aria-label="Unblocked versions">
+              <div className="modal-body">
+                <div className="dl-head">
+                  <h2 className="dl-title">Unblocked versions</h2>
+                  <button className="icon-btn" onClick={() => setVersionsOpen(false)} aria-label="Close">
+                    <svg width="16" height="16" viewBox="0 0 18 18" fill="none"><path d="M4 4l10 10M14 4L4 14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/></svg>
+                  </button>
+                </div>
+                <p className="dl-copy">“{track.title}” — copies other people uploaded to JACo’s.</p>
+                <UnblockedVersions
+                  title={track.title}
+                  artist={track.user?.username ?? ''}
+                  trackId={track.id}
+                  onPick={(picked) => {
+                    setVersionsOpen(false);
+                    playQueue([picked], 0, { type: 'single', id: picked.id, title: picked.title });
+                  }}
+                />
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
 
       {askSpeed &&
         createPortal(
@@ -197,23 +273,26 @@ export default function TrackMenu({
                     <span className="dl-speed-pill">{speed}× set</span>
                   </div>
                   <p className="dl-copy">
-                    Your playback speed is <strong>{speed}×</strong>. Do you want the file itself at that speed, or the
-                    original recording?
+                    This song plays at <strong>{speed}×</strong>
+                    {hasEffects ? ' with its own bass/reverb' : ''}. Download that version, or the untouched recording?
                   </p>
                   <div className="dl-choices">
-                    <button className="dl-choice is-on" onClick={() => void runSave(speed)}>
+                    {(speed !== 1 || hasEffects) && (
+                      <button className="dl-choice is-on" onClick={() => void runSave(speed, true)}>
+                        <span>
+                          Custom download
+                          <small>
+                            {speed}×{(effects.bass ?? 0) > 0 ? `, bass +${Math.round(effects.bass ?? 0)} dB` : ''}
+                            {(effects.reverb ?? 0) > 0 ? `, reverb ${Math.round(effects.reverb ?? 0)}%` : ''} — the
+                            version you are hearing, rendered in your browser. Saved as WAV.
+                          </small>
+                        </span>
+                      </button>
+                    )}
+                    <button className={`dl-choice${speed === 1 && !hasEffects ? ' is-on' : ''}`} onClick={() => void runSave(1, false)}>
                       <span>
-                        With the current speed ({speed}×)
-                        <small>
-                          Rendered here in your browser, pitch shifted with it — faster sounds higher, slower sounds
-                          deeper. Saved as WAV.
-                        </small>
-                      </span>
-                    </button>
-                    <button className="dl-choice" onClick={() => void runSave(1)}>
-                      <span>
-                        Original speed (1×)
-                        <small>The untouched file exactly as SoundCloud streams it.</small>
+                        Original (1×, untouched)
+                        <small>The file exactly as it streams — no speed, no bass, no reverb.</small>
                       </span>
                     </button>
                   </div>

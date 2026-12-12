@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { usePlayer } from '../state/PlayerContext';
+import { DEFAULT_EFFECTS, isNeutral } from '../lib/audioEffects';
 
 /**
  * Playback speed with a custom value, 0.1× to 10×.
@@ -27,6 +29,7 @@ export default function SpeedControl({
   pitchFollowsSpeed: boolean;
   setPitchFollowsSpeed: (v: boolean) => void;
 }) {
+  const { effects, setEffects } = usePlayer();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(String(speed));
   const wrap = useRef<HTMLDivElement | null>(null);
@@ -55,7 +58,7 @@ export default function SpeedControl({
   return (
     <div className="speed-wrap" ref={wrap}>
       <button
-        className={`pb-speed${speed !== 1 ? ' is-custom' : ''}`}
+        className={`pb-speed${speed !== 1 || !isNeutral(effects) ? ' is-custom' : ''}`}
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -63,6 +66,7 @@ export default function SpeedControl({
         title="Playback speed"
       >
         {speed}×
+        {!isNeutral(effects) && <span className="pb-speed-fx" aria-hidden="true">fx</span>}
       </button>
 
       {open && (
@@ -127,6 +131,49 @@ export default function SpeedControl({
               </span>
             </span>
           </label>
+
+          {/* ---- bass boost / reverb: also saved per song ---- */}
+          <div className="fx-block">
+            <div className="fx-title">
+              <span>Sound</span>
+              {!isNeutral(effects) && (
+                <button className="linkish fx-reset" onClick={() => setEffects(DEFAULT_EFFECTS)}>
+                  Reset
+                </button>
+              )}
+            </div>
+            <label className="fx-knob">
+              <span className="fx-label">
+                Bass boost <strong>{effects.bass > 0 ? `+${effects.bass.toFixed(0)} dB` : 'off'}</strong>
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={24}
+                step={1}
+                value={effects.bass}
+                onChange={(e) => setEffects({ bass: Number(e.target.value) })}
+                aria-label="Bass boost"
+              />
+            </label>
+            <label className="fx-knob">
+              <span className="fx-label">
+                Reverb <strong>{effects.reverb > 0 ? `${effects.reverb.toFixed(0)}%` : 'off'}</strong>
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={effects.reverb}
+                onChange={(e) => setEffects({ reverb: Number(e.target.value) })}
+                aria-label="Reverb"
+              />
+            </label>
+            <p className="fx-hint">
+              Saved for <strong>this song</strong>, like the speed. Downloads can include it — “Custom download”.
+            </p>
+          </div>
 
           <p className="speed-hint">
             0.1× to 10×. This rate belongs to <strong>this song</strong> — the next track starts at 1× again.

@@ -2,6 +2,10 @@ import { useEffect, useState } from 'react';
 import { currentUsername } from '../lib/account';
 import { getPublicProfile, updateProfile } from '../lib/supabase';
 import { toast } from '../lib/toast';
+import { getLikedTracks } from '../lib/localLibrary';
+import { artwork } from '../lib/soundcloud';
+import { setProfilePfp } from '../lib/jacosSongs';
+import DangerZone from './DangerZone';
 
 /**
  * Profile settings — display name, bio and the public/private switch. Same
@@ -16,6 +20,9 @@ export default function ProfileSettingsSection() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pfp, setPfp] = useState<{ title: string; artwork_url: string | null } | null>(null);
+  const [pfpOpen, setPfpOpen] = useState(false);
+  const [likes, setLikes] = useState<ReturnType<typeof getLikedTracks>>([]);
 
   useEffect(() => {
     let alive = true;
@@ -29,6 +36,7 @@ export default function ProfileSettingsSection() {
         setDisplayName(profile?.display_name ?? '');
         setBio(profile?.bio ?? '');
         setIsPublic(profile?.is_public ?? true);
+        setPfp(profile?.pfp_track ? { title: profile.pfp_track.title, artwork_url: profile.pfp_track.artwork_url } : null);
       })
       .finally(() => alive && setLoading(false));
     return () => {
@@ -93,6 +101,74 @@ export default function ProfileSettingsSection() {
         disabled={loading}
       />
 
+      {/* ---- profile picture: a song from your likes, no file uploads ---- */}
+      <span className="field-label">Profile picture</span>
+      <div className="pfp-row">
+        <span className="pfp-preview">
+          {pfp?.artwork_url ? (
+            <img src={artwork(pfp.artwork_url, 't200x200') ?? ''} alt="" />
+          ) : (
+            <span className="pfp-preview-fallback" aria-hidden="true">♪</span>
+          )}
+        </span>
+        <span className="pfp-meta">
+          <strong>{pfp ? pfp.title : 'Your most played, as a grid'}</strong>
+          <small>
+            {pfp
+              ? 'Artwork from a song you liked. Remove it to go back to the most-played grid.'
+              : 'Pick a song you have liked and its artwork becomes your picture.'}
+          </small>
+        </span>
+        <button className="btn btn-outline btn-sm" onClick={() => {
+          setLikes(getLikedTracks());
+          setPfpOpen((v) => !v);
+        }}>
+          {pfp ? 'Change' : 'Choose'}
+        </button>
+        {pfp && (
+          <button
+            className="btn btn-ghost btn-sm"
+            onClick={() => {
+              void setProfilePfp(null).then((ok) => {
+                if (!ok) { toast('Could not remove the picture.'); return; }
+                setPfp(null);
+                toast('Profile picture removed — back to your most-played grid.');
+              });
+            }}
+          >
+            Remove
+          </button>
+        )}
+      </div>
+      {pfpOpen && (
+        <div className="liked-art-picker" role="listbox" aria-label="Profile picture from your likes">
+          {likes.length === 0 ? (
+            <p className="unblocked-note">Like a song first — your picture is chosen from your likes.</p>
+          ) : (
+            likes.map((track) => (
+              <button
+                key={track.id}
+                type="button"
+                role="option"
+                aria-selected={false}
+                className="liked-art-tile"
+                onClick={() => {
+                  void setProfilePfp(track).then((ok) => {
+                    if (!ok) { toast('Could not set the picture.'); return; }
+                    setPfp({ title: track.title, artwork_url: track.artwork_url });
+                    setPfpOpen(false);
+                    toast('Profile picture set.');
+                  });
+                }}
+              >
+                <img src={artwork(track.artwork_url, 't200x200') ?? ''} alt="" />
+                <span>{track.title}</span>
+              </button>
+            ))
+          )}
+        </div>
+      )}
+
       <div className="account-visibility">
         <label className="switch">
           <input type="checkbox" checked={isPublic} onChange={(e) => setIsPublic(e.target.checked)} disabled={loading} />
@@ -114,6 +190,8 @@ export default function ProfileSettingsSection() {
         </button>
         <a className="btn btn-ghost btn-sm" href={`/${encodeURIComponent(username)}`}>View profile</a>
       </div>
+
+      <DangerZone username={username} />
     </>
   );
 }

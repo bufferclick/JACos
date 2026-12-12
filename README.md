@@ -2,7 +2,7 @@
 
 **Just Another Copy of Sweden's Soundcloud** — paste a public SoundCloud profile or playlist URL and stream what they publish, straight from SoundCloud's own CDN.
 
-[![version](https://img.shields.io/badge/version-0.3.1-ff5500.svg)](package.json)
+[![version](https://img.shields.io/badge/version-0.4.0-ff5500.svg)](package.json)
 [![license](https://img.shields.io/badge/license-MIT-ff5500.svg)](LICENSE)
 
 Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all audio belongs to its uploaders.
@@ -114,6 +114,27 @@ Settings, **About**: version and build timestamp of the running build, GitHub li
 The version in the footer comes from `package.json` at build time (see `src/lib/buildInfo.ts`) — if the live site shows an older number, the deploy is stale, not the code.
 
 ## Changelog
+
+### 0.4.0
+
+**JACo's songs: uploads, unblocks, moderation, fame — plus per-song bass and reverb.**
+
+- **Upload your own songs.** `/upload` takes an mp3/m4a/wav/flac/ogg (up to 50 MB), a title, a slug, a description, and artwork chosen from songs you have liked. It lands in @buffer's review queue and, once accepted, appears at **`/<you>/<song>`** — the same shape as `/soundcloud/<artist>/<track>`. Uploaded songs play, like, queue, cache, download and go into playlists exactly like SoundCloud ones, because to the player they are the same thing.
+- **Unblocked versions.** When a SoundCloud song is blocked, JACo's plays a copy someone uploaded: *"Harvey is blocked — playing the unblocked version by X."* Every track page shows its unblocked versions (uploader + play button), and says so plainly when there are none. The upload form can mark a file as an unblock of up to **three** blocked songs, by search with 15-second previews. The three-dot menu has **Unblock the song…** and **Unblocked versions**.
+- **Fame.** +1 for an accepted song, **+10** for an accepted unblock. Shown on the profile, with a line explaining where it comes from.
+- **Hype.** A hype is a follow with a promise: you are notified when that person uploads. The profile shows the count.
+- **Notifications.** A bell in the top bar and `/…/notifications`: song accepted, song denied, who hyped you, new songs from people you hyped. @buffer sees the review queue there — listen, accept, deny, or jump to the mod panel.
+- **Moderation.** `/<username>/mod` (owner only, enforced server-side): account ban, IP ban, device ban, with reasons and an audit log.
+- **Your own profile picture** — chosen from your likes, not uploaded. Remove it to go back to the most-played grid. **A private profile now keeps its picture**: hiding what you do should not hide who you are.
+- **Reset or delete your account**, from profile settings, each behind two confirmations. Reset empties everything and keeps the name; delete removes the account.
+- **Per-song bass boost and reverb.** Two knobs in the speed popover, saved per song like the speed. **Custom download** renders the song you are hearing — speed, bass and reverb included — as a WAV.
+- **`@name` opens the JACo's profile, `@@name` the SoundCloud one**, in the search box and on the home page — previously `@name` silently searched.
+- **Merging an account now merges the history too**, and replays it to the server so the top-4 grid is not empty after a merge.
+- **Usernames are `[a-z0-9_]` only** (existing names rewritten in place). `@buffer` keeps its name.
+- **Download JSON** on `/playlist/<slug>/raw`.
+- **The last line of a page is no longer clipped** by the fixed player bar.
+- The playlist Link field is `/playlist/` plus a full-width input, and publishing reports the server's actual reason instead of "try again".
+- Version 0.4.0.
 
 ### 0.3.1
 

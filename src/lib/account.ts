@@ -27,6 +27,7 @@ import {
   recordRemotePlay,
   normalizeUsername,
 } from './supabase';
+import { readJSON, writeJSON } from './storage';
 import {
   getLikedTracks,
   replaceLikedTracks,
@@ -130,17 +131,78 @@ export async function mergeAccountIntoLocal(): Promise<string> {
     }
   }
 
+  // History is what "most played" is built from, so it has to come across too —
+  // merging likes but not history is why a merged account looked empty on its
+  // profile: no plays, so no grid.
+  let addedRecent = 0;
+  const localRecent = getRecentlyPlayed();
+  const seenRecent = new Set(localRecent.map((t) => t.id));
+  const mergedRecent = [...localRecent];
+  for (const track of remote.recent ?? []) {
+    if (track && typeof track.id === 'number' && !seenRecent.has(track.id)) {
+      seenRecent.add(track.id);
+      mergedRecent.push(track);
+      addedRecent += 1;
+    }
+  }
+  if (addedRecent > 0) {
+    try {
+      writeJSON(SNIPPET_RECENT_KEY, mergedRecent.slice(0, 100));
+    } catch {
+      /* quota */
+    }
+  }
+
+  // The account's *server* counters (plays, top-4) are what the profile draws.
+  // They live on the profile row, so the merge has to push the local history up
+  // for the grid to fill in, then re-read the profile.
   const parts: string[] = [];
   if (addedLikes) parts.push(`${addedLikes} like${addedLikes === 1 ? '' : 's'}`);
   if (addedPlaylists) parts.push(`${addedPlaylists} playlist${addedPlaylists === 1 ? '' : 's'}`);
-  if (parts.length === 0) return 'Already in sync — nothing new to merge.';
-  schedulePush();
-  return `Merged ${parts.join(' and ')} from your account.`;
+  if (addedRecent) parts.push(`${addedRecent} played track${addedRecent === 1 ? '' : 's'}`);
+
+  // Push regardless: an account that already holds data still needs the merged
+  // library mirrored, or the first change after signing in overwrites it.
+  await pushLibrary({
+    likes: getLikedTracks(),
+    playlists: getLocalPlaylists(),
+    recent: mergedRecent,
+    savedAt: Date.now(),
+  } as unknown as Record<string, unknown>).catch(() => false);
+
+  // The profile's artwork grid and play counter are *server* facts, taken from
+  // `jacos_record_play`. A device that played tracks while offline has history
+  // but no counted plays, so merging hands the profile the history it is
+  // missing — otherwise "merged" still shows an empty profile.
+  void backfillProfilePlays(mergedRecent.slice(0, 24));
+
+  if (parts.length === 0) return 'Merged — this device already had everything.';
+  return `Merged ${parts.join(', ')} from your account.`;
+}
+
+/**
+ * Replay a little history to the server so a freshly merged account has a
+ * top-4 grid. Runs once per track, best effort, never blocks the merge.
+ */
+async function backfillProfilePlays(tracks: SCTrack[]): Promise<void> {
+  for (const track of tracks) {
+    if (!track || typeof track.id !== 'number' || track.id < 0) continue;
+    await recordRemotePlay({
+      id: track.id,
+      title: track.title,
+      artwork_url: track.artwork_url,
+      username: track.user?.username,
+      permalink_url: track.permalink_url,
+    }).catch(() => undefined);
+  }
 }
 
 /* -------------------------------------------------------------------------- */
 /* Push (debounced, whole-library)                                            */
 /* -------------------------------------------------------------------------- */
+
+/** the actual storage key the history lives under (see localLibrary.ts) */
+const SNIPPET_RECENT_KEY = 'recent_tracks';
 
 let pushTimer: ReturnType<typeof setTimeout> | null = null;
 let stopSync: (() => void) | null = null;
