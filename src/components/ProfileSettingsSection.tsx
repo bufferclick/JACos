@@ -60,7 +60,7 @@ export default function ProfileSettingsSection() {
   return (
     <>
       <p className="modal-help">
-        Your page is <code>jac-os.pages.dev/{username}</code>. Public by default: it shows your likes,
+        Your page is <code>/{username}</code>. Public by default: it shows your likes,
         playlists, play count and the four tracks you have played most, arranged as the artwork.
       </p>
 

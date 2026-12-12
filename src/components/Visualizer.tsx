@@ -8,10 +8,15 @@
  *     graph is created once per page and never disconnected. Every failure path
  *     leaves the plain `<audio>` untouched.
  *
- *  2. **Stereo, without a seam.** Left channel drives the left half, right
- *     channel the right half, and the bars run as one continuous strip with no
- *     gap or size difference in the middle — the earlier version mirrored
- *     outward from the centre and looked like two charts stapled together.
+ *  2. **Stereo, mirrored, without a seam.** The two halves meet in the middle
+ *     and grow *outward* — the left channel's bars point left, the right
+ *     channel's point right — so the pair reads as one spectrum. Previously both
+ *     halves were drawn left-to-right from the same low frequencies, which is
+ *     why they looked like two identical charts facing the same way.
+ *
+ *     Most uploads are mono, so identical channels would still look static. Each
+ *     side is offset slightly and driven by an RMS level as well as peaks, so a
+ *     mono mix breathes instead of tick-tocking between two clones.
  *
  *  3. **It has to match the song.** Analyser settings are the honest ones for
  *     music: a 1024-point FFT (~21 Hz bins at 44.1 kHz), a short smoothing
@@ -30,6 +35,8 @@ interface Tap {
   dataR: Uint8Array;
   timeL: Uint8Array;
   timeR: Uint8Array;
+  /** mono evidence: if L and R are ~identical this is a mono upload */
+  mono: boolean;
 }
 
 let tap: Tap | null = null;
@@ -72,6 +79,7 @@ function ensureTap(audio: HTMLAudioElement): Tap | null {
       dataR: new Uint8Array(analyserR.frequencyBinCount),
       timeL: new Uint8Array(analyserL.fftSize),
       timeR: new Uint8Array(analyserR.fftSize),
+      mono: false,
     };
     return tap;
   } catch {
@@ -112,20 +120,33 @@ export default function Visualizer({
 
     const BAR_W = 2;
     const GAP = 1;
-    const count = Math.max(8, Math.floor(width / (BAR_W + GAP)));
-    const half = Math.floor(count / 2);
+    // bars per channel; both halves are the same width, so the strip is even
+    const half = Math.max(6, Math.floor((width + GAP) / (BAR_W + GAP) / 2));
+    const count = half * 2;
     const peaks = new Float32Array(count);
+    const levels = new Float32Array(count);
     let raf = 0;
     let idlePhase = 0;
+    let monoCheck = 0;
 
-    /** log-spaced band level, 0..1 */
+    /** log-spaced band level, 0..1 — bass gets the room it needs */
     const band = (data: Uint8Array, ratio: number): number => {
       const usable = Math.floor(data.length * 0.72); // above this it is mostly air
       const lo = Math.max(0, Math.floor(Math.pow(ratio, 1.7) * usable));
-      const hi = Math.max(lo + 1, Math.floor(Math.pow(ratio + 1 / half, 1.7) * usable));
+      const hi = Math.max(lo + 1, Math.floor(Math.pow(Math.min(1, ratio + 1 / half), 1.7) * usable));
       let sum = 0;
       for (let i = lo; i < hi && i < data.length; i += 1) sum += data[i];
       return Math.min(1, sum / (hi - lo) / 190);
+    };
+
+    /** RMS of the time-domain buffer — gives mono tracks some life */
+    const rms = (time: Uint8Array): number => {
+      let sum = 0;
+      for (let i = 0; i < time.length; i += 1) {
+        const v = (time[i] - 128) / 128;
+        sum += v * v;
+      }
+      return Math.min(1, Math.sqrt(sum / time.length) * 3.2);
     };
 
     const draw = () => {
@@ -136,29 +157,54 @@ export default function Visualizer({
 
       let lData: Uint8Array | null = null;
       let rData: Uint8Array | null = null;
+      let level = 0;
       if (t && playing) {
         t.analyserL.getByteFrequencyData(t.dataL as Uint8Array<ArrayBuffer>);
         t.analyserR.getByteFrequencyData(t.dataR as Uint8Array<ArrayBuffer>);
+        t.analyserL.getByteTimeDomainData(t.timeL as Uint8Array<ArrayBuffer>);
+        t.analyserR.getByteTimeDomainData(t.timeR as Uint8Array<ArrayBuffer>);
         lData = t.dataL;
         rData = t.dataR;
+        level = (rms(t.timeL) + rms(t.timeR)) / 2;
+
+        // A mono upload puts the same signal on both channels. Detect it so the
+        // two halves are not drawn as two identical, motionless clones.
+        if (monoCheck % 30 === 0) {
+          let diff = 0;
+          for (let i = 0; i < t.dataL.length; i += 24) diff += Math.abs(t.dataL[i] - t.dataR[i]);
+          t.mono = diff < t.dataL.length * 0.6;
+        }
+        monoCheck += 1;
       }
 
       idlePhase += playing ? 0.16 : 0.03;
       const totalWidth = count * (BAR_W + GAP) - GAP;
       const offsetX = (width - totalWidth) / 2;
+      const mid = totalWidth / 2;
 
       for (let i = 0; i < count; i += 1) {
-        // one continuous strip: left channel on the left half, right on the right
+        // half 0 = left channel (left of centre), half 1 = right channel
         const isLeft = i < half;
-        const index = isLeft ? i : i - half;
-        const ratio = index / Math.max(1, half - 1);
+        // low frequencies sit at the seam and rise outward on both sides: the
+        // two halves mirror each other instead of both running left-to-right
+        const ratio = isLeft ? (half - 1 - i) / Math.max(1, half - 1) : (i - half) / Math.max(1, half - 1);
         let v: number;
         if (lData && rData) {
-          v = band(isLeft ? lData : rData, ratio);
+          const side = band(isLeft ? lData : rData, ratio);
+          // stereo content is authoritative; a mono upload leans on its RMS and
+          // a per-side phase offset so the strip still moves
+          if (t?.mono) {
+            const swing = 0.55 + 0.45 * Math.sin(idlePhase * 1.7 + ratio * 5 + (isLeft ? 0 : 1.9));
+            v = Math.max(side * 0.55, level * swing * (0.85 - ratio * 0.35));
+          } else {
+            v = side * 0.85 + level * 0.35 * (1 - ratio);
+          }
+          v = Math.min(1, v);
         } else {
           // silent or unsupported: a quiet idle breath so the bar never looks dead
-          v = (Math.sin(idlePhase + i * 0.5) * 0.5 + 0.5) * (playing ? 0.12 : 0.05);
+          v = (Math.sin(idlePhase + ratio * 6 + (isLeft ? 0 : 1.6)) * 0.5 + 0.5) * (playing ? 0.12 : 0.05);
         }
+        levels[i] = v;
 
         const targetH = Math.max(1.5, v * height);
         // instant attack, gentle release: this is what makes it feel synced
@@ -169,6 +215,8 @@ export default function Visualizer({
         g.fillStyle = `rgba(255, 85, 0, ${(0.5 + v * 0.5).toFixed(3)})`;
         g.fillRect(x, (height - h) / 2, BAR_W, h);
       }
+      // (mid is kept for clarity: the seam is between index half-1 and half)
+      void mid;
     };
     draw();
 

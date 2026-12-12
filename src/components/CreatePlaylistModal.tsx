@@ -11,14 +11,19 @@ import {
   slugProblem,
 } from '../lib/publicPlaylists';
 import { toast } from '../lib/toast';
+import { parseRaw, rawToSCTrack } from '../lib/rawPlaylist';
 
 type SlugState = 'idle' | 'checking' | 'available' | 'taken' | 'invalid' | 'error';
 
 /**
  * Create a playlist. Private (this browser only, the default) or Public
- * (a snapshot published at jac-os.pages.dev/<slug> — anyone with the link can
- * view it; the link follows later edits automatically, and can be made
- * private again from the playlist page).
+ * (a snapshot published at /playlist/<slug> — anyone with the link can listen;
+ * the link follows later edits automatically, and can be made private again
+ * from the playlist page).
+ *
+ * **Dev mode** takes a raw playlist block (from `/playlist/<slug>/raw`, a file,
+ * or a chat) and rebuilds it exactly: same tracks, same order. The text holds
+ * ids only, so the copy outlives updates and data wipes.
  *
  * Also used in "publish" mode to make an existing local playlist public.
  */
@@ -41,6 +46,8 @@ export default function CreatePlaylistModal({
   const [slug, setSlug] = useState('');
   const [slugState, setSlugState] = useState<SlugState>('idle');
   const [busy, setBusy] = useState(false);
+  const [devMode, setDevMode] = useState(false);
+  const [rawText, setRawText] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
   const publicMode = visibility === 'public' || isPublish;
@@ -52,6 +59,8 @@ export default function CreatePlaylistModal({
     setSlug('');
     setSlugState('idle');
     setBusy(false);
+    setDevMode(false);
+    setRawText('');
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !busy) onClose();
     };
@@ -79,11 +88,15 @@ export default function CreatePlaylistModal({
   if (!open) return null;
 
   const slugReady = slugState === 'available';
+  const parsed = devMode && !isPublish ? parseRaw(rawText) : null;
+  const parsedCount = parsed?.tracks.length ?? 0;
   const canSubmit = isPublish
     ? slugReady && !busy
-    : visibility === 'private'
-      ? name.trim().length > 0 && !busy
-      : name.trim().length > 0 && slugReady && !busy;
+    : devMode
+      ? !!parsed && (parsed.tracks.length > 0 || !!parsed.name) && !busy && (visibility === 'private' || slugReady)
+      : visibility === 'private'
+        ? name.trim().length > 0 && !busy
+        : name.trim().length > 0 && slugReady && !busy;
 
   const submit = async () => {
     if (!canSubmit) return;
@@ -94,11 +107,49 @@ export default function CreatePlaylistModal({
         if (result === 'taken') { setSlugState('taken'); setBusy(false); return; }
         if (result === 'error') { toast('Could not publish — try again.'); setBusy(false); return; }
         markPlaylistPublic(publishOf.id, result.slug, result.editorKey);
-        toast(`Your playlist is live at jac-os.pages.dev/${result.slug}`);
+        toast(`Your playlist is live at /playlist/${result.slug}`);
         onCreated?.({ ...publishOf, visibility: 'public', slug: result.slug });
         onClose();
         return;
       }
+      // Dev mode: rebuild the pasted playlist (same tracks, same order)
+      if (devMode && parsed) {
+        const trimmed = (name.trim() || parsed.name || 'Pasted playlist').slice(0, 80);
+        const tracks = parsed.tracks.map(rawToSCTrack);
+        setBusy(true);
+        // Fill in the real titles/durations SoundCloud knows about, and resolve
+        // any pasted permalink URLs — always keeping the pasted order.
+        const sc = await import('../lib/soundcloud');
+        const byUrl = new Map<string, typeof tracks[number]>();
+        await Promise.all(
+          tracks
+            .filter((t) => !t.id && t.permalink_url)
+            .map(async (t) => {
+              try {
+                const target = await sc.resolveUrl(t.permalink_url!);
+                if (target.kind === 'track') byUrl.set(t.permalink_url!, target.track);
+              } catch {
+                /* unreachable link — it stays as the pasted title */
+              }
+            }),
+        );
+        const withUrls = tracks.map((t) => (t.permalink_url ? byUrl.get(t.permalink_url) ?? t : t));
+        const ids = withUrls.map((t) => t.id).filter((id) => id > 0);
+        const hydrated = ids.length ? await sc.getTracksByIds(ids).catch(() => []) : [];
+        const byId = new Map(hydrated.map((t) => [t.id, t]));
+        const merged = withUrls.map((t) => (t.id ? byId.get(t.id) ?? t : t));
+        const pl = createLocalPlaylist(trimmed, { tracks: merged });
+        if (!pl) {
+          toast('Could not create the playlist (limit reached or storage full).');
+          setBusy(false);
+          return;
+        }
+        toast(`Rebuilt “${pl.name}” — ${merged.length} track${merged.length === 1 ? '' : 's'} in the pasted order.`);
+        onCreated?.(pl);
+        onClose();
+        return;
+      }
+
       const trimmed = name.trim();
       if (visibility === 'private') {
         const pl = createLocalPlaylist(trimmed);
@@ -117,7 +168,7 @@ export default function CreatePlaylistModal({
         editorKey: result.editorKey,
       });
       if (!pl) { toast('Published, but could not save it locally (storage full).'); setBusy(false); return; }
-      toast(`Created “${pl.name}” — live at jac-os.pages.dev/${result.slug}`);
+      toast(`Created “${pl.name}” — live at /playlist/${result.slug}`);
       onCreated?.(pl);
       onClose();
     } finally {
@@ -125,7 +176,7 @@ export default function CreatePlaylistModal({
     }
   };
 
-  const preview = `https://jac-os.pages.dev/${slug || 'your-slug'}`;
+  const preview = `jac-os.pages.dev/playlist/${slug || 'your-slug'}`;
 
   return createPortal(
     <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
@@ -156,7 +207,7 @@ export default function CreatePlaylistModal({
                 ref={inputRef}
                 id="nlp-name"
                 className="nlp-input"
-                placeholder="My mix"
+                placeholder={devMode ? 'Name from the pasted block, or type one' : 'My mix'}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && void submit()}
@@ -165,6 +216,43 @@ export default function CreatePlaylistModal({
                 autoComplete="off"
                 disabled={busy}
               />
+
+              <button
+                type="button"
+                className={`nlp-dev-toggle${devMode ? ' is-on' : ''}`}
+                aria-pressed={devMode}
+                onClick={() => setDevMode((v) => !v)}
+                disabled={busy}
+              >
+                <span className="nlp-dev-dot" aria-hidden="true" />
+                Dev mode — paste raw playlist text
+              </button>
+
+              {devMode && (
+                <div className="nlp-dev">
+                  <p className="nlp-dev-help">
+                    Paste the raw block from <code>/playlist/&lt;slug&gt;/raw</code> (or a saved copy of it). The copy is
+                    rebuilt exactly — same tracks, same order — and the text never expires, so it still works after an
+                    update or a full data wipe.
+                  </p>
+                  <textarea
+                    className="nlp-dev-input"
+                    value={rawText}
+                    onChange={(e) => setRawText(e.target.value)}
+                    placeholder={'# JACoS playlist\nname: Late night\n\n1. el sonata (an interlude for the parasitic) — wifiskeleton — 1:02 — 1876005432'}
+                    spellCheck={false}
+                    rows={7}
+                    disabled={busy}
+                  />
+                  <p className={`nlp-dev-status${parsed ? ' is-ok' : rawText.trim() ? ' is-bad' : ''}`} aria-live="polite">
+                    {rawText.trim().length === 0
+                      ? 'Waiting for text…'
+                      : parsed
+                        ? `Read “${parsed.name || name || 'untitled'}” — ${parsedCount} track${parsedCount === 1 ? '' : 's'}${parsed.id ? ' · local ids recognised' : ''}`
+                        : 'Could not read that — expected the raw block, a JSON snapshot, a list of ids, or SoundCloud links.'}
+                  </p>
+                </div>
+              )}
 
               <span className="nlp-label" id="nlp-visibility-label">Who can see it?</span>
               <div className="nlp-choice" role="radiogroup" aria-labelledby="nlp-visibility-label">
@@ -214,7 +302,7 @@ export default function CreatePlaylistModal({
             <>
               <label className="nlp-label" htmlFor="nlp-slug">Link</label>
               <div className="slug-field">
-                <span className="slug-prefix">jac-os.pages.dev/</span>
+                <span className="slug-prefix">jac-os.pages.dev/playlist/</span>
                 <input
                   ref={isPublish ? inputRef : undefined}
                   id="nlp-slug"

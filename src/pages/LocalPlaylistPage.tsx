@@ -9,6 +9,7 @@ import {
   onLocalLibraryChange,
   hashPlaylistId,
   markPlaylistPrivate,
+  playlistSlug,
 } from '../lib/localLibrary';
 import { artwork } from '../lib/soundcloud';
 import { fmtCount, fmtTotalDuration } from '../lib/format';
@@ -270,7 +271,7 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
 
         <div className="playlist-stats">
           {playlist.visibility === 'public' && playlist.slug ? (
-            <span className="public-chip" title={`https://jac-os.pages.dev/${playlist.slug}`}>Public · jac-os.pages.dev/{playlist.slug}</span>
+            <span className="public-chip" title={`https://jac-os.pages.dev/playlist/${playlist.slug}`}>Public</span>
           ) : (
             <span className="local-chip">Local playlist · private</span>
           )}
@@ -296,9 +297,10 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
         <div className="playlist-links">
           {playlist.visibility === 'public' && playlist.slug ? (
             <>
-              <button className="linkish" onClick={() => { void navigator.clipboard?.writeText(`https://jac-os.pages.dev/${playlist.slug}`); toast('Public link copied.'); }}>
+              <button className="linkish" onClick={() => { void navigator.clipboard?.writeText(`https://jac-os.pages.dev/playlist/${playlist.slug}`); toast('Public link copied.'); }}>
                 Copy public link
               </button>
+              <a className="linkish" href={`/playlist/${encodeURIComponent(playlistSlug(playlist))}/raw`}>Raw text</a>
               <button className="linkish" onClick={() => {
                 setMakingPrivate(true);
                 void markPlaylistPrivate(playlist.id).then(() => {
@@ -358,7 +360,7 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
           </div>
         )}
         {playlist.visibility === 'public' && playlist.slug ? (
-          <p className="list-note">Public at <strong>jac-os.pages.dev/{playlist.slug}</strong> — anyone with the link can listen. Tracks stream from SoundCloud&rsquo;s CDN.</p>
+          <p className="list-note">Public at <strong>/playlist/{playlist.slug}</strong> — anyone with the link can listen. Tracks stream from SoundCloud&rsquo;s CDN.</p>
         ) : (
           <p className="list-note">Stored only in this browser — nothing is uploaded. Tracks stream from SoundCloud&rsquo;s CDN.</p>
         )}

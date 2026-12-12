@@ -25,7 +25,9 @@ export type Route =
   | { name: 'likes' }
   | { name: 'playlists' }
   | { name: 'recent' }
-  | { name: 'mostplayed' }
+  | { name: 'mostplayed'; username?: string }
+  /** /playlist/<slug>/raw — the plain-text snapshot you can copy out */
+  | { name: 'playlistraw'; slug: string; owner?: string }
   | { name: 'localplaylist'; id: string }
   /** an old /playlist/<x> link: try the local playlist, then the public one */
   | { name: 'anyplaylist'; id: string }
@@ -39,7 +41,7 @@ export type Route =
 /** First path segments the app owns; anything else is a `/<username>` profile. */
 export const RESERVED_FIRST = new Set([
   'soundcloud', 'user', 'u', 'playlist', 'playlists', 'resolve', 'search', 'likes', 'library',
-  'recent', 'recently-played', 'most-played', 'mostplayed', 'account', 'signin', 'public', 'api', 'assets', 'static', 'settings',
+  'recent', 'recently-played', 'most-played', 'mostplayed', 'account', 'signin', 'public', 'api', 'assets', 'static', 'settings', 'raw',
   'download', 'offline', 'sitemap', 'robots', 'favicon', 'og', 'manifest',
   'index', 'help', 'about', '_redirects', 'sw', 'workers',
 ]);
@@ -65,23 +67,32 @@ export function parsePath(pathname: string): Route {
   if (lower === 'library') return { name: 'library' };
   if (lower === 'likes') return { name: 'likes' };
   if (lower === 'recent' || lower === 'recently-played') return { name: 'recent' };
-  if (lower === 'most-played' || lower === 'mostplayed') return { name: 'mostplayed' };
+  // /most-played is shorthand; the canonical URL is /<username>/most-played,
+  // so this route carries whoever is signed in.
+  if ((lower === 'most-played' || lower === 'mostplayed') && !rest[0]) return { name: 'mostplayed' };
+  if ((lower === 'most-played' || lower === 'mostplayed') && rest[0]) {
+    return { name: 'mostplayed', username: rest[0].toLowerCase() };
+  }
   if (lower === 'signin') return { name: 'signin' };
   // SoundCloud playlists: /playlist/<soundcloud id>
   // JACos playlists:     /playlist/<local id>   (ids that aren't numbers are local)
   if (lower === 'playlist' && rest[0]) {
     const id = rest[0];
+    // /playlist/<slug>/raw — the copyable snapshot of a JACos playlist
+    if (rest[1] === 'raw') return { name: 'playlistraw', slug: id.toLowerCase() };
     // MusicBrainz-style 2^53 ids are numeric too; only <= 10 digits are soundcloud.
     if (/^\d+$/.test(id) && id.length >= 8 && id.length <= 10) return { name: 'playlist', id: Number(id) };
     // Anything else is a JACos slug. `anyplaylist` lets the page decide between
     // a local playlist and a published one, so an old link never 404s.
-    return { name: 'anyplaylist', id };
+    return { name: 'anyplaylist', id: id.toLowerCase() };
   }
   if (lower === 'playlist') return { name: 'playlists' };
   // old links: /playlists/<local id>
   if (lower === 'playlists' && rest[0]) return { name: 'localplaylist', id: rest[0] };
   if (lower === 'playlists') return { name: 'playlists' };
-  if (lower === 'public' && rest[0]) return { name: 'publicplaylist', slug: rest[0].toLowerCase() };
+  // /public/<slug> is only kept alive for old links; the canonical JACos
+  // playlist URL is /playlist/<slug>, and `/public/x` is rewritten there.
+  if (lower === 'public' && rest[0]) return { name: 'anyplaylist', id: rest[0].toLowerCase() };
   if (lower === 'account' && rest[0]) return { name: 'account', username: rest[0] };
 
   // /soundcloud/<artist>            → the artist's profile
@@ -90,6 +101,16 @@ export function parsePath(pathname: string): Route {
     const permalink = rest[0];
     if (rest[1] && rest.length === 2) return { name: 'track', permalink, track: rest[1] };
     return { name: 'user', permalink };
+  }
+
+  // /<username>/most-played — someone's most played list
+  if (segs.length === 2 && rest[0] === 'most-played' && USERNAME_PATH_RE.test(head)) {
+    return { name: 'mostplayed', username: lower };
+  }
+
+  // /<username>/<playlist-slug>/raw — the copyable snapshot
+  if (segs.length === 3 && rest[1] === 'raw' && USERNAME_PATH_RE.test(head)) {
+    return { name: 'playlistraw', slug: rest[0].toLowerCase(), owner: lower };
   }
 
   // /<username>/<track> — a track page without the /soundcloud prefix
@@ -150,6 +171,21 @@ function safeParse(pathname: string): Route {
   }
 }
 
+/**
+ * The URL a route should *show*, when the one in the bar is a shorthand or an
+ * old form. Rewriting with replaceState keeps refresh/back honest: the address
+ * you see is the one that resolves, and nothing is tempored with.
+ */
+function canonicalPath(route: Route, pathname: string): string | null {
+  const cleaned = pathname.replace(/\/+$/, '') || '/';
+  if (/^\/(public)\/.+/.test(cleaned)) {
+    return cleaned.replace(/^\/public\//, '/playlist/');
+  }
+  // `/most-played` → `/<you>/most-played` is handled by the page, which knows
+  // who is signed in (the router must not import the account store).
+  return null;
+}
+
 export function useRoute(): Route {
   const [route, setRoute] = useState<Route>(() => safeParse(window.location.pathname));
   useEffect(() => {
@@ -157,6 +193,13 @@ export function useRoute(): Route {
     window.addEventListener('popstate', sync);
     return () => window.removeEventListener('popstate', sync);
   }, []);
+  useEffect(() => {
+    const next = canonicalPath(route, window.location.pathname);
+    if (next && next !== window.location.pathname) {
+      window.history.replaceState(null, '', next + window.location.search);
+      setRoute(safeParse(next));
+    }
+  }, [route]);
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [route]);

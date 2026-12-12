@@ -21,6 +21,7 @@ import AnyPlaylistPage from './pages/AnyPlaylistPage';
 import LibraryPage from './pages/LibraryPage';
 import RecentPage from './pages/RecentPage';
 import MostPlayedPage from './pages/MostPlayedPage';
+import RawPlaylistPage from './pages/RawPlaylistPage';
 import AccountPage from './pages/AccountPage';
 import SignInPage from './pages/SignInPage';
 import TrackPage from './pages/TrackPage';
@@ -63,7 +64,7 @@ function RouteSwitch({ route }: { route: ReturnType<typeof useRoute> }) {
     case 'recent':
       return <RecentPage />;
     case 'mostplayed':
-      return <MostPlayedPage />;
+      return <MostPlayedPage key={route.username ?? 'me'} username={route.username} />;
     case 'account':
       return <AccountPage key={route.username} username={route.username} />;
     case 'track':
@@ -76,6 +77,8 @@ function RouteSwitch({ route }: { route: ReturnType<typeof useRoute> }) {
       return <LocalPlaylistPage key={route.id} id={route.id} />;
     case 'anyplaylist':
       return <AnyPlaylistPage key={route.id} slug={route.id} />;
+    case 'playlistraw':
+      return <RawPlaylistPage key={route.slug} slug={route.slug} />;
     case 'publicplaylist':
       return <PublicPlaylistPage key={route.slug} slug={route.slug} />;
     default:

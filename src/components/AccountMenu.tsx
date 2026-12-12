@@ -65,7 +65,7 @@ export default function AccountMenu() {
             <span className="topnav-avatar" aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>
             <span>
               <span className="account-menu-name">{name}</span>
-              <span className="account-menu-handle">jac-os.pages.dev/{name}</span>
+              <span className="account-menu-handle">@{name}</span>
             </span>
           </div>
 

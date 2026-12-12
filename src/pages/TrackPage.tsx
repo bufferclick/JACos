@@ -156,7 +156,7 @@ export default function TrackPage({ permalink, trackSlug }: { permalink: string;
         </div>
 
         <p className="track-page-url">
-          <code>jac-os.pages.dev{soundcloudTrackPath(artist?.permalink ?? permalink, track.permalink ?? trackSlug)}</code>
+          <code>{soundcloudTrackPath(artist?.permalink ?? permalink, track.permalink ?? trackSlug)}</code>
         </p>
       </div>
     </div>

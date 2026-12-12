@@ -270,10 +270,14 @@ export async function visitRpc<T>(name: string, args: Record<string, unknown>): 
 }
 
 async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
+  // `keepalive` is a fetch option, not an RPC argument: it lets the presence
+  // "I left" beacon finish after the page is gone.
+  const { keepalive, ...payload } = args as Record<string, unknown> & { keepalive?: boolean };
   const res = await fetch(`${RPC}/${name}`, {
     method: 'POST',
     headers: jsonHeaders(),
-    body: JSON.stringify(args),
+    body: JSON.stringify(payload),
+    ...(keepalive ? { keepalive: true } : {}),
   });
   const text = await res.text();
   let data: unknown = null;

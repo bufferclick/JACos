@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { heartbeat } from '../lib/presence';
+import { heartbeat, leave } from '../lib/presence';
 
 /**
  * Live "N listening now" pill in the top bar.
@@ -33,16 +33,26 @@ export default function ActiveSessions() {
     ping();
     timerRef.current = window.setInterval(ping, 20_000);
 
-    // coming back to the tab should refresh immediately, not in 20s
+    // coming back to the tab should refresh immediately, not in 20s; going
+    // away should remove this tab from the count immediately, not in 45s
     const onVisible = () => {
       if (document.visibilityState === 'visible') ping();
+      else leave();
     };
+    // closing the tab / navigating away: the beacon outlives the page
+    const onHide = () => leave();
+
     document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('pagehide', onHide);
+    window.addEventListener('beforeunload', onHide);
 
     return () => {
       alive = false;
       window.clearInterval(timerRef.current);
       document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('pagehide', onHide);
+      window.removeEventListener('beforeunload', onHide);
+      leave();
     };
   }, []);
 
