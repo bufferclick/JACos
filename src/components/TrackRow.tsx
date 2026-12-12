@@ -52,7 +52,8 @@ export default function TrackRow({
   // A song that was changed once says so, even when it is not the one playing.
   const ownSpeed = trackSpeeds[String(track.id)] ?? 1;
   const ownFx = trackEffects[String(track.id)];
-  const unblockCount = useUnblockCount(track);
+  const rawUnblockCount = useUnblockCount(track);
+  const unblockCount = Number.isFinite(rawUnblockCount) ? rawUnblockCount : 0;
   const [unblocksOpen, setUnblocksOpen] = useState(false);
 
   const active = current?.id === track.id && playSource?.type === source.type && (source.id === undefined || playSource.id === source.id);
@@ -66,8 +67,18 @@ export default function TrackRow({
   const commentCount = (track as { comment_count?: number }).comment_count ?? 0;
 
   const uploader = track.user?.username;
-  const uploaderHref = track.user ? soundcloudArtistPath(track.user.permalink) : undefined;
-  const trackHref = track.permalink ? soundcloudTrackPath(track.user?.permalink, track.permalink) : undefined;
+  // A JACo's upload belongs to a JACo's account (`/<name>`); everything else is a
+  // SoundCloud artist (`/soundcloud/<name>`). They are different sites.
+  const uploaderHref = track.user
+    ? track.jacos
+      ? `/${encodeURIComponent(track.user.permalink)}`
+      : soundcloudArtistPath(track.user.permalink)
+    : undefined;
+  const trackHref = track.jacos && track.user
+    ? `/${encodeURIComponent(track.user.permalink)}/${encodeURIComponent(track.permalink ?? '')}`
+    : track.permalink
+      ? soundcloudTrackPath(track.user?.permalink, track.permalink)
+      : undefined;
   const art = artwork(track.artwork_url, 't200x200');
 
   const onPlay = () => {

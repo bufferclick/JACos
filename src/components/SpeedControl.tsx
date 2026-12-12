@@ -150,7 +150,7 @@ export default function SpeedControl({
                 type="range"
                 min={0}
                 max={MAX_BASS}
-                step={1}
+                step={5}
                 value={effects.bass}
                 onChange={(e) => setEffects({ bass: Number(e.target.value) })}
                 aria-label="Bass boost"
@@ -171,7 +171,7 @@ export default function SpeedControl({
               />
             </label>
             <p className="fx-hint">
-              Both are percentages: 100 % bass is a strong, clean boost, 100 % reverb a big room. Saved for{' '}
+              Both are percentages: 100 % bass is a big, limited boost, 100 % reverb a wash. Saved for{' '}
               <strong>this song</strong>, like the speed — and “Custom download” bakes it into the file.
             </p>
           </div>

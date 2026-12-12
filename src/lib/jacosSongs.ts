@@ -153,7 +153,7 @@ export async function getUnblockedVersions(
       p_title: title,
       p_artist: artist,
     });
-    return Array.isArray(rows) ? rows : [];
+    return Array.isArray(rows) ? rows.filter((r) => r && typeof r === 'object') : [];
   } catch {
     return [];
   }
@@ -355,6 +355,16 @@ export async function markNotificationsRead(): Promise<void> {
 }
 
 /* ------------------------------------------------------------------- self-service */
+
+/** Remove one of my own songs (the file row goes with it). */
+export async function deleteMySong(id: string): Promise<boolean> {
+  try {
+    await rpcCall('jacos_delete_my_song', { p_id: id });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export async function resetMyData(): Promise<boolean> {
   try {

@@ -11,7 +11,7 @@
  */
 
 export interface TrackEffects {
-  /** 0–100 % bass boost (mapped to a +18 dB shelf at the top) */
+  /** 0–100 % bass boost (mapped to +24 dB low shelf + a +9 dB sub kick at the top) */
   bass: number;
   /** 0–100 % reverb */
   reverb: number;
@@ -20,8 +20,41 @@ export interface TrackEffects {
 export const MAX_BASS = 100;
 export const MAX_REVERB = 100;
 
-/** What 100 % bass boost means in dB. Past about +18 dB the shelf clips. */
-const MAX_BASS_DB = 18;
+/**
+ * What 100 % bass boost means, in dB.
+ *
+ * 18 dB on a 90 Hz shelf measured fine on paper but was inaudible on a phone or
+ * laptop, because almost nothing lives below 90 Hz there and the shelf was the
+ * only thing moving. 24 dB centred a little higher (110 Hz) plus a resonant
+ * kick at 65 Hz is loud on small speakers while a limiter keeps it musical
+ * instead of the old +150 dB wall of noise.
+ */
+const MAX_BASS_DB = 24;
+const MAX_KICK_DB = 9;
+
+/** Bass shelf gain for a percentage — shared with the offline re-render. */
+export function bassShelfDb(pct: number): number {
+  return (clampPct(pct, MAX_BASS) / MAX_BASS) * MAX_BASS_DB;
+}
+
+/** Sub/kick peaking gain for a percentage — shared with the offline re-render. */
+export function bassKickDb(pct: number): number {
+  return (clampPct(pct, MAX_BASS) / MAX_BASS) * MAX_KICK_DB;
+}
+
+/** Reverb wet level for a percentage — shared with the offline re-render. */
+export function reverbWet(pct: number): number {
+  return (clampPct(pct, MAX_REVERB) / MAX_REVERB) * 1;
+}
+
+/** Reverb dry level for a percentage — shared with the offline re-render. */
+export function reverbDry(pct: number): number {
+  return 1 - (clampPct(pct, MAX_REVERB) / MAX_REVERB) * 0.45;
+}
+
+function clampPct(value: number, max: number): number {
+  return Math.max(0, Math.min(max, Number.isFinite(value) ? value : 0));
+}
 
 export const DEFAULT_EFFECTS: TrackEffects = { bass: 0, reverb: 0 };
 
@@ -32,7 +65,14 @@ export function isNeutral(effects: TrackEffects): boolean {
 interface Graph {
   ctx: AudioContext;
   source: MediaElementAudioSourceNode;
+  /** feeding the visualiser: post-effects, pre-speakers */
+  analyser: AnalyserNode;
+  splitter: ChannelSplitterNode;
+  analyserL: AnalyserNode;
+  analyserR: AnalyserNode;
   bass: BiquadFilterNode;
+  kick: BiquadFilterNode;
+  limiter: DynamicsCompressorNode;
   dry: GainNode;
   wet: GainNode;
   convolver: ConvolverNode;
@@ -44,8 +84,8 @@ let impulse: AudioBuffer | null = null;
 /** last settings applied, so resuming restores exactly them */
 let currentEffects: TrackEffects = { ...DEFAULT_EFFECTS };
 
-/** A short, smooth impulse response — a room, not a cathedral. */
-function makeImpulse(ctx: AudioContext, seconds = 2.2, decay = 2.6): AudioBuffer {
+/** A smooth impulse response — a big room, short enough to stay musical. */
+function makeImpulse(ctx: AudioContext, seconds = 3.1, decay = 2.1): AudioBuffer {
   const rate = ctx.sampleRate;
   const length = Math.floor(rate * seconds);
   const buffer = ctx.createBuffer(2, length, rate);
@@ -74,8 +114,26 @@ export function attachEffects(audio: HTMLAudioElement): Graph | null {
 
     const bass = ctx.createBiquadFilter();
     bass.type = 'lowshelf';
-    bass.frequency.value = 90;
+    bass.frequency.value = 110;
     bass.gain.value = 0;
+
+    // A resonant nudge around 65 Hz gives the boost a physical thump instead of
+    // just a warmer low end — this is the part you hear on small speakers.
+    const kick = ctx.createBiquadFilter();
+    kick.type = 'peaking';
+    kick.frequency.value = 65;
+    kick.Q.value = 0.9;
+    kick.gain.value = 0;
+
+    // Insurance: a boosted mix peaks far past 0 dBFS, and clipping is exactly
+    // what made the old version unlistenable. The limiter only bites when the
+    // bass is really pushed.
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -2;
+    limiter.knee.value = 0;
+    limiter.ratio.value = 20;
+    limiter.attack.value = 0.003;
+    limiter.release.value = 0.16;
 
     const dry = ctx.createGain();
     const wet = ctx.createGain();
@@ -84,19 +142,46 @@ export function attachEffects(audio: HTMLAudioElement): Graph | null {
     convolver.buffer = impulse;
     const master = ctx.createGain();
 
-    // source → bass → [dry + reverb send] → master → speakers
+    // The visualiser's tap lives here too. A second `createMediaElementSource`
+    // on the same element throws, which is why the bars stopped moving the
+    // moment this graph existed: the old tap was built separately and failed.
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 1024;
+    analyser.smoothingTimeConstant = 0.35;
+    analyser.minDecibels = -88;
+    analyser.maxDecibels = -12;
+    const splitter = ctx.createChannelSplitter(2);
+    const analyserL = ctx.createAnalyser();
+    const analyserR = ctx.createAnalyser();
+    for (const a of [analyserL, analyserR]) {
+      a.fftSize = 1024;
+      a.smoothingTimeConstant = 0.35;
+      a.minDecibels = -88;
+      a.maxDecibels = -12;
+    }
+
+    // source → bass → kick → [dry + reverb send] → master → limiter → speakers
+    //                                                        └→ analyser (plus a
+    //                                                           stereo split for
+    //                                                           the two-sided view)
     source.connect(bass);
-    bass.connect(dry);
+    bass.connect(kick);
+    kick.connect(dry);
     dry.connect(master);
-    bass.connect(convolver);
+    kick.connect(convolver);
     convolver.connect(wet);
     wet.connect(master);
-    master.connect(ctx.destination);
+    master.connect(limiter);
+    limiter.connect(ctx.destination);
+    limiter.connect(analyser);
+    limiter.connect(splitter);
+    splitter.connect(analyserL, 0);
+    splitter.connect(analyserR, 1);
 
     dry.gain.value = 1;
     wet.gain.value = 0;
 
-    graph = { ctx, source, bass, dry, wet, convolver, master };
+    graph = { ctx, source, analyser, splitter, analyserL, analyserR, bass, kick, limiter, dry, wet, convolver, master };
     return graph;
   } catch {
     // No Web Audio (or the element is already routed elsewhere): play untouched.
@@ -109,14 +194,20 @@ export function attachEffects(audio: HTMLAudioElement): Graph | null {
 export function applyEffects(effects: TrackEffects): void {
   currentEffects = { ...effects };
   if (!graph) return;
-  const { ctx, bass, dry, wet } = graph;
+  // An AudioContext created before the first gesture starts *suspended*, and a
+  // suspended context silences everything routed through it — including a song
+  // that is otherwise playing. Resuming here (from play/pause/seek handlers,
+  // which are gestures) is what stops "the first press has no sound".
+  void graph.ctx.resume().catch(() => undefined);
+  const { ctx, bass, kick, dry, wet } = graph;
   if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
-  bass.gain.value = (Math.max(0, Math.min(MAX_BASS, effects.bass)) / MAX_BASS) * MAX_BASS_DB;
-  // 100 % reverb is a clearly wet room, not a cathedral of feedback: the wet
-  // signal tops out at 0.85 of the dry one.
-  const amount = Math.max(0, Math.min(MAX_REVERB, effects.reverb)) / MAX_REVERB;
-  wet.gain.value = amount * 0.85;
-  dry.gain.value = 1 - amount * 0.25;
+  bass.gain.value = bassShelfDb(effects.bass);
+  kick.gain.value = bassKickDb(effects.bass);
+  // 100 % reverb is a clearly wet room (the dry signal ducked almost in half),
+  // not a cathedral of feedback: the tail is still short and the limiter holds
+  // the peaks.
+  wet.gain.value = reverbWet(effects.reverb);
+  dry.gain.value = reverbDry(effects.reverb);
 }
 
 /**
@@ -154,6 +245,17 @@ export function cutEffects(): void {
 }
 
 
+
+/** The analysers the visualiser should read from, if the graph exists. */
+export function effectAnalysers(): {
+  ctx: AudioContext;
+  left: AnalyserNode;
+  right: AnalyserNode;
+  mono: AnalyserNode;
+} | null {
+  if (!graph) return null;
+  return { ctx: graph.ctx, left: graph.analyserL, right: graph.analyserR, mono: graph.analyser };
+}
 
 /** The graph's context (the player resumes it on the first user gesture). */
 export function effectsContext(): AudioContext | null {

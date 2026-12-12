@@ -138,9 +138,11 @@ export function parsePath(pathname: string): Route {
     return { name: 'playlistraw', slug: rest[0].toLowerCase(), owner: lower };
   }
 
-  // /<username>/<track> — a track page without the /soundcloud prefix
+  // /<username>/<song> — a JACo's song, and ONLY that. `/soundcloud/<artist>/<track>`
+  // is the SoundCloud form; a bare two-segment path used to be read as a
+  // SoundCloud track, which is why an uploaded song never had a page of its own.
   if (segs.length === 2 && !RESERVED_FIRST.has(lower) && USERNAME_PATH_RE.test(head)) {
-    return { name: 'track', permalink: head, track: rest[0] };
+    return { name: 'jacosSong', username: lower, slug: rest[0] };
   }
 
   // /<username> — a JACos account (public playlist slugs share this space and
