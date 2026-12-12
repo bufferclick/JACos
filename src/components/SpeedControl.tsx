@@ -7,15 +7,22 @@ import { useEffect, useRef, useState } from 'react';
  * everything else (0.1× for learning a riff, 10× to skim a mix). Any typed
  * value snaps to 0.05 steps, which is fine enough to "match the beat" without
  * turning into a float mess.
+ *
+ * **Pitch follows speed** by default — 1.5× is audibly higher, 0.75× is deeper,
+ * like a tape played fast. Switching that off keeps voices natural.
  */
 export default function SpeedControl({
   speed,
   setSpeed,
   presets,
+  pitchFollowsSpeed,
+  setPitchFollowsSpeed,
 }: {
   speed: number;
   setSpeed: (v: number) => void;
   presets: number[];
+  pitchFollowsSpeed: boolean;
+  setPitchFollowsSpeed: (v: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(String(speed));
@@ -102,7 +109,23 @@ export default function SpeedControl({
             <span className="speed-x">×</span>
             <button className="btn btn-orange-solid btn-sm" type="submit">Set</button>
           </form>
-          <p className="speed-hint">0.1× to 10×. Pitch is kept natural up to 4×.</p>
+          <label className="speed-pitch">
+            <input
+              type="checkbox"
+              checked={pitchFollowsSpeed}
+              onChange={(e) => setPitchFollowsSpeed(e.target.checked)}
+            />
+            <span>
+              Pitch follows speed
+              <span className="speed-pitch-sub">
+                {pitchFollowsSpeed
+                  ? 'Faster sounds higher, slower sounds deeper — like a tape.'
+                  : 'Pitch stays natural: voices sound the same at every speed.'}
+              </span>
+            </span>
+          </label>
+
+          <p className="speed-hint">0.1× to 10×, saved for next time.</p>
         </div>
       )}
     </div>

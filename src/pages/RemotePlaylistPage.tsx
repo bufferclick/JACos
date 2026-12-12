@@ -92,8 +92,13 @@ export default function RemotePlaylistPage({ slug }: { slug: string }) {
           </p>
           <div className="empty-actions">
             <a className="btn btn-orange-solid btn-sm" href="/playlists">Your playlists</a>
-            <a className="btn btn-outline btn-sm" href="/search">Find music</a>
+            <a className="btn btn-outline btn-sm" href={`/${encodeURIComponent(slug)}`}>
+              Is there a profile called “{slug}”?
+            </a>
           </div>
+          <p className="list-note">
+            Have the raw text for it? <a href="/playlists">New playlist → Dev mode</a> rebuilds it exactly, on any device.
+          </p>
         </div>
       </div>
     );

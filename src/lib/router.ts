@@ -219,6 +219,38 @@ export function useDocumentTitle(title: string | null): void {
 /* -------------------------------------------------------------------------- */
 
 /**
+ * Call once at boot.
+ *
+ * Keyboard hygiene: pressing Space (or Enter) after a mouse click re-activates
+ * whatever was clicked — after dragging the timeline, Space "pressed" the seek
+ * slider again instead of playing. Blurring the element on a *pointer* press
+ * fixes that without touching real keyboard focus, and `:focus-visible` keeps
+ * rings for actual keyboard users.
+ */
+export function installPointerFocusGuard(): void {
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      const el = (e.target as HTMLElement | null)?.closest<HTMLElement>(
+        'button, [role="tab"], input, a, summary',
+      );
+      if (!el) return;
+      el.setAttribute('data-pointer-focus', '');
+    },
+    { capture: true, passive: true },
+  );
+  document.addEventListener(
+    'pointerup',
+    (e) => {
+      if (e.pointerType === 'mouse') return; // mouse: let :focus-visible decide
+      const el = (e.target as HTMLElement | null)?.closest<HTMLElement>('button, [role="tab"], input');
+      el?.blur?.();
+    },
+    { capture: true, passive: true },
+  );
+}
+
+/**
  * Call once at boot: turns same-origin `<a href="/x">` clicks into pushState
  * navigation. Modified clicks (new tab, middle click) are left to the browser,
  * and hash links keep their native behaviour.
