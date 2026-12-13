@@ -279,18 +279,33 @@ export default function PlayerBar() {
 
         {/* ---- right side ---- */}
         <div className="pb-right">
+          {/*
+            Like sits first: on a phone `.pb-right` becomes `display: contents`,
+            so this one control joins the grid beside the title while the rest
+            of the group (queue, playlist, menu, speed, volume) is hidden and
+            lives in the ··· sheet instead.
+          */}
+<span className="pb-like-slot">
+        <button
+          className={`pb-icon${isLiked ? ' is-on' : ''}`}
+          onClick={() => toggleLike(current)}
+          aria-label={isLiked ? 'Unlike' : 'Like'}
+          aria-pressed={isLiked}
+          title={isLiked ? 'Unlike' : 'Like'}
+        >
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+            <path
+              d="M8 14.2s-5.9-3.8-7.6-8.9C-.5 2.3 1.8.7 3.9.7c1.5 0 3 .9 4.1 2.4C9.1 1.6 10.6.7 12.1.7c2.1 0 4.4 1.6 3.5 4.6-1.7 5.1-7.6 8.9-7.6 8.9Z"
+              fill={isLiked ? 'var(--orange)' : 'none'}
+              stroke="currentColor"
+              strokeWidth="1.3"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </button>
+        </span>
+
           <Visualizer audio={audio} playing={playing} />
-          <button className={`pb-icon${isLiked ? ' is-on' : ''}`} onClick={() => toggleLike(current)} aria-label={isLiked ? 'Unlike' : 'Like'} aria-pressed={isLiked} title={isLiked ? 'Unlike' : 'Like'}>
-            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-              <path
-                d="M8 14.2s-5.9-3.8-7.6-8.9C-.5 2.3 1.8.7 3.9.7c1.5 0 3 .9 4.1 2.4C9.1 1.6 10.6.7 12.1.7c2.1 0 4.4 1.6 3.5 4.6-1.7 5.1-7.6 8.9-7.6 8.9Z"
-                fill={isLiked ? 'var(--orange)' : 'none'}
-                stroke="currentColor"
-                strokeWidth="1.3"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </button>
           <button
             className={`pb-icon pb-queue${upNext.length > 0 ? ' is-on' : ''}`}
             onClick={() => setQueueOpen(true)}
@@ -331,9 +346,8 @@ export default function PlayerBar() {
               aria-label="Volume"
             />
           </div>
-        </div>
-      </div>
-      {/* ---- phones: the controls that do not fit, one tap away ---- */}
+
+          {/* phones only: the controls that do not fit in 124px, one tap away */}
       <button
         className="pb-icon pb-more"
         onClick={() => setMoreOpen(true)}
@@ -344,6 +358,8 @@ export default function PlayerBar() {
           <circle cx="4" cy="10" r="1.7" /><circle cx="10" cy="10" r="1.7" /><circle cx="16" cy="10" r="1.7" />
         </svg>
       </button>
+        </div>
+      </div>
       {moreOpen && (
         <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && setMoreOpen(false)}>
           <div className="modal modal-sm player-sheet" role="dialog" aria-modal="true" aria-label="Player options">

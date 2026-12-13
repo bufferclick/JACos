@@ -1130,22 +1130,9 @@ body.has-player .app-main { padding-bottom: 92px; }
   .track-row:has(.drag-handle) { grid-template-columns: 48px 22px minmax(0, 1fr) auto auto; }
   .track-row:has(.drag-handle) .track-index { display: flex; }
 
-  /* player bar: mini-player above the tabs */
-  .pb-inner { height: 58px; gap: 10px; padding: 0 10px; }
-  .pb-controls .pb-icon { display: none; }
-  .pb-play { width: 40px; height: 40px; margin: 0; }
-  .pb-clock, .pb-volume { display: none; }
-  .pb-title { font-size: 13px; }
-  .pb-art-btn img, .player-art { width: 38px !important; height: 38px !important; }
-  .pb-error { font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46vw; }
-  .pb-inner { grid-template-columns: auto minmax(0, 1fr) auto; }
-
-  /* a floating mini-player pill, like the app's */
-  .playerbar {
-    left: 8px; right: 8px; bottom: calc(62px + env(safe-area-inset-bottom));
-    border: 1px solid var(--border); border-radius: 16px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22); overflow: hidden;
-  }
+  /* The phone player is defined once, at the end of this file. A floating
+     "pill" version lived here and fought the stacked one: both applied, so the
+     bar stacked AND floated and took a third of the screen. */
 
   .modal { max-width: calc(100vw - 24px); }
 }
@@ -4668,22 +4655,9 @@ body.has-player .app-main { padding-bottom: 92px; }
   .track-row:has(.drag-handle) { grid-template-columns: 48px 22px minmax(0, 1fr) auto auto; }
   .track-row:has(.drag-handle) .track-index { display: flex; }
 
-  /* player bar: mini-player above the tabs */
-  .pb-inner { height: 58px; gap: 10px; padding: 0 10px; }
-  .pb-controls .pb-icon { display: none; }
-  .pb-play { width: 40px; height: 40px; margin: 0; }
-  .pb-clock, .pb-volume { display: none; }
-  .pb-title { font-size: 13px; }
-  .pb-art-btn img, .player-art { width: 38px !important; height: 38px !important; }
-  .pb-error { font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46vw; }
-  .pb-inner { grid-template-columns: auto minmax(0, 1fr) auto; }
-
-  /* a floating mini-player pill, like the app's */
-  .playerbar {
-    left: 8px; right: 8px; bottom: calc(62px + env(safe-area-inset-bottom));
-    border: 1px solid var(--border); border-radius: 16px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22); overflow: hidden;
-  }
+  /* The phone player is defined once, at the end of this file. A floating
+     "pill" version lived here and fought the stacked one: both applied, so the
+     bar stacked AND floated and took a third of the screen. */
 
   .modal { max-width: calc(100vw - 24px); }
 }
@@ -7252,31 +7226,80 @@ body.has-player .footer { padding-bottom: calc(var(--playerbar-h) + var(--tabbar
   .page-head .likes-actions .btn { flex: 1 1 auto; justify-content: center; }
   body.has-player .app-main { padding-bottom: 156px; }
 
-  /* ---- player: artwork+title on top, transport and seek underneath ---- */
-  .playerbar { bottom: calc(58px + env(safe-area-inset-bottom)); }
-  .pb-inner {
-    height: auto; padding: 8px 12px 10px;
-    grid-template-columns: auto minmax(0, 1fr);
-    grid-template-areas:
-      'art  track'
-      'seek seek'
-      'ctrl ctrl';
-    gap: 6px 10px;
+  /* ---------------------------------------------------------------------- */
+  /* The phone player, once.                                                  */
+  /* Row 1: artwork, title/artist, like.  Row 2: one seek line.  Row 3: the    */
+  /* three transport buttons and ···.  Nothing else — the rest is in the       */
+  /* sheet. Total height ~124px above the tabs, not a third of the screen.     */
+  /* ---------------------------------------------------------------------- */
+  .playerbar {
+    left: 0; right: 0;
+    bottom: calc(58px + env(safe-area-inset-bottom));
+    border-radius: 0;
+    border-left: 0; border-right: 0; border-bottom: 0;
+    box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.16);
   }
+  .pb-inner {
+    height: auto;
+    padding: 7px 12px 6px;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'art    track   like'
+      'seek   seek    seek'
+      'ctrl   ctrl    ctrl';
+    gap: 4px 10px;
+    align-items: center;
+  }
+  /* The desktop markup is untouched; on a phone `.pb-track` dissolves so the
+     artwork, the title block and the timeline each get their own grid area. */
+  .pb-track { grid-area: track; display: contents; }
   .pb-art-btn { grid-area: art; }
-  .pb-art-btn img, .pb-art { width: 44px; height: 44px; border-radius: 8px; }
-  .pb-track { grid-area: track; }
-  .pb-title { font-size: 13px; }
-  .pb-artist-row { margin-top: 0; }
-  .pb-artist { font-size: 11px; }
-  /* the timeline gets its own full-width row — it was a 30px stub before */
-  .pb-timeline { grid-area: seek; width: 100%; }
-  .pb-controls { grid-area: ctrl; justify-content: center; gap: 6px; }
-  .pb-controls .pb-icon { width: 38px; height: 38px; }
-  .pb-play { width: 46px; height: 46px; }
-  /* the once-a-month controls leave the bar and live in the ··· sheet */
-  .pb-tools, .pb-shuffle, .pb-speed-btn, .pb-volume { display: none; }
-  .pb-more { display: inline-flex; }
+  .pb-meta { grid-area: track; min-width: 0; display: block; }
+  .pb-timeline { grid-area: seek; }
+  .pb-art-btn img, .pb-art { width: 40px !important; height: 40px !important; border-radius: 7px; }
+  .pb-track { grid-area: track; min-width: 0; }
+  .pb-title { font-size: 12.5px; line-height: 1.25; }
+  .pb-title-row { gap: 6px; }
+  .pb-artist-row { margin-top: 1px; }
+  .pb-artist { font-size: 10.5px; }
+
+  /* the seek line: full width, thin, but with a real touch target */
+  .pb-timeline { grid-area: seek; width: 100%; gap: 6px; }
+  .pb-clock { font-size: 9.5px; }
+  .pb-seek { height: 16px; }
+  .pb-seek-thumb { width: 11px; height: 11px; }
+
+  /* transport: centred, compact, never scrollable */
+  .pb-controls {
+    grid-area: ctrl;
+    justify-content: center;
+    gap: 14px;
+    padding: 2px 0 0;
+    flex-wrap: nowrap;
+  }
+  .pb-controls .pb-icon { width: 34px; height: 34px; }
+  .pb-play { width: 38px; height: 38px; }
+  .pb-play svg { width: 15px; height: 15px; }
+  .pb-shuffle, .pb-repeat { display: none; }
+  /* like lives beside the title; the rest of .pb-right goes to the sheet */
+  .pb-right { display: contents; }
+  .pb-right > *:not(.pb-like-slot) { display: none !important; }
+  .pb-like-slot { display: inline-flex !important; grid-area: like; }
+  /* position: fixed, because its parent (.pb-right) is dissolved */
+  .pb-more {
+    display: inline-flex !important;
+    position: absolute;
+    right: 8px;
+    bottom: 6px;
+    width: 34px; height: 34px;
+  }
+  .playerbar { position: fixed; }
+  .pb-inner { position: relative; }
+  .pb-viz { display: none; }
+  .pb-resume { grid-column: 1 / -1; font-size: 11px; padding: 3px 0; }
+  .pb-error { font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pb-inner { grid-template-rows: auto auto auto; }
+  body.has-player .app-main { padding-bottom: 190px; }
 
   /* ---- buttons: thumb-sized everywhere ---- */
   .btn { min-height: 40px; }
@@ -7484,4 +7507,227 @@ html[data-booting] #root {
 }
 @keyframes jacos-boot-reveal {
   to { opacity: 1; }
+}
+
+/* ==========================================================================
+   One unblock request, `/request/<id>`
+   ========================================================================== */
+.request-page { padding-top: 10px; }
+.crumb {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 11.5px; font-weight: 600; color: var(--text-faint);
+  margin-bottom: 14px;
+}
+.crumb a { color: var(--text-secondary); text-decoration: none; }
+.crumb a:hover { color: var(--orange); }
+
+.request-head { margin-bottom: 18px; }
+.request-state {
+  display: inline-block; margin-bottom: 10px;
+  font-size: 10.5px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase;
+  padding: 3px 9px; border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+.request-state.is-open { border-color: var(--orange); color: var(--orange); background: var(--orange-tint); }
+.request-state.is-fulfilled { border-color: transparent; background: var(--panel-grey); }
+
+.request-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 12px;
+}
+.request-card {
+  border: 1px solid var(--border-soft);
+  border-radius: 14px;
+  background: var(--panel);
+  padding: 16px 18px;
+}
+.request-card h2 {
+  margin: 0 0 8px;
+  font-size: 13px; font-weight: 800;
+  letter-spacing: .06em; text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.request-card p { margin: 0 0 12px; font-size: 13px; line-height: 1.6; color: var(--text-secondary); }
+.request-card p strong { color: var(--text); }
+
+.request-facts { display: flex; flex-direction: column; gap: 8px; margin: 0; }
+.request-facts > div { display: flex; gap: 10px; align-items: baseline; }
+.request-facts dt {
+  flex: 0 0 84px; margin: 0;
+  font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--text-faint);
+}
+.request-facts dd { margin: 0; font-size: 13px; color: var(--text); }
+.request-facts dd a { color: var(--orange); text-decoration: none; font-weight: 700; }
+.request-link-row { margin: 14px 0 0; }
+
+.request-steps { margin: 0 0 14px; padding-left: 18px; font-size: 12.5px; line-height: 1.7; color: var(--text-secondary); }
+.request-note { font-size: 12.5px; color: var(--text-secondary); margin: 0; }
+
+.request-copies { margin-top: 26px; }
+.request-copies h2 { display: flex; align-items: center; gap: 8px; font-size: 15px; margin: 0 0 10px; }
+.request-copy-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.request-copy-list a {
+  display: flex; align-items: center; gap: 12px;
+  padding: 8px; border-radius: 10px; text-decoration: none; color: inherit;
+  border: 1px solid var(--border-soft); background: var(--panel);
+}
+.request-copy-list a:hover { border-color: var(--orange); }
+.request-copy-list img { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; }
+.request-copy-list strong { display: block; font-size: 13px; }
+.request-copy-list small { font-size: 11.5px; color: var(--text-faint); }
+.request-nudge { margin-top: 10px; }
+
+@media (max-width: 760px) {
+  .request-grid { grid-template-columns: minmax(0, 1fr); }
+  .request-card { padding: 14px; }
+  .request-card .btn { width: 100%; justify-content: center; }
+  .request-facts > div { flex-direction: column; gap: 2px; }
+  .request-facts dt { flex: none; }
+}
+
+/* request rows on the notifications page: the whole row is the link */
+.unblock-request-main { flex: 1 1 auto; min-width: 0; text-decoration: none; color: inherit; }
+.unblock-request-artist { color: var(--text-secondary); }
+.unblock-request-side { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+
+/* the bell's own "mark all as read" */
+.notif-bell-head-actions { display: flex; align-items: center; gap: 12px; }
+.notif-bell-readall {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: color .15s, border-color .15s, background-color .15s;
+}
+.notif-bell-readall:hover { color: var(--orange); border-color: var(--orange); background: var(--orange-tint); }
+.notif-bell-readall:disabled { opacity: .6; cursor: default; }
+
+/* ==========================================================================
+   Profiles on a phone, properly
+   Everything here is inside one media query and overrides every earlier rule
+   that touched these classes, so there is one layout instead of three fighting.
+   ========================================================================== */
+@media (max-width: 700px) {
+  /* ---- hero: picture and name on one line, the rest stacked under it ---- */
+  .account-page { padding-top: 4px; }
+  .account-hero {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 14px 0 4px;
+  }
+  .account-avatar,
+  .account-avatar.is-chosen {
+    width: 88px; height: 88px;
+    border-radius: 14px;
+  }
+  .account-info { min-width: 0; }
+  .account-name {
+    font-size: 24px;
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+    overflow-wrap: anywhere;
+  }
+  .account-handle { font-size: 12px; margin: 3px 0 0; }
+  .account-bio {
+    font-size: 13px;
+    line-height: 1.55;
+    margin-top: 8px;
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  /* ---- stats: a 2x3 grid of tiles, never a squeezed row ---- */
+  .account-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
+    margin: 14px 0 0;
+  }
+  .account-stats > div {
+    background: var(--panel);
+    border: 1px solid var(--border-soft);
+    border-radius: 10px;
+    padding: 7px 9px;
+    min-width: 0;
+  }
+  .account-stats dt {
+    font-size: 9px;
+    letter-spacing: .05em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .account-stats dd {
+    margin: 2px 0 0;
+    font-size: 15px;
+    font-weight: 800;
+    line-height: 1.2;
+  }
+  .account-stats dd .stat-link,
+  .account-stats dd button { font-size: inherit; }
+
+  /* ---- actions: full-width, stacked rows, not a wrapping mess ---- */
+  .account-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 12px;
+    width: 100%;
+  }
+  .account-actions > .btn:first-child:nth-last-child(3),
+  .account-actions > .btn:first-child:nth-last-child(3) ~ .btn:last-child {
+    grid-column: 1 / -1;
+  }
+  .account-actions .btn {
+    min-height: 38px;
+    font-size: 12.5px;
+    justify-content: center;
+    min-width: 0;
+  }
+  .fame-hint { font-size: 11px; line-height: 1.5; margin-top: 9px; }
+
+  /* ---- the four most played: 2 up, square, with the label under ---- */
+  .top-grid,
+  .top-grid.count-1,
+  .top-grid.count-3,
+  .top-grid.count-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .top-grid.count-1 { grid-template-columns: minmax(0, 170px); }
+  .top-card { border-radius: 10px; }
+  .top-plays { font-size: 9px; padding: 2px 5px; }
+
+  /* ---- sections under the hero ---- */
+  .account-section { margin-top: 20px; }
+  .section-head { gap: 4px 10px; }
+  .section-head h2 { font-size: 15.5px; }
+  .section-link { font-size: 11px; }
+
+  /* song rows: the delete button was overlapping the like count */
+  .jacos-song-row { padding: 7px 0; }
+  .jacos-song-play { width: 38px; height: 38px; flex: 0 0 38px; }
+  .jacos-song-art { width: 38px; height: 38px; flex: 0 0 38px; }
+  .jacos-song-title { font-size: 13.5px; line-height: 1.3; }
+  .jacos-song-sub { font-size: 11px; }
+  .jacos-song-like { font-size: 11px; padding: 5px 8px; }
+  .jacos-song-del { width: 32px; height: 32px; }
+}
+
+/* the tab bar and player must never sit on top of page content */
+@media (max-width: 1023px) {
+  body.has-player .app-main { padding-bottom: calc(132px + 58px + env(safe-area-inset-bottom)); }
+  body:not(.has-player) .app-main { padding-bottom: calc(58px + env(safe-area-inset-bottom)); }
 }

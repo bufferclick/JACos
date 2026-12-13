@@ -14,6 +14,7 @@ export default function NotificationsBell() {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<JacosNotification[]>([]);
   const [pending, setPending] = useState(0);
+  const [markingAll, setMarkingAll] = useState(false);
   const me = currentUsername();
 
   useEffect(() => {
@@ -39,7 +40,8 @@ export default function NotificationsBell() {
     };
   }, [me]);
 
-  const unread = items.filter((n) => !n.read).length + pending;
+  const unreadItems = items.filter((n) => !n.read).length;
+  const unread = unreadItems + pending;
 
   return (
     <div className="notif-bell">
@@ -51,14 +53,11 @@ export default function NotificationsBell() {
           const wasClosed = !open;
           setOpen((v) => !v);
           if (wasClosed) {
-            // Opening it is the acknowledgement. Mark read first, *then* refetch,
-            // so the rows that just arrived come back already acknowledged and
-            // the badge cannot come back after being cleared.
-            void (async () => {
-              await markNotificationsRead();
-              const rows = await getNotifications();
-              setItems(rows.map((n) => ({ ...n, read: true })).slice(0, 6));
-            })();
+            // Opening is *not* reading them any more. The panel used to mark
+            // everything read the instant it opened, so the unread dots were
+            // gone before you could see them and there was nothing to clear
+            // deliberately. There is a "Mark all as read" button for that.
+            void getNotifications().then((rows) => setItems(rows.slice(0, 6)));
           }
         }}
       >
@@ -75,9 +74,26 @@ export default function NotificationsBell() {
           <div className="notif-bell-panel" role="dialog" aria-label="Notifications">
             <div className="notif-bell-head">
               <strong>Notifications</strong>
-              <a href={`/${encodeURIComponent(me ?? '')}/notifications`} onClick={() => setOpen(false)}>
-                Open all
-              </a>
+              <span className="notif-bell-head-actions">
+                {unreadItems > 0 && (
+                  <button
+                    className="notif-bell-readall"
+                    disabled={markingAll}
+                    onClick={async () => {
+                      setMarkingAll(true);
+                      // optimistic: the dots go immediately, the server catches up
+                      setItems((prev) => prev.map((n) => ({ ...n, read: true })));
+                      await markNotificationsRead();
+                      setMarkingAll(false);
+                    }}
+                  >
+                    {markingAll ? 'Marking…' : 'Mark all as read'}
+                  </button>
+                )}
+                <a href={`/${encodeURIComponent(me ?? '')}/notifications`} onClick={() => setOpen(false)}>
+                  Open all
+                </a>
+              </span>
             </div>
             {pending > 0 && (
               <a

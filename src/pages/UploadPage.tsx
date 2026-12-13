@@ -23,6 +23,8 @@ export default function UploadPage() {
   useDocumentTitle('Upload a song');
   const session = getSession();
   const [file, setFile] = useState<File | null>(null);
+  /** set when the form was opened from /request/<id> */
+  const [requestId, setRequestId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [slug, setSlug] = useState('');
   /** the song's own address, shown once the upload is accepted */
@@ -47,14 +49,15 @@ export default function UploadPage() {
   // Arriving from a blocked track's menu ("Unblock the song…"): start in unblock
   // mode with that song already chosen.
   useEffect(() => {
-    let target: { id: number; title: string; artist: string; link?: string; slug?: string } | null = null;
+    let target: { id: number; title: string; artist: string; link?: string; slug?: string; requestId?: string } | null = null;
     try {
       const raw = sessionStorage.getItem('jacos:unblock-target');
-      if (raw) target = JSON.parse(raw) as { id: number; title: string; artist: string; link?: string; slug?: string };
+      if (raw) target = JSON.parse(raw) as { id: number; title: string; artist: string; link?: string; slug?: string; requestId?: string };
     } catch {
       target = null;
     }
     if (!target) return;
+    if (target.requestId) setRequestId(target.requestId);
     setIsUnblock(true);
     setTitle(target.title);
     setUnblockPicks([
@@ -217,6 +220,11 @@ export default function UploadPage() {
             any other song.
           </p>
           <div className="hero-actions">
+            {requestId && (
+              <a className="btn btn-orange-solid" href={`/request/${encodeURIComponent(requestId)}`}>
+                Back to the request
+              </a>
+            )}
             {uploadedHref && (
               <a className="btn btn-outline" href={uploadedHref}>
                 Open its page
