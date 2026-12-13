@@ -1732,3 +1732,34 @@ begin
 end;
 $fn$;
 grant execute on function public.jacos_clear_plays() to authenticated;
+
+/* --------------------------------------------------------------------------
+   0.9.2: a hype notification is about a person, so it opens that person
+   -------------------------------------------------------------------------- */
+create or replace function public.jacos_hype(p_username text)
+returns jsonb
+language plpgsql security definer
+set search_path = public
+as $fn$
+declare
+  v_uid uuid := auth.uid();
+  v_target uuid;
+  v_from text;
+begin
+  if v_uid is null then raise exception 'not signed in' using errcode = '42501'; end if;
+  select user_id into v_target from public.jacos_profiles where username = lower(p_username);
+  if v_target is null then raise exception 'no such profile'; end if;
+  if v_target = v_uid then raise exception 'You cannot hype yourself.'; end if;
+  select username into v_from from public.jacos_profiles where user_id = v_uid;
+
+  insert into public.jacos_hypes (from_id, to_id, from_name)
+  values (v_uid, v_target, v_from) on conflict do nothing;
+
+  /* the notification points at the person who hyped you, not at your own page:
+     pressing "X hyped your profile" should open X */
+  perform public.jacos_notify(v_target, 'hype', v_from || ' hyped your profile',
+    'You will hear about their next upload.', null, '/' || v_from, v_from);
+  return jsonb_build_object('ok', true);
+end;
+$fn$;
+grant execute on function public.jacos_hype(text) to authenticated;

@@ -7,6 +7,7 @@ import { navigate, useDocumentTitle } from '../lib/router';
 import { currentUsername } from '../lib/account';
 import { fmtFullCount } from '../lib/format';
 import TrackRow from '../components/TrackRow';
+import { getMyTrackPlayCards, trackCardHref, type TrackPlayCard } from '../lib/jacosSongs';
 
 /**
  * `/most-played` — every track you have played, ordered by how many times.
@@ -38,7 +39,42 @@ export default function MostPlayedPage({ username }: { username?: string }) {
   useEffect(() => onLocalLibraryChange(() => setTick((t) => t + 1)), []);
 
   const rows = useMemo(() => getMostPlayed(), [tick]);
-  const tracks = useMemo(() => rows.map((r) => r.track), [rows]);
+
+  /*
+   * The page each row opens.
+   *
+   * The play counts are stored locally; the *cards* (artist permalink, JACo's
+   * slug) are on the account. Rows used to guess a link from the thumbnail, which
+   * is why a JACo's upload opened `/soundcloud/<a number>` — a page that cannot
+   * exist — instead of the upload's real address. The account's own stored cards
+   * are the answer, so they are fetched once and merged in by id.
+   */
+  const [cards, setCards] = useState<Record<string, TrackPlayCard>>({});
+  useEffect(() => {
+    if (!isMine || !me) return;
+    let alive = true;
+    void getMyTrackPlayCards().then((rows) => {
+      if (!alive) return;
+      const map: Record<string, TrackPlayCard> = {};
+      for (const row of rows) map[String(row.id)] = row;
+      setCards(map);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [isMine, me, tick]);
+
+  const withLinks = useMemo(
+    () =>
+      rows.map((row) => {
+        const card = cards[String(row.track.id)];
+        const href = trackCardHref(card);
+        return href ? { ...row, track: { ...row.track, href } } : row;
+      }),
+    [rows, cards],
+  );
+
+  const tracks = useMemo(() => withLinks.map((r) => r.track), [withLinks]);
   const total = useMemo(() => totalQualifiedPlays(), [tick]);
 
   if (!isMine) {
@@ -97,7 +133,7 @@ export default function MostPlayedPage({ username }: { username?: string }) {
         </div>
       ) : (
         <div className="track-list">
-          {rows.map((row, i) => (
+          {withLinks.map((row, i) => (
             <div key={row.track.id} className="most-played-row">
               <span className="most-played-rank" aria-hidden="true">{i + 1}</span>
               <div className="most-played-track">

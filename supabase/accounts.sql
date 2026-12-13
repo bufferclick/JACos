@@ -458,3 +458,92 @@ as $fn$
     from public.jacos_profiles p where p.user_id = auth.uid()
 $fn$;
 grant execute on function public.jacos_me() to authenticated;
+
+/* ==========================================================================
+   0.9.2
+   ========================================================================== */
+
+/*
+ * One overload, forever.
+ *
+ * `create or replace` with a different argument list does not replace — it adds
+ * a second function. Two `jacos_update_profile`s then made every named-argument
+ * call ambiguous ("could not choose the best candidate function"), which meant
+ * Save profile failed for everybody. The nine-argument version is dropped here
+ * and the eight-argument one is the only one left.
+ */
+drop function if exists public.jacos_update_profile(
+  text, text, boolean, boolean, boolean, boolean, boolean, boolean, boolean);
+
+/* listening time is per account and starts at zero — this reset is the 0.9.2
+   baseline, because the old fallback made the first figure meaningless */
+update public.jacos_profiles set listen_seconds = 0 where listen_seconds <> 0;
+
+/*
+ * Every song this account has played, with the fields needed to open it.
+ *
+ * `top_tracks` keeps four *thumbnail* cards (title, cover, a link) — enough to
+ * draw the artwork grid, not enough to address a JACo's upload, which needs the
+ * artist permalink and the slug. Most played therefore guessed, and a JACo's
+ * song opened a SoundCloud URL made out of its numeric id. These are the raw
+ * stored cards, which carry both.
+ */
+create or replace function public.jacos_my_track_plays()
+returns jsonb language sql stable security definer set search_path = 'public'
+as $fn$
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', key,
+           'plays', value,
+           'title', coalesce(t.card->>'title', 'Untitled'),
+           'artwork_url', t.card->>'artwork_url',
+           'username', t.card->>'username',
+           'permalink_url', t.card->>'permalink_url',
+           'jacos_slug', t.card->>'jacos_slug')), '[]'::jsonb)
+    from public.jacos_profiles p
+    cross join lateral jsonb_each(coalesce(p.track_plays, '{}'::jsonb)) as e(key, value)
+    left join lateral (
+      select c as card from jsonb_array_elements(coalesce(p.top_tracks, '[]'::jsonb)) c
+       where c->>'id' = e.key
+       limit 1
+    ) t on true
+   where p.user_id = auth.uid()
+$fn$;
+grant execute on function public.jacos_my_track_plays() to authenticated;
+
+/*
+ * The leaderboard shows a face where it used to show a letter: the profile
+ * picture if one was chosen, otherwise the most-played cover, plus up to four
+ * covers so the client can draw the same mosaic a profile does.
+ */
+create or replace function public.jacos_leaderboard(p_limit integer default 20)
+returns jsonb language sql stable security definer set search_path = 'public'
+as $fn$
+  with people as (
+    select p.user_id, p.username, p.display_name, p.plays, p.fame, p.listen_seconds,
+           coalesce(p.pfp_track->>'artwork_url', p.top_tracks->0->>'artwork_url') as avatar_url,
+           (select coalesce(jsonb_agg(t->>'artwork_url'), '[]'::jsonb)
+              from jsonb_array_elements(coalesce(p.top_tracks, '[]'::jsonb)) with ordinality as x(t, n)
+             where n <= 4 and (t->>'artwork_url') is not null) as art,
+           (select count(*) from public.jacos_hypes h where h.to_id = p.user_id) as hypes
+      from public.jacos_profiles p
+     where p.is_public and not p.is_banned
+  )
+  select jsonb_build_object(
+    'listening', coalesce((select jsonb_agg(jsonb_build_object(
+               'username', username, 'display_name', display_name, 'avatar_url', avatar_url, 'art', art,
+               'value', listen_seconds) order by listen_seconds desc, username asc)
+             from (select * from people where listen_seconds > 0 order by listen_seconds desc, username asc limit p_limit) x), '[]'::jsonb),
+    'plays', coalesce((select jsonb_agg(jsonb_build_object(
+               'username', username, 'display_name', display_name, 'avatar_url', avatar_url, 'art', art,
+               'value', plays) order by plays desc, username asc)
+             from (select * from people where plays > 0 order by plays desc, username asc limit p_limit) y), '[]'::jsonb),
+    'fame', coalesce((select jsonb_agg(jsonb_build_object(
+               'username', username, 'display_name', display_name, 'avatar_url', avatar_url, 'art', art,
+               'value', fame) order by fame desc, username asc)
+             from (select * from people where fame > 0 order by fame desc, username asc limit p_limit) z), '[]'::jsonb),
+    'hypes', coalesce((select jsonb_agg(jsonb_build_object(
+               'username', username, 'display_name', display_name, 'avatar_url', avatar_url, 'art', art,
+               'value', hypes) order by hypes desc, username asc)
+             from (select * from people where hypes > 0 order by hypes desc, username asc limit p_limit) w), '[]'::jsonb))
+$fn$;
+grant execute on function public.jacos_leaderboard(integer) to anon, authenticated;

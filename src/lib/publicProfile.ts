@@ -12,6 +12,13 @@ import { isSignedIn } from './account';
  */
 export function usePublicProfile(username: string | null): RemoteProfile | null {
   const [row, setRow] = useState<RemoteProfile | null>(null);
+  /** bumped by `announceProfileChange()` — a save, a rename, a new picture */
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    const off = onProfileChange(() => setTick((t) => t + 1));
+    return off;
+  }, []);
 
   useEffect(() => {
     if (!username || !isSignedIn()) {
@@ -20,14 +27,52 @@ export function usePublicProfile(username: string | null): RemoteProfile | null 
     }
     let alive = true;
     void getPublicProfile(username).then((next) => {
-      if (alive) setRow(next);
+      if (!alive || !next) return;
+      setRow((prev) => {
+        /*
+         * Don't trade a full row for a thinner one.
+         *
+         * The row can arrive in two shapes: the public profile (display name,
+         * picture, badge) and, after a refresh, sometimes a leaner object. The
+         * top-right menu shows both of those, so a thin answer used to blank the
+         * name and the badge until the next page load.
+         */
+        if (prev && prev.username === next.username && !next.display_name && prev.display_name) {
+          return { ...next, display_name: prev.display_name, pfp_track: next.pfp_track ?? prev.pfp_track };
+        }
+        return next;
+      });
     });
     return () => {
       alive = false;
     };
-  }, [username]);
+  }, [username, tick]);
 
   return row;
+}
+
+/* -------------------------------------------------------------------------- */
+/* "This profile just changed"                                                */
+/* -------------------------------------------------------------------------- */
+
+const profileListeners = new Set<() => void>();
+
+/** Redraw every profile-derived surface (the name beside the app's logo included). */
+export function onProfileChange(fn: () => void): () => void {
+  profileListeners.add(fn);
+  return () => {
+    profileListeners.delete(fn);
+  };
+}
+
+export function announceProfileChange(): void {
+  for (const fn of [...profileListeners]) {
+    try {
+      fn();
+    } catch {
+      /* one broken listener must not stop the others */
+    }
+  }
 }
 
 /** The picture a profile chose, at the size a list needs. */

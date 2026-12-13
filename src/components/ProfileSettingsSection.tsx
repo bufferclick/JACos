@@ -98,6 +98,7 @@ export default function ProfileSettingsSection() {
     try {
       await setProfileTheme('custom', hex.toLowerCase());
       setTheme('custom');
+      // the app wears your colour: repaint every page, not just this sheet
       preview('custom', hex.toLowerCase());
       toast('Custom profile colour saved.');
     } catch {
@@ -362,8 +363,8 @@ export default function ProfileSettingsSection() {
       <span className="field-label">What your profile shows</span>
       <p className="modal-help">
         Switch something off and it disappears for everyone but you — the number, the list and the section.
-        Nothing is deleted. Hypes, Hyped and Following are not on the list on purpose: who hyped you and who you
-        hyped is the public record of the site, so it always shows.
+        Nothing is deleted. Hypes and Hyped are not on the list on purpose: who hyped you and who you hyped is
+        the public record of the site, so it always shows.
       </p>
       <div className="privacy-list">
         {(
@@ -397,8 +398,8 @@ export default function ProfileSettingsSection() {
             </svg>
           </span>
           <span>
-            <strong>Hypes, Hyped and Following</strong>
-            <small>Always public, and there is no switch for them. Who hyped you, who you hyped and who you follow is how the site knows who wants to hear what.</small>
+            <strong>Hypes and Hyped</strong>
+            <small>Always public, and there is no switch for them. Hypes is who hyped you; Hyped is who <em>you</em> hyped — it is the follow list, and it is how the site knows who wants to hear what.</small>
           </span>
         </div>
       </div>

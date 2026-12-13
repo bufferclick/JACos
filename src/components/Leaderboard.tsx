@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import AvatarMosaic from './AvatarMosaic';
 import { getLeaderboard, type LeaderRow } from '../lib/jacosSongs';
 import { onSocialChange } from '../lib/jacosSongs';
 
@@ -99,11 +100,14 @@ export default function Leaderboard({
                 {i + 1}
               </span>
               <a className="leaderboard-person" href={`/${encodeURIComponent(row.username)}`}>
-                {row.avatar_url ? (
-                  <img src={row.avatar_url} alt="" width={compact ? 28 : 34} height={compact ? 28 : 34} loading="lazy" />
-                ) : (
-                  <span className="leaderboard-mark" aria-hidden="true">{row.username.slice(0, 1).toUpperCase()}</span>
-                )}
+                {/* a picture if there is one; otherwise the same four-cover
+                    mosaic a profile uses, not a single letter */}
+                <AvatarMosaic
+                  src={row.avatar_url}
+                  art={row.art}
+                  name={row.display_name?.trim() || row.username}
+                  size={compact ? 28 : 34}
+                />
                 <span className="leaderboard-name">
                   <strong>{row.display_name?.trim() || row.username}</strong>
                   <small>@{row.username}</small>

@@ -59,7 +59,17 @@ export function onAccountChange(fn: () => void): () => void {
 export async function initAccount(): Promise<void> {
   const stored = loadStoredSession();
   if (!stored) return;
+  /*
+   * A session should not end because a tab was closed.
+   *
+   * `refreshSession` gives up when the refresh token has expired — which is the
+   * one thing Supabase is allowed to decide, and it is set to "never" for this
+   * project. What is *not* allowed is throwing the session away over a network
+   * blip, so a failed refresh keeps the stored session and tries again on the
+   * next call instead of signing the person out.
+   */
   await refreshSession().catch(() => false);
+  ensureCurrentAccountRemembered();
   startLibrarySync();
 }
 
@@ -482,8 +492,33 @@ export function forgetAccount(username: string): void {
  * Swap to another remembered account. Returns false when its token has expired
  * (Supabase refresh tokens can be rotated) — the sheet then asks for a password.
  */
+/**
+ * Make sure the account you are *using* is in the switcher list.
+ *
+ * It only ever held accounts that had signed in explicitly, so a session
+ * restored from storage (or one that had been carried across a deploy) was
+ * missing from "Accounts on this device" — you could switch *away* from your
+ * account but not back to it. The current session is the strongest possible
+ * evidence that the account is on this device, so it is always listed.
+ */
+export function ensureCurrentAccountRemembered(): void {
+  const s = getSession();
+  const u = s?.user.username ? normalizeUsername(s.user.username) : null;
+  if (!u || !s?.refresh_token) return;
+  const list = getKnownAccounts();
+  const existing = list.find((a) => a.username === u);
+  if (existing && existing.refresh_token === s.refresh_token) return;
+  const rest = list.filter((a) => a.username !== u);
+  saveKnownAccounts([
+    { username: u, refresh_token: s.refresh_token, addedAt: existing?.addedAt ?? Date.now(), lastUsedAt: Date.now() },
+    ...rest,
+  ]);
+}
+
 export async function switchAccount(username: string): Promise<boolean> {
   const u = normalizeUsername(username);
+  // a fresh look at the list, in case the current session was never recorded
+  ensureCurrentAccountRemembered();
   const entry = getKnownAccounts().find((a) => a.username === u);
   if (!entry) return false;
   try {

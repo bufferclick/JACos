@@ -5,13 +5,12 @@ import { getPublicPlaylist } from '../lib/publicPlaylists';
 import { getLocalPlaylist } from '../lib/localLibrary';
 import { useDocumentTitle, navigate, openProfileSettings, soundcloudArtistPath, soundcloudTrackPath } from '../lib/router';
 import { toast } from '../lib/toast';
-import { getFollowedArtists } from '../lib/localLibrary';
-import { mergeLocalListenSeconds } from '../lib/supabase';
 import { fmtFullCount } from '../lib/format';
 import { artwork, type SCTrack } from '../lib/soundcloud';
 import TrackRow from '../components/TrackRow';
 import OwnerBadge from '../components/OwnerBadge';
 import { fmtListening } from '../components/Leaderboard';
+import { trackCardHref } from '../lib/jacosSongs';
 import { usePlayer } from '../state/PlayerContext';
 import { playlistSlug, type LocalPlaylist } from '../lib/localLibrary';
 import { useUnblockCount } from '../hooks/useUnblockCount';
@@ -63,12 +62,11 @@ export default function AccountPage({ username }: { username: string }) {
   /**
    * The other half of the pair: who *this* profile hypes.
    *
-   * Roblox shows Followers and Following; this is the same pair under the names
-   * the app already uses. Hypes is who hyped them, Following is who they hype.
+   * Followers and Following, under the names the app uses. Hypes is who hyped
+   * them; Hyped is who they hyped. There is no separate "Following" stat:
+   * hyping *is* following, and two numbers for one thing was a bug, not a pair.
    */
-  const [followingOpen, setFollowingOpen] = useState(false);
   /** the artists whose uploads the signed-in account follows (a device list) */
-  const [followedArtists, setFollowedArtists] = useState<ReturnType<typeof getFollowedArtists>>([]);
   /** the third of the pair: who this profile has actually hyped */
   const [hypedOpen, setHypedOpen] = useState(false);
   const [hypedPeople, setHypedPeople] = useState<HypedProfile[] | null>(null);
@@ -87,16 +85,33 @@ export default function AccountPage({ username }: { username: string }) {
 
   /** bumped by a live ping, so one effect owns every refetch */
   const [liveTick, setLiveTick] = useState(0);
+  /** the state the page is *currently* showing, for refresh decisions */
+  const stateRef = useRef<string>('loading');
+  stateRef.current = state;
   const me = currentUsername();
   const isMe = !!me && me === username.toLowerCase();
   const { current, status } = usePlayer();
 
   useEffect(() => {
     let cancelled = false;
-    setState('loading');
+    /*
+     * Only a *first* load shows the skeleton.
+     *
+     * Every live ping bumped `liveTick` and this effect re-ran — and it began by
+     * setting the page back to `loading`, so a background change (someone hyped
+     * somebody, an upload was reviewed) replaced the whole profile with the
+     * skeleton for a second. On a page with the album-art grid and a song list
+     * that reads as "it reloaded itself for no reason".
+     */
+    setState((prev) => (prev === 'ready' ? prev : 'loading'));
     (async () => {
       const p = await getPublicProfile(username);
       if (cancelled) return;
+      if (!p && stateRef.current === 'ready') {
+        // a refresh that failed is not evidence the account vanished: keep the
+        // page it is already showing rather than replacing it with "no profile"
+        return;
+      }
       if (!p) {
         // Not an account. Do NOT jump to a playlist with the same name — that
         // is what made /buffer feel broken. Offer it as a choice instead.
@@ -123,7 +138,6 @@ export default function AccountPage({ username }: { username: string }) {
         fame: !!p.hide_fame,
         songs: !!p.hide_songs,
       });
-      setFollowedArtists(getFollowedArtists());
       setState('ready');
       // the library is only readable for your own account (RLS)
       if (isMe) {
@@ -260,8 +274,17 @@ export default function AccountPage({ username }: { username: string }) {
   }, [profile?.theme, profile?.theme_custom, profile?.username, username]);
 
   const topTracks = useMemo(() => (profile?.top_tracks ?? []).slice(0, 4), [profile]);
-  /** seconds of audio this account has actually played (server + this browser) */
-  const listenSeconds = mergeLocalListenSeconds(profile?.listen_seconds);
+  /**
+   * Seconds of audio actually played.
+   *
+   * The server's number only. This used to be `max(server, local)` to paper over
+   * a flush that could be lost, and the local counter is shared by the whole
+   * browser — so every account opened in the same browser inherited the same
+   * "listening time", which is why every profile showed an identical, made-up
+   * figure. A flush lost by closing the tab costs a few seconds; a number that
+   * is the same for everybody costs the feature its meaning.
+   */
+  const listenSeconds = profile?.listen_seconds ?? 0;
   const plays = profile?.plays ?? 0;
   const title = profile?.display_name?.trim() || profile?.username || username;
 
@@ -448,8 +471,12 @@ export default function AccountPage({ username }: { username: string }) {
             {!profile.is_public && <span className="account-private">private</span>}
           </p>
           {profile.bio && <p className="account-bio">{profile.bio}</p>}
-          {/* each stat is a link to the page that shows that thing — Plays →
-              most played, Likes → likes, Playlists → playlists */}
+          {/* Each stat is a link to the thing behind it — Likes → likes,
+              Playlists → playlists, Hypes and Hyped → the people. Plays is a
+              plain number on purpose: someone else's listening history is not
+              a page, and even on your own page the count is not the way in
+              (Most played is in the rail, where a list of your things belongs).
+              "Plays" here means songs, and "Listening" means time. */}
           <dl className="account-stats">
             <div>
               <dt>Plays</dt>
@@ -461,7 +488,9 @@ export default function AccountPage({ username }: { username: string }) {
                     {fmtFullCount(plays)}
                   </a>
                 ) : (
-                  <span>{fmtFullCount(plays)}</span>
+                  /* somebody else's plays is a number, not a door: their
+                     listening history is theirs */
+                  <span title={`${fmtFullCount(plays)} songs played to three quarters`}>{fmtFullCount(plays)}</span>
                 )}
               </dd>
             </div>
@@ -539,23 +568,6 @@ export default function AccountPage({ username }: { username: string }) {
                   title="Everyone this profile has hyped"
                 >
                   {profile.hypes_of != null ? fmtFullCount(profile.hypes_of) : '—'}
-                </button>
-              </dd>
-            </div>
-            <div>
-              <dt>Following</dt>
-              <dd>
-                <button
-                  type="button"
-                  className="stat-link"
-                  onClick={() => setFollowingOpen(true)}
-                  title="The artists whose uploads this profile follows"
-                >
-                  {isMe
-                    ? fmtFullCount(followedArtists.length)
-                    : profile.following_count != null
-                      ? fmtFullCount(profile.following_count)
-                      : '—'}
                 </button>
               </dd>
             </div>
@@ -648,7 +660,7 @@ export default function AccountPage({ username }: { username: string }) {
 
           <h3 className="edit-sub">Who can see what</h3>
           <p className="edit-note">
-            Switch anything off and it disappears for everyone but you. Hypes and Following are the exception —
+            Switch anything off and it disappears for everyone but you. Hypes and Hyped are the exception —
             they are the public record of who wants to hear what, so they always show.
           </p>
 
@@ -690,7 +702,7 @@ export default function AccountPage({ username }: { username: string }) {
                 </svg>
               </span>
               <span>
-                <strong>Hypes and Following</strong>
+                <strong>Hypes and Hyped</strong>
                 <small>Always public — who hyped you, and who you hyped.</small>
               </span>
             </div>
@@ -739,14 +751,12 @@ export default function AccountPage({ username }: { username: string }) {
               // `permalink_url` to `/<user>/<slug>`, which the old code read as
               // soundcloud.com/<user>/<slug> and sent you to
               // /soundcloud/-9261700198/-9261700198 — a page that cannot exist.
-              const jacosSlug = (t as unknown as { jacos_slug?: string }).jacos_slug
-                ?? (t.username ? String(t.id) : undefined);
-              const isJacosCard = typeof t.id === 'number' && t.id < 0;
-              const href = isJacosCard && t.username
-                ? `/${encodeURIComponent(t.username)}/${encodeURIComponent(jacosSlug ?? '')}`
-                : t.permalink_url
-                  ? `/soundcloud/${encodeURIComponent(t.permalink_url.split('/')[3] ?? String(t.id))}/${encodeURIComponent(t.permalink_url.split('/')[4] ?? String(t.id))}`
-                  : undefined;
+              const href = trackCardHref({
+                id: t.id,
+                username: t.username,
+                jacos_slug: (t as { jacos_slug?: string | null }).jacos_slug ?? null,
+                permalink_url: (t as { permalink_url?: string | null }).permalink_url ?? null,
+              });
               return (
                 <a
                   key={`${t.id}-${i}`}
@@ -984,65 +994,6 @@ export default function AccountPage({ username }: { username: string }) {
                     </li>
                   ))}
                 </ul>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-      {followingOpen && (
-        <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && setFollowingOpen(false)}>
-          <div className="modal modal-sm" role="dialog" aria-modal="true" aria-label={`Who ${profile.username} follows`}>
-            <div className="modal-body">
-              <div className="dl-head">
-                <div>
-                  <h2 className="dl-title">Following</h2>
-                  <p className="dl-copy">
-                    The artists whose uploads {isMe ? 'you follow' : `${title} follows`} — their new songs show up
-                    on the home page.
-                  </p>
-                </div>
-                <button className="icon-btn" onClick={() => setFollowingOpen(false)} aria-label="Close">
-                  <svg width="16" height="16" viewBox="0 0 18 18" fill="none">
-                    <path d="M4 4l10 10M14 4L4 14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-                  </svg>
-                </button>
-              </div>
-              {/*
-                * Following is SoundCloud artists, not JACo's accounts, so the
-                * list is the browser's (that is where the follow lives) and it is
-                * only real for the person looking at their own page.
-                */}
-              {isMe ? (
-                followedArtists.length === 0 ? (
-                  <p className="unblocked-note">
-                    Nobody yet. Follow an artist on any of their songs and they appear here.
-                  </p>
-                ) : (
-                  <ul className="hype-people">
-                    {followedArtists.map((f) => (
-                      <li key={f.permalink}>
-                        <a href={`/soundcloud/${encodeURIComponent(f.permalink)}`} onClick={() => setFollowingOpen(false)}>
-                          {f.avatarUrl ? (
-                            <img src={f.avatarUrl} alt="" width={32} height={32} loading="lazy" />
-                          ) : (
-                            <span className="hype-person-mark" aria-hidden="true">
-                              {f.username.slice(0, 1).toUpperCase()}
-                            </span>
-                          )}
-                          <span>
-                            <strong>{f.username}</strong>
-                            <small>SoundCloud artist</small>
-                          </span>
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                )
-              ) : (
-                <p className="unblocked-note">
-                  Following is stored on the device that follows, so it cannot be listed for somebody else.
-                  {profile.following_count ? ` ${title} follows ${fmtFullCount(profile.following_count)} artists.` : ''}
-                </p>
               )}
             </div>
           </div>

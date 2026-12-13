@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { currentUsername, isSignedIn, onAccountChange, signOutAccount } from '../lib/account';
+import {
+  activateAccountLibrary,
+  currentUsername,
+  ensureCurrentAccountRemembered,
+  getKnownAccounts,
+  isSignedIn,
+  mergeAccountIntoLocal,
+  onAccountChange,
+  signOutAccount,
+  switchAccount,
+} from '../lib/account';
 import { navigate, openSignIn, openProfileSettings, openSettings } from '../lib/router';
 import { toast } from '../lib/toast';
 import { fetchMe, type MeRow } from '../lib/supabase';
@@ -11,6 +21,70 @@ import OwnerBadge from './OwnerBadge';
  * Profile goes to your page, Settings opens the account settings sheet,
  * Sign out is at the bottom and never looks like the other two.
  */
+/**
+ * "Accounts on this device", inside the account menu.
+ *
+ * The switcher lived only in the sign-in sheet, which is a strange place to
+ * look for the account you are already using: the menu showed you *your* name
+ * and then made you open a sign-in form to see the others. This lists the
+ * account in use first (marked), then the rest, each with its picture.
+ */
+function AccountSwitcherRow({ current, onDone }: { current: string; onDone: () => void }) {
+  const [known, setKnown] = useState(() => {
+    ensureCurrentAccountRemembered();
+    return getKnownAccounts();
+  });
+  const [busy, setBusy] = useState<string | null>(null);
+
+  useEffect(() => {
+    ensureCurrentAccountRemembered();
+    setKnown(getKnownAccounts());
+  }, [current]);
+
+  const others = known.filter((a) => a.username !== current);
+  if (known.length === 0) return null;
+
+  const switchTo = async (username: string) => {
+    setBusy(username);
+    const ok = await switchAccount(username);
+    setBusy(null);
+    if (!ok) {
+      toast(`@${username}'s saved sign-in expired — open Switch account and enter the password once.`, { ttl: 8000 });
+      openSignIn();
+      onDone();
+      return;
+    }
+    activateAccountLibrary(username);
+    const summary = await mergeAccountIntoLocal();
+    toast(`Switched to @${username}. ${summary}`);
+    onDone();
+    navigate(`/${encodeURIComponent(username)}`);
+  };
+
+  return (
+    <div className="account-menu-people" role="group" aria-label="Accounts on this device">
+      <p className="account-menu-people-title">Accounts on this device</p>
+      <p className="account-menu-person is-current">
+        <span className="account-menu-person-mark" aria-hidden="true">{current.slice(0, 1).toUpperCase()}</span>
+        <span className="account-menu-person-name">@{current}</span>
+        <span className="account-menu-person-tag">you</span>
+      </p>
+      {others.map((a) => (
+        <button
+          key={a.username}
+          className="account-menu-person is-button"
+          disabled={busy !== null}
+          onClick={() => void switchTo(a.username)}
+        >
+          <span className="account-menu-person-mark" aria-hidden="true">{a.username.slice(0, 1).toUpperCase()}</span>
+          <span className="account-menu-person-name">@{a.username}</span>
+          {busy === a.username && <span className="btn-spinner" aria-hidden="true" />}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export default function AccountMenu() {
   const [name, setName] = useState<string | null>(() => currentUsername());
   const [open, setOpen] = useState(false);
@@ -171,6 +245,10 @@ export default function AccountMenu() {
             </svg>
             Switch account
           </button>
+
+          {/* who you are, right in the menu you opened to ask: every account on
+              this device, their picture, and one press to become them */}
+          <AccountSwitcherRow current={name} onDone={() => setOpen(false)} />
 
           <button
             className="account-menu-item is-danger"

@@ -333,8 +333,19 @@ export async function refreshSession(): Promise<boolean> {
     const data = await authFetch('/token?grant_type=refresh_token', { refresh_token: session.refresh_token });
     persist(toSession(data));
     return true;
-  } catch {
-    persist(null);
+  } catch (err) {
+    /*
+     * Only a *refusal* ends a session.
+     *
+     * The old code called `persist(null)` on any failure — offline, a timeout, a
+     * 5xx during a deploy — so a train tunnel signed you out of an account you
+     * were still entitled to. A 4xx from the auth server is the only answer that
+     * means "this refresh token is dead"; anything else keeps the session and
+     * tries again later.
+     */
+    const msg = err instanceof Error ? err.message : '';
+    const refused = /invalid|expired|revoked|not found|refresh token|unauthori[sz]ed|Wrong|Passwords/i.test(msg);
+    if (refused) persist(null);
     return false;
   }
 }
@@ -375,7 +386,7 @@ export interface RemoteProfile {
   badge?: string | null;
   /** approved uploads, whether or not the song shelf is hidden */
   upload_count?: number;
-  /** how many artists this account follows (upload follows, not hypes) */
+  /** legacy: the old separate following count. Hyped is the follow list now. */
   following_count?: number;
   /** total seconds of audio actually played on this account */
   listen_seconds?: number;
@@ -409,55 +420,44 @@ export interface RemoteProfile {
  * from the JWT, so this cannot be triggered by anyone else even with the URL.
  */
 /**
- * Publish how many artists this account follows.
+ * A local *pending* listening time.
  *
- * The number lived only in this browser before, so a profile showed "Following
- * 0" to everyone else no matter how many uploads you had followed. The count is
- * clamped and validated by `jacos_set_following_count`; the list itself stays
- * local, which is what the site promises.
+ * Not a second source of truth: seconds are counted here only until the server
+ * acknowledges them, so closing a tab mid-flush does not lose the last half
+ * minute. It is per account (`jacos:listen_pending:<user>`) and it is *cleared*
+ * on every successful flush — which is what stops one browser's number from
+ * being every account's number.
  */
-export async function setFollowingCount(count: number): Promise<number | null> {
-  if (!session) return null;
-  try {
-    return await rpc<number>('jacos_set_following_count', { p_count: Math.max(0, Math.round(count)) });
-  } catch {
-    return null;
-  }
+function localListenKey(): string {
+  return `jacos:listen_pending:${session?.user.id ?? 'guest'}`;
 }
-
-/**
- * Local listening time, kept next to the server's number so the profile can add
- * the two: the server holds what was flushed, the browser holds "since".
- */
-const LOCAL_LISTEN_KEY = 'jacos:listen_seconds';
 
 export function getLocalListenSeconds(): number {
   try {
-    return Number(localStorage.getItem(LOCAL_LISTEN_KEY) ?? 0) || 0;
+    return Number(localStorage.getItem(localListenKey()) ?? 0) || 0;
   } catch {
     return 0;
   }
 }
 
-/** Add locally — every second counts, even offline and even if a flush fails. */
+/** Add locally — a flush that never lands must not lose the time. */
 export function addLocalListenSeconds(seconds: number): number {
   const next = getLocalListenSeconds() + Math.max(0, Math.round(seconds));
   try {
-    localStorage.setItem(LOCAL_LISTEN_KEY, String(next));
+    localStorage.setItem(localListenKey(), String(next));
   } catch {
     /* private mode */
   }
   return next;
 }
 
-/**
- * A signed-in account's own listening time is real regardless of what the
- * server has acknowledged, so the profile shows at least the local number when
- * it is looking at itself.
- */
-export function mergeLocalListenSeconds(remote: number | undefined): number {
-  if (!session) return remote ?? 0;
-  return Math.max(remote ?? 0, getLocalListenSeconds());
+/** The server has this many seconds now; forget the local pending ones. */
+export function clearLocalListenSeconds(): void {
+  try {
+    localStorage.removeItem(localListenKey());
+  } catch {
+    /* ignore */
+  }
 }
 
 export async function ownerWipeDatabase(confirm: string): Promise<Record<string, number>> {
@@ -582,6 +582,7 @@ export async function getPublicProfile(username: string): Promise<RemoteProfile 
 /** Save this account's profile accent (see lib/theme.ts). */
 export async function setProfileTheme(theme: string, custom?: string | null): Promise<void> {
   await rpc('jacos_set_profile_theme', { p_theme: theme, p_custom: custom ?? null });
+  void notifyProfileChange();
 }
 
 export async function updateProfile(patch: {
@@ -605,6 +606,25 @@ export async function updateProfile(patch: {
     p_hide_fame: patch.hide_fame ?? null,
     p_hide_songs: patch.hide_songs ?? null,
   });
+  /*
+   * Tell the page.
+   *
+   * The name beside the app's logo was read once, when the menu mounted, so a
+   * rename or a new display name left the *old* name at the top right until a
+   * full reload — which read as "the save did nothing" while the profile page
+   * behind it showed the new name. Every profile-derived surface listens here.
+   */
+  void notifyProfileChange();
+}
+
+/** Deferred import: publicProfile imports this file. */
+async function notifyProfileChange(): Promise<void> {
+  try {
+    const { announceProfileChange } = await import('./publicProfile');
+    announceProfileChange();
+  } catch {
+    /* the name simply refreshes on the next navigation */
+  }
 }
 
 /**
@@ -678,11 +698,14 @@ export async function pushLibrary(payload: Record<string, unknown>): Promise<boo
 export async function addListenTime(seconds: number): Promise<number | null> {
   if (!session || seconds <= 0) return null;
   try {
-    return await rpc<number>('jacos_add_listen_time', {
+    const total = await rpc<number>('jacos_add_listen_time', {
       p_seconds: Math.round(seconds),
       p_track_id: null,
       p_track: null,
     });
+    // the server has it now; the local pending figure has done its job
+    clearLocalListenSeconds();
+    return total;
   } catch {
     return null;
   }

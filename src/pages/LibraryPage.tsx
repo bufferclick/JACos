@@ -65,13 +65,6 @@ export default function LibraryPage() {
           <span className="lib-shortcut-count">{recent.length}</span>
           <ChevronRightIcon className="lib-shortcut-chevron" />
         </a>
-        <a className="lib-shortcut" href="/hyped">
-          <span className="lib-shortcut-icon" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M10 2.8 12.2 7.4l5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L2.8 8.1l5-.7z" /></svg>
-          </span>
-          <span className="lib-shortcut-label">Hyped</span>
-          <ChevronRightIcon className="lib-shortcut-chevron" />
-        </a>
         {/* The rail is hidden on a phone, and Most played was the one shortcut
             that went with it — so the phone lost a whole page. */}
         <a className="lib-shortcut" href={me ? `/${encodeURIComponent(me)}/most-played` : '/most-played'}>

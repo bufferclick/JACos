@@ -27,6 +27,31 @@ export interface ReleaseNote {
 
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '0.9.2',
+    date: '2026-12-12',
+    headline: 'A follow is a hype, playlists start on the first press, and the layout fits the screen you have.',
+    items: [
+      'Hypes and Hyped are the pair now: Hypes is who hyped you, Hyped is who you hyped — the follow list, with names and pictures. The separate "Following" number is gone, because hyping someone *is* following them and two numbers for one thing was never right.',
+      'Listening time is only counted from what the server has recorded for *that* account. It used to fall back to a counter shared by the whole browser, which is why every profile showed the same made-up figure. Everyone\'s listening time was reset to zero with this release.',
+      'The account menu now lists the other accounts on this device — each with their picture — and switches with one press, instead of sending you into a sign-in form to find them.',
+      'Sign-in sessions no longer end because a tab was closed, the network dropped for a moment, or a refresh token rotated. Only the auth server refusing a token ends a session.',
+      'A hype notification opens the profile of the person who hyped you, not your own page.',
+      'A JACo\'s song in Most played opens that song\'s JACo\'s page. It used to build a SoundCloud address out of the song\'s id and land on a page that cannot exist.',
+      'A guest entry on the leaderboard is now the four-cover mosaic a profile shows rather than one letter, and the board reads the profile picture if there is one.',
+      'The layout uses the window it is given: the content column grows with the screen instead of stopping at 1240px, the rail appears from 1024px, and the top bar lines up with the page at every width.',
+      'Saving a profile or a theme repaints the app, so the name beside the logo is the new name immediately instead of on the next reload.',
+    ],
+    fixes: [
+      'Adding a song to a playlist from the player no longer opens its sheet below the bottom of the screen. The bar\'s blur made it the containing block for a fixed overlay; the sheet is portalled to the page now.',
+      'One press on a song in a playlist starts it, and it starts when the sound is there rather than several seconds later: a source that is loaded but starved no longer counts as ready, and the next one gets the press.',
+      'A song never restarts mid-song when a stream stalls or switches source — every recovery keeps the second it died at.',
+      'A profile no longer reloads itself while you are reading it. Live updates redrew the page through the loading skeleton, and the boot recovery could fire a forced reload on a page that had already drawn.',
+      'Plays on someone else\'s profile is a number, not a link. Their listening history is theirs.',
+      'On a phone the notification panel sits inside the screen instead of hanging off the left edge, and the account menu opens under your name at the top.',
+      'Profile settings save without the "could not choose the best candidate function" error — two overloads of the same RPC existed and one of them is gone.',
+    ],
+  },
+  {
     version: '0.9.1',
     date: '2026-12-12',
     headline: 'Listening time on the leaderboard, a Hyped count with receipts, and a wipe that really wipes.',

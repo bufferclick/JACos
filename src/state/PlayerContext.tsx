@@ -188,10 +188,26 @@ interface LoadOptions {
 }
 
 /** Resolve as soon as the media element can actually play, reject on error/timeout. */
+/**
+ * Wait until the element can actually play.
+ *
+ * Two kinds of "ready" matter here, and they are not the same moment:
+ * `loadeddata` means the browser has *a* frame of audio, `canplay` means enough
+ * to start. A progressive MP3 over a cold CDN often reaches `loadeddata`
+ * immediately and can still sit at `readyState 1` for several seconds — the
+ * player then called `play()`, the promise resolved with the element still
+ * starved, and sound began whenever the buffer caught up. That is the five
+ * seconds of nothing after pressing a song in a playlist.
+ *
+ * So: a source is "ready" at `canplay`, and a source that only reaches
+ * `loadeddata` gets a short patience window (~1.2s) to make it to `canplay`
+ * before the player gives up on it and walks to the next one.
+ */
 function waitForPlayable(audio: HTMLAudioElement, timeoutMs = SOURCE_TIMEOUT_MS): { promise: Promise<void>; cancel: () => void } {
   let cleanup = () => {};
   const promise = new Promise<void>((resolve, reject) => {
     let settled = false;
+    let patience: number | null = null;
     const finish = (err?: Error) => {
       if (settled) return;
       settled = true;
@@ -200,16 +216,30 @@ function waitForPlayable(audio: HTMLAudioElement, timeoutMs = SOURCE_TIMEOUT_MS)
       else resolve();
     };
     const onReady = () => finish();
+    const onLoadedData = () => {
+      if (audio.readyState >= 3) {
+        finish();
+        return;
+      }
+      if (patience !== null) return;
+      patience = window.setTimeout(() => {
+        if (audio.readyState >= 3) finish();
+        else finish(new Error('the audio never buffered enough to start'));
+      }, 1_200);
+    };
     const onError = () => finish(new Error('the audio element reported an error'));
     const timer = setTimeout(() => finish(new Error('timed out waiting for audio')), timeoutMs);
     cleanup = () => {
       clearTimeout(timer);
+      if (patience !== null) clearTimeout(patience);
       audio.removeEventListener('canplay', onReady);
-      audio.removeEventListener('loadeddata', onReady);
+      audio.removeEventListener('canplaythrough', onReady);
+      audio.removeEventListener('loadeddata', onLoadedData);
       audio.removeEventListener('error', onError);
     };
     audio.addEventListener('canplay', onReady);
-    audio.addEventListener('loadeddata', onReady);
+    audio.addEventListener('canplaythrough', onReady);
+    audio.addEventListener('loadeddata', onLoadedData);
     audio.addEventListener('error', onError);
   });
   return {
@@ -652,11 +682,34 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const ensurePlaying = async (): Promise<boolean> => {
         for (let attemptNo = 0; attemptNo < 3; attemptNo += 1) {
           if (superseded()) return false;
-          if (!audio.paused) return true;
+          if (!audio.paused) {
+            /*
+             * `play()` resolved but no sound is coming out yet.
+             *
+             * A starved buffer keeps the element "playing" with the clock
+             * frozen at 0 for as long as it takes to fill — which is the five
+             * silent seconds. If the element has not advanced within a moment,
+             * this source is not delivering and the next one gets the press.
+             */
+            if (audio.readyState >= 3 || audio.currentTime > 0.15) return true;
+            await new Promise<void>((resolve) => {
+              const guard = window.setTimeout(resolve, 900);
+              const tick = () => {
+                if (audio.currentTime > 0.15 || audio.readyState >= 3) {
+                  window.clearTimeout(guard);
+                  audio.removeEventListener('timeupdate', tick);
+                  resolve();
+                }
+              };
+              audio.addEventListener('timeupdate', tick);
+            });
+            if (superseded()) return false;
+            if (audio.readyState >= 3 || audio.currentTime > 0.15) return true;
+          }
           try {
             await resumeEffectsAsync();
             await audio.play();
-            if (!audio.paused) return true;
+            if (!audio.paused && (audio.readyState >= 3 || audio.currentTime > 0.15)) return true;
           } catch (err) {
             if (isAutoplayBlock(err)) {
               setBlocked(true);
@@ -1560,8 +1613,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           nextSkip.add(key);
           skipRef.current = nextSkip;
         }
+        /*
+         * Keep the second we died at. A stalled pipe is a *pipe* problem: the
+         * next source (often the cached copy) must pick up at the same place,
+         * not restart the song, which is what made a stall feel like a glitch
+         * that took you back to the beginning.
+         */
+        const at = audio.currentTime;
         toast('Stream stalled — switching to a backup source…');
-        void loadRef.current(t, { skip: new Set(skipRef.current), attempt: fallbackDepthRef.current + 1 });
+        void loadRef.current(t, {
+          skip: new Set(skipRef.current),
+          attempt: fallbackDepthRef.current + 1,
+          startAt: Number.isFinite(at) && at > 2 ? at : undefined,
+        });
       }
     }, 5_000);
     const onDurationChange = () => {

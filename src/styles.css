@@ -8386,3 +8386,165 @@ html[data-booting] #root {
   .account-stats > div:only-child { grid-column: 1 / -1; }
   .account-stats dd { font-size: 14px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 }
+
+/* ==========================================================================
+   0.9.2
+   ========================================================================== */
+
+/* ---- the person's picture in a list ------------------------------------- */
+/* An account with no picture used to be one letter, which lost the artwork it
+   actually has. Now it is the four-cover mosaic its own profile shows. */
+.leaderboard-person img,
+.leaderboard-avatar,
+.leaderboard-mark,
+.leaderboard-mosaic { border-radius: 50%; object-fit: cover; flex: 0 0 auto; }
+
+.leaderboard-mosaic {
+  display: grid;
+  gap: 1px;
+  overflow: hidden;
+  background: var(--panel-grey);
+  box-shadow: 0 0 0 1px var(--border-soft);
+}
+.leaderboard-mosaic img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 0; }
+.leaderboard-mosaic.cells-1 { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+.leaderboard-mosaic.cells-2 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr; }
+.leaderboard-mosaic.cells-3,
+.leaderboard-mosaic.cells-4 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+
+/*
+ * A fixed-height app, not one that scrolls behind the browser chrome.
+ *
+ * "Make it change to your specific screen resolution" is really this: the shell
+ * should be exactly the height of the *visible* part of the window, so the rail
+ * and the player never slip under a phone's address bar, and a desktop window
+ * at 100% zoom shows the same thing as one at 125%. `dvh` follows the dynamic
+ * toolbar; the fallbacks keep older browsers on something sane.
+ */
+.rail { max-height: calc(100vh - 48px); max-height: calc(100dvh - 48px); }
+@media (max-width: 760px) {
+  .rail { max-height: none; }
+}
+
+/* the notification panel is anchored to the bell; on a phone the bell sits at
+   the right edge and the panel was partly off the left of the screen */
+@media (max-width: 760px) {
+  .notif-bell-panel {
+    position: fixed;
+    top: calc(52px + 8px);
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-height: calc(100dvh - 80px);
+  }
+}
+
+/* the account menu under your name on a phone: full width, hung from the top
+   bar, and never taller than the screen it lands on */
+@media (max-width: 760px) {
+  .account-menu {
+    position: fixed;
+    top: calc(52px + 6px);
+    left: 10px;
+    right: 10px;
+    width: auto;
+    max-height: calc(100dvh - 76px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+/* ---- accounts on this device, in the account menu ----------------------- */
+.account-menu-people {
+  margin: 4px 0 0;
+  padding: 8px 10px 4px;
+  border-top: 1px solid var(--border-soft);
+}
+.account-menu-people-title {
+  margin: 0 0 6px;
+  font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--text-faint);
+}
+.account-menu-person {
+  display: flex; align-items: center; gap: 8px;
+  width: 100%; padding: 6px 4px; margin: 0;
+  border: 0; border-radius: 8px; background: none;
+  color: var(--text); font: inherit; font-size: 12.5px; font-weight: 700; text-align: left;
+}
+.account-menu-person.is-button { cursor: pointer; }
+.account-menu-person.is-button:hover { background: var(--panel); }
+.account-menu-person.is-current { opacity: 1; }
+.account-menu-person-mark {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; flex: 0 0 22px; border-radius: 50%;
+  background: var(--orange-tint); color: var(--orange); font-size: 11px; font-weight: 800;
+}
+.account-menu-person-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-menu-person-tag {
+  font-size: 9.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase;
+  color: var(--text-faint); padding: 1px 5px; border-radius: 999px; background: var(--panel-grey);
+}
+.switch-avatar-img { border-radius: 50%; object-fit: cover; }
+
+/* ==========================================================================
+   Fit the screen you are actually on
+   ========================================================================== */
+
+/*
+ * "Make it change to my screen's resolution."
+ *
+ * Three things stopped the layout from using the window it was given: a hard
+ * 1240px ceiling on the content, a rail that only appeared above 1160px, and a
+ * top bar capped at 1420px while the shell beside it grew. On a 1920px monitor
+ * that left a wide empty band down each side; on a 1100px laptop it hid the
+ * rail for no reason.
+ *
+ * The content column now grows with the window (up to a readable ceiling that
+ * itself scales with the viewport), the rail appears from 1024px, and the top
+ * bar shares the shell's width so everything lines up at every size.
+ */
+:root {
+  /* the widest the content is allowed to get: wider screens get more, very
+     wide ones stop at a line length a person can read */
+  --shell-max: clamp(1240px, 94vw, 1980px);
+  --content-max: clamp(1240px, 88vw, 1760px);
+  --nav-h: 52px;
+}
+
+.app-shell { max-width: var(--shell-max); }
+.topnav-inner { max-width: var(--shell-max); }
+
+/* the content column follows the shell instead of stopping at a fixed 1240 */
+.page.container,
+.container { max-width: var(--content-max); }
+/* pages that are deliberately narrow (a dialog-shaped page) keep their width */
+.container.narrow,
+.page.container.narrow { max-width: min(760px, 100%); }
+
+@media (max-width: 1024px) {
+  .app-shell { grid-template-columns: 208px minmax(0, 1fr); }
+  .rail { padding-left: 8px; padding-right: 8px; }
+}
+
+/* the hero's two columns: the board column is fixed, the copy takes the rest */
+.hero { grid-template-columns: minmax(0, 1fr) clamp(300px, 24vw, 380px); }
+
+/* a laptop that is short rather than narrow: the rail scrolls, the bar stays */
+@media (max-height: 720px) and (min-width: 1025px) {
+  .rail { padding-bottom: 90px; }
+}
+
+/* ---- phones: one handed, one column, nothing clipped -------------------- */
+@media (max-width: 760px) {
+  /* the page content is the window minus the bars it sits between */
+  .app-main { min-height: calc(100dvh - var(--nav-h)); }
+  .page { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+
+  /* every dialog stays inside the screen, never wider than it, never taller
+     than the space between the two bars */
+  .modal { max-width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); }
+
+  /* tap targets: nothing smaller than 40px in the chrome */
+  .topnav-right .icon-btn,
+  .notif-bell-btn { min-width: 40px; min-height: 40px; }
+}
