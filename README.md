@@ -125,6 +125,7 @@ The version in the footer comes from `package.json` at build time (see `src/lib/
 - **“JACo's songs” is a page.** A new tab under Search lists every accepted upload as a card — uploader, likes, plays, and an **unblock** badge when the file stands in for a blocked song. You can like from the grid or from a song's page, where the count is now real.
 - **Plays count sooner.** A play used to need half the song, which for our own uploads meant sitting through the whole file. It now counts at 20 seconds (or a third of a short track), and a JACo's song counts toward *your* most-played exactly like a SoundCloud one.
 - **The review queue shows what an upload unblocks**, blocked page included, so accepting an unblock is a thing you can check rather than take on trust.
+- **`/songs` no longer breaks.** The catalogue query left out each song's audio path, so building a playable track from a card threw `undefined.split` and took the page down. The query returns it now, and the helper that builds an audio URL answers an empty string instead of throwing, so a thin row cannot white-screen a page.
 - **The `…` menu opens downward when it is near the top of the screen** — no more “the top thing I see is Play next”.
 - **“Want a profile of your own?” arrives at once** — 350 ms instead of 2.6 s.
 - Version 0.4.9.

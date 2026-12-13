@@ -968,6 +968,38 @@ create table if not exists public.jacos_fame_log (
  * Bodies live in Supabase; the definitions above are mirrored there on apply.
  */
 
+/*
+ * The /songs catalogue: every accepted upload, with the audio path a play needs.
+ * Omitting `audio_path` here was the "Cannot read properties of undefined
+ * (reading 'split')" crash — a card built a track from a row that had no file.
+ */
+create or replace function public.jacos_all_songs(p_limit integer default 200)
+returns jsonb language sql stable security definer set search_path = public
+as $fn$
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', s.upload_id, 'upload_id', s.upload_id,
+           'title', s.title, 'slug', s.slug, 'username', s.username,
+           'description', s.description, 'audio_path', s.audio_path,
+           'duration_ms', s.duration_ms, 'artwork_url', s.artwork_url,
+           'created_at', s.created_at, 'plays', s.plays,
+           'is_unblock', s.is_unblock, 'unblocks_link', s.unblocks_link,
+           'likes', (select count(*) from public.jacos_song_likes l where l.upload_id = s.upload_id),
+           'avatar_url', p.pfp_track->>'artwork_url')
+         order by s.created_at desc), '[]'::jsonb)
+    from (
+      select u.id as upload_id, u.title, u.slug, u.username, u.description,
+             u.audio_path, u.duration_ms, u.artwork_url, u.created_at, u.plays, u.user_id,
+             exists (select 1 from public.jacos_unblocks x where x.upload_id = u.id) as is_unblock,
+             (select x.sc_link from public.jacos_unblocks x where x.upload_id = u.id limit 1) as unblocks_link
+        from public.jacos_uploads u
+       where u.status = 'approved'
+       order by u.created_at desc
+       limit greatest(1, least(500, coalesce(p_limit, 200)))
+    ) s
+    left join public.jacos_profiles p on p.user_id = s.user_id
+$fn$;
+grant execute on function public.jacos_all_songs(integer) to anon, authenticated;
+
 /* The review queue needs the blocked page, not just the title. */
 create or replace function public.jacos_pending_uploads()
 returns jsonb language sql stable security definer set search_path = public

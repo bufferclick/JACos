@@ -64,9 +64,18 @@ export interface JacosUploadDraft {
   durationMs?: number;
 }
 
-/** A URL that plays this song, straight from the public bucket. */
-export function songAudioUrl(song: JacosSong): string {
-  return `${STORAGE}/${song.audio_path.split('/').map(encodeURIComponent).join('/')}`;
+/**
+ * A URL that plays this song, straight from the public bucket.
+ *
+ * A row is allowed to arrive without `audio_path` — a query that forgets a
+ * column used to make this throw `undefined.split`, which took the whole page
+ * down with an error nobody could act on. An empty string plays nothing, which
+ * the player already reports calmly, so the page survives.
+ */
+export function songAudioUrl(song: Pick<JacosSong, 'audio_path'>): string {
+  const path = typeof song.audio_path === 'string' ? song.audio_path.trim() : '';
+  if (!path) return '';
+  return `${STORAGE}/${path.split('/').map(encodeURIComponent).join('/')}`;
 }
 
 /** Is this `SCTrack` one of ours? */
@@ -566,6 +575,7 @@ export async function toggleSongLike(profileUsername: string, slug: string): Pro
 }
 
 export interface JacosCatalogSong extends JacosSong {
+  /** the storage path the card plays; present for every catalogue row */
   likes?: number;
   is_unblock?: boolean;
   unblocks_link?: string | null;
