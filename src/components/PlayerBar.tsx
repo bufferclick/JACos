@@ -265,12 +265,16 @@ export default function PlayerBar() {
             </div>
 
             {resumedFrom !== null && (
-              /* After a refresh this says exactly where you left off, in plain
-                 text, because that was unreadable before: "Picked up at 0:37". */
+              /*
+               * Just the fact, no button. There used to be a "Continue" button
+               * next to the title, which duplicated the play button two
+               * centimetres away and read as a second player.
+               */
               <div className="pb-resume">
                 <span className="pb-resume-label">Resume at <strong>{fmtClock(resumedFrom)}</strong></span>
-                <button className="pb-resume-go" onClick={toggle}>Continue</button>
-                <button className="pb-resume-x" onClick={dismissResume} aria-label="Dismiss resume">✕</button>
+                <button className="pb-resume-x" onClick={dismissResume} aria-label="Start from the beginning instead">
+                  ✕
+                </button>
               </div>
             )}
             {status === 'error' && errorMessage && <div className="pb-error" role="alert">{errorMessage}</div>}

@@ -40,6 +40,12 @@ export default function NotificationsBell() {
     };
   }, [me]);
 
+  /** one row read: optimistic locally, then the server */
+  const onRead = (id: number) => {
+    setItems((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+    void markNotificationsRead(id);
+  };
+
   const unreadItems = items.filter((n) => !n.read).length;
   const unread = unreadItems + pending;
 
@@ -114,9 +120,23 @@ export default function NotificationsBell() {
               items.map((n) => (
                 <a
                   key={n.id}
+                  // a fulfilled unblock has no page left to open
+                  href={
+                    n.kind === 'unblock_cleared'
+                      ? `/${encodeURIComponent(me ?? '')}/notifications`
+                      : n.link ?? `/${encodeURIComponent(me ?? '')}/notifications`
+                  }
                   className={`notif-bell-row${n.read ? '' : ' is-unread'}`}
-                  href={n.link ?? `/${encodeURIComponent(me ?? '')}/notifications`}
-                  onClick={() => setOpen(false)}
+                  onClick={() => {
+                    setOpen(false);
+                    /*
+                     * Pressing a notification reads it. It used to need the
+                     * "mark all as read" button even after you had opened the
+                     * thing it pointed at, so the dot came back with the same
+                     * entry on the next load.
+                     */
+                    if (!n.read) onRead(n.id);
+                  }}
                 >
                   <span className="notif-bell-dot" aria-hidden="true" />
                   <span>

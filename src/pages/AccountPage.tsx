@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getPublicProfile, type RemoteProfile, pullLibrary, updateProfile } from '../lib/supabase';
 import { currentUsername, isSignedIn } from '../lib/account';
 import { getPublicPlaylist } from '../lib/publicPlaylists';
@@ -19,9 +19,9 @@ import {
   getMyHypes,
   getSongsBy,
   hypeProfile,
-  onSocialChange,
   songToTrack,
   toggleSongLike,
+  getMySongLikes,
   unhypeProfile,
   type FameEntry,
   type HypeRow,
@@ -60,6 +60,9 @@ export default function AccountPage({ username }: { username: string }) {
   const [displayName, setDisplayName] = useState('');
   const [bio, setBio] = useState('');
   const [isPublic, setIsPublic] = useState(true);
+  /** per-section privacy, saved the moment it is toggled */
+  const [privacy, setPrivacy] = useState({ plays: false, likes: false, playlists: false, fame: false });
+  const [savingProfile, setSavingProfile] = useState(false);
   /** a playlist with the same name, offered as a link — never auto-redirected to */
   const [sameName, setSameName] = useState<{ kind: 'local' | 'public'; slug: string } | null>(null);
   useDocumentTitle(username);
@@ -95,6 +98,12 @@ export default function AccountPage({ username }: { username: string }) {
       setDisplayName(p.display_name ?? '');
       setBio(p.bio ?? '');
       setIsPublic(p.is_public);
+      setPrivacy({
+        plays: !!p.hide_plays,
+        likes: !!p.hide_likes,
+        playlists: !!p.hide_playlists,
+        fame: !!p.hide_fame,
+      });
       setState('ready');
       // the library is only readable for your own account (RLS)
       if (isMe) {
@@ -107,15 +116,27 @@ export default function AccountPage({ username }: { username: string }) {
     };
   }, [username, isMe, liveTick]);
 
-  // Someone hyped, uploaded, was reviewed — the numbers on this page changed.
-  // Without this the hype you just gave only appeared after a reload.
+  /*
+   * Numbers on this page change while you are on it (a hype, a review, an
+   * upload). Refreshing on *every* event is what made the page feel like it
+   * reloaded at random: liking a song is a social change, and the like fired
+   * this, which refetched the profile and the songs, which re-rendered the whole
+   * page. Events are coalesced into one refresh per 1.5 seconds, and a like is
+   * excluded entirely (nothing on the page's counters depends on it).
+   */
   useEffect(() => {
-    const bump = () => setLiveTick((t) => t + 1);
+    let timer: number | null = null;
+    const bump = () => {
+      if (timer !== null) return;
+      timer = window.setTimeout(() => {
+        timer = null;
+        setLiveTick((t) => t + 1);
+      }, 1500);
+    };
     const offLive = onLiveChange(bump);
-    const offLocal = onSocialChange(bump);
     return () => {
+      if (timer !== null) window.clearTimeout(timer);
       offLive();
-      offLocal();
     };
   }, []);
 
@@ -202,15 +223,78 @@ export default function AccountPage({ username }: { username: string }) {
   const plays = profile?.plays ?? 0;
   const title = profile?.display_name?.trim() || profile?.username || username;
 
-  const save = async () => {
-    try {
-      await updateProfile({ display_name: displayName.trim(), bio: bio.trim(), is_public: isPublic });
-      setProfile((p) => (p ? { ...p, display_name: displayName.trim(), bio: bio.trim(), is_public: isPublic } : p));
-      setEditing(false);
-      toast('Profile saved.');
-    } catch (err) {
-      toast(err instanceof Error ? err.message : 'Could not save the profile.');
-    }
+  /**
+   * Save the profile — automatically.
+   *
+   * The "Save profile" button was doing what a save button does, but the edit
+   * panel is three fields and two switches; asking someone to remember to press
+   * it meant "I turned off public and nothing happened". Changes are debounced
+   * 800ms and written on their own, and the switch itself is optimistic.
+   */
+  const saveTimer = useRef<number | null>(null);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const saveNow = useCallback(
+    async (patch: Parameters<typeof updateProfile>[0]) => {
+      setSavingProfile(true);
+      try {
+        await updateProfile(patch);
+        setSavedAt(Date.now());
+      } catch (err) {
+        toast(err instanceof Error ? err.message : 'Could not save the profile.');
+      } finally {
+        setSavingProfile(false);
+      }
+    },
+    [],
+  );
+
+  /** text fields: debounce, so typing a bio is one request, not forty */
+  useEffect(() => {
+    if (!editing || !isMe || !profile) return;
+    if (displayName === (profile.display_name ?? '') && bio === (profile.bio ?? '')) return;
+    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => {
+      const next = { display_name: displayName.trim(), bio: bio.trim() };
+      setProfile((p) => (p ? { ...p, ...next } : p));
+      void saveNow(next);
+    }, 800);
+    return () => {
+      if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
+    };
+  }, [displayName, bio, editing, isMe, profile, saveNow]);
+
+  /** switches: write immediately, and reflect the value the user just chose */
+  const setPublic = (next: boolean) => {
+    setIsPublic(next);
+    setProfile((p) => (p ? { ...p, is_public: next } : p));
+    void saveNow({ is_public: next });
+  };
+  const togglePrivacy = (key: 'plays' | 'likes' | 'playlists' | 'fame', next: boolean) => {
+    const updated = { ...privacy, [key]: next };
+    setPrivacy(updated);
+    // a hidden section shows as hidden for this visitor too, at once
+    setProfile((p) =>
+      p
+        ? {
+            ...p,
+            hide_plays: updated.plays,
+            hide_likes: updated.likes,
+            hide_playlists: updated.playlists,
+            hide_fame: updated.fame,
+            plays: updated.plays ? 0 : p.plays,
+            track_count: updated.likes ? 0 : p.track_count,
+            playlist_count: updated.playlists ? 0 : p.playlist_count,
+            fame: updated.fame ? 0 : p.fame,
+            top_tracks: updated.plays ? [] : p.top_tracks,
+          }
+        : p,
+    );
+    void saveNow({
+      hide_plays: updated.plays,
+      hide_likes: updated.likes,
+      hide_playlists: updated.playlists,
+      hide_fame: updated.fame,
+    });
   };
 
   if (state === 'loading') {
@@ -312,9 +396,15 @@ export default function AccountPage({ username }: { username: string }) {
             <div>
               <dt>Plays</dt>
               <dd>
-                <a className="stat-link" href={`/${encodeURIComponent(profile.username)}/most-played`} title="See every track and its play count">
-                  {fmtFullCount(plays)}
-                </a>
+                {profile.hide_plays ? (
+                  <span className="stat-hidden" title="This profile keeps its listening private">—</span>
+                ) : isMe ? (
+                  <a className="stat-link" href={`/${encodeURIComponent(profile.username)}/most-played`} title="See every track and its play count">
+                    {fmtFullCount(plays)}
+                  </a>
+                ) : (
+                  <span>{fmtFullCount(plays)}</span>
+                )}
               </dd>
             </div>
             <div>
@@ -342,14 +432,18 @@ export default function AccountPage({ username }: { username: string }) {
                 one line under the stats explains where it comes from.
               */}
               <dd>
-                <button
-                  type="button"
-                  className="stat-link"
-                  onClick={() => setFameOpen(true)}
-                  title="See every fame award — +1 per accepted song, +10 for an accepted unblock"
-                >
-                  {fmtFullCount(profile.fame ?? 0)}
-                </button>
+                {profile.hide_fame ? (
+                  <span className="stat-hidden" title="This profile keeps its fame private">—</span>
+                ) : (
+                  <button
+                    type="button"
+                    className="stat-link"
+                    onClick={() => setFameOpen(true)}
+                    title="See every fame award — +1 per accepted song, +10 for an accepted unblock"
+                  >
+                    {fmtFullCount(profile.fame ?? 0)}
+                  </button>
+                )}
               </dd>
             </div>
             <div>
@@ -412,26 +506,96 @@ export default function AccountPage({ username }: { username: string }) {
       </header>
 
       {editing && isMe && (
-        <section className="account-edit">
+        <section className="account-edit" aria-label="Edit profile">
+          <div className="edit-head">
+            <h2>Edit profile</h2>
+            <span className={`edit-status${savingProfile ? ' is-saving' : ''}`} aria-live="polite">
+              {savingProfile ? 'Saving…' : savedAt ? 'Saved' : 'Changes save themselves'}
+            </span>
+          </div>
+
           <label className="field-label" htmlFor="display-name">Display name</label>
-          <input id="display-name" className="text-input" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder={profile.username} maxLength={40} />
+          <input
+            id="display-name"
+            className="text-input"
+            value={displayName}
+            onChange={(e) => setDisplayName(e.target.value)}
+            placeholder={profile.username}
+            maxLength={40}
+          />
+
           <label className="field-label" htmlFor="bio">Bio</label>
-          <textarea id="bio" className="text-input" value={bio} onChange={(e) => setBio(e.target.value)} rows={3} maxLength={280} placeholder="A line about your taste." />
+          <textarea
+            id="bio"
+            className="text-input"
+            value={bio}
+            onChange={(e) => setBio(e.target.value)}
+            rows={3}
+            maxLength={280}
+            placeholder="A line about your taste."
+          />
+
+          <h3 className="edit-sub">Who can see what</h3>
+          <p className="edit-note">
+            Your songs are always public — they are what people come here for. Everything else is your choice.
+          </p>
+
           <label className="account-visibility">
-            <input type="checkbox" checked={isPublic} onChange={(e) => setIsPublic(e.target.checked)} />
-            <span>Public profile — anyone with the link can see your top tracks, likes and playlists.</span>
+            <input type="checkbox" checked={isPublic} onChange={(e) => setPublic(e.target.checked)} />
+            <span>
+              <strong>Public profile</strong>
+              <small>Off means only you can open this page. Your songs stay playable from /songs.</small>
+            </span>
           </label>
-          <button className="btn btn-orange-solid btn-sm" onClick={() => void save()}>Save profile</button>
+
+          <div className={`privacy-list${isPublic ? '' : ' is-muted'}`} aria-label="Sections others can see">
+            {([
+              ['plays', 'Plays and most played', 'Your play counts and the four most-played tiles.'],
+              ['likes', 'Likes', 'How many tracks you have liked.'],
+              ['playlists', 'Playlists', 'How many playlists you have made.'],
+              ['fame', 'Fame', 'Your fame total and the history behind it.'],
+            ] as const).map(([key, label, note]) => (
+              <label key={key} className="privacy-row">
+                <input
+                  type="checkbox"
+                  checked={!privacy[key]}
+                  disabled={!isPublic}
+                  onChange={(e) => togglePrivacy(key, !e.target.checked)}
+                />
+                <span>
+                  <strong>{label}</strong>
+                  <small>{isPublic ? note : 'Hidden while your profile is private.'}</small>
+                </span>
+              </label>
+            ))}
+          </div>
+
+          <div className="edit-actions">
+            <button className="btn btn-outline btn-sm" onClick={() => setEditing(false)}>Done</button>
+          </div>
         </section>
       )}
 
       {/* ---------------- top 4 grid ---------------- */}
+      {profile.hide_plays ? (
+        <section className="account-section" aria-label="Most played">
+          <div className="section-head"><h2>Most played</h2></div>
+          <div className="empty-panel">
+            <h2>Hidden</h2>
+            <p>@{profile.username} keeps their listening to themselves.</p>
+          </div>
+        </section>
+      ) : (
       <section className="account-section" aria-label="Most played">
         <div className="section-head">
           <h2>Most played</h2>
-          <a className="section-link" href={`/${encodeURIComponent(profile.username)}/most-played`}>
-            See every song and its play count
-          </a>
+          {/* You can only look at your own list: a profile shows the top four,
+              which is what the page is for. */}
+          {isMe && (
+            <a className="section-link" href={`/${encodeURIComponent(profile.username)}/most-played`}>
+              See every song and its play count
+            </a>
+          )}
         </div>
         {topTracks.length === 0 ? (
           <div className="empty-panel">
@@ -498,8 +662,18 @@ export default function AccountPage({ username }: { username: string }) {
           </div>
         )}
       </section>
+      )}
 
       {/* ---------------- library ---------------- */}
+      {!isMe && (profile.hide_likes || profile.hide_playlists) && (
+        <section className="account-section" aria-label="Library">
+          <div className="section-head"><h2>Library</h2></div>
+          <div className="empty-panel">
+            <h2>Kept private</h2>
+            <p>@{profile.username} does not share their {profile.hide_likes && profile.hide_playlists ? 'likes or playlists' : profile.hide_likes ? 'likes' : 'playlists'}.</p>
+          </div>
+        </section>
+      )}
       {isMe ? (
         <section className="account-section" id="account-library" aria-label="Your library">
           <div className="tabs" role="tablist">
@@ -516,6 +690,7 @@ export default function AccountPage({ username }: { username: string }) {
           {tab === 'songs' && (
             <div id="account-songs">
               <SongsSection
+                key="mine"
                 songs={songs}
                 username={profile.username}
                 isMe
@@ -573,7 +748,7 @@ export default function AccountPage({ username }: { username: string }) {
         </section>
       ) : (
         <section className="account-section" id="account-songs">
-          <SongsSection songs={songs} username={profile.username} isMe={false} />
+          <SongsSection key={profile.username} songs={songs} username={profile.username} isMe={false} />
           <div className="empty-panel">
             <h2>{profile.track_count} like{profile.track_count === 1 ? '' : 's'} · {profile.playlist_count} playlist{profile.playlist_count === 1 ? '' : 's'}</h2>
             <p>{title} keeps their library private — the songs above are what they share.</p>
@@ -721,22 +896,125 @@ function SongsSection({
 }) {
   const { playQueue, current, status, toggle } = usePlayer();
   const me = currentUsername();
-  /** the public like tally per song, kept in step with every press */
+  /*
+   * Like state, per song: the tally *and* whether this account likes it.
+   *
+   * The old version showed a bare number and had no idea whether you had
+   * already liked the song, so the first press looked like it did nothing, the
+   * second looked like a bug, and the number reset the moment the profile
+   * refetched. Now the heart is filled when you like it, pressing is optimistic,
+   * and a failure puts the old value back with a reason.
+   */
   const [likes, setLikes] = useState<Record<string, number>>(() =>
-    Object.fromEntries(songs.map((s) => [s.id, typeof s.likes === 'number' ? s.likes : 0])),
+    Object.fromEntries(songs.map((s) => [s.slug, typeof s.likes === 'number' ? s.likes : 0])),
   );
+  const [liked, setLiked] = useState<Set<string>>(() => new Set());
+  const [busyLike, setBusyLike] = useState<Set<string>>(() => new Set());
+  /**
+   * Which songs the person has pressed in this session.
+   *
+   * Two things were resetting the heart: a refetch of the song list arriving
+   * with stale `likes` counts, and the likes RPC answering late with the state
+   * from *before* the press. Anything already pressed is therefore never
+   * overwritten by a fetch — the server is asked what it thinks, and the local
+   * answer wins for anything touched here.
+   */
+  const touched = useRef<Set<string>>(new Set());
+
+  // new rows from a refresh start with the server's count, not zero
+  useEffect(() => {
+    setLikes((prev) => {
+      const next = { ...prev };
+      for (const s of songs) {
+        if (touched.current.has(s.slug)) continue;
+        next[s.slug] = typeof s.likes === 'number' ? s.likes : next[s.slug] ?? 0;
+      }
+      return next;
+    });
+  }, [songs]);
+
+  // who likes what, for this profile's songs
+  useEffect(() => {
+    let alive = true;
+    void getMySongLikes(username, songs.map((s) => s.slug)).then((res) => {
+      if (!alive) return;
+      setLikes((prev) => {
+        const next = { ...prev };
+        for (const [slug, count] of Object.entries(res.likes)) {
+          if (touched.current.has(slug)) continue;
+          next[slug] = count;
+        }
+        return next;
+      });
+      setLiked((prev) => {
+        const next = new Set(prev);
+        for (const slug of res.liked) if (!touched.current.has(slug)) next.add(slug);
+        return next;
+      });
+      // a song this account likes but that the session never pressed is the
+      // server's word to give; a pressed one is not
+      setLiked((prev) => {
+        const serverLiked = new Set(res.liked);
+        const next = new Set(prev);
+        for (const song of songs) {
+          if (touched.current.has(song.slug)) continue;
+          if (serverLiked.has(song.slug)) next.add(song.slug);
+          else next.delete(song.slug);
+        }
+        return next;
+      });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [username, me, songs]);
 
   const likeSong = async (song: JacosSong) => {
     if (!me) {
       toast('Sign in to like a song.');
       return;
     }
-    const res = await toggleSongLike(song.username, song.slug);
+    if (busyLike.has(song.slug)) return;
+    const wasLiked = liked.has(song.slug);
+    const before = likes[song.slug] ?? 0;
+
+    // optimistic: the heart and the count move on the press, not on the round trip
+    touched.current.add(song.slug);
+    setBusyLike((prev) => new Set(prev).add(song.slug));
+    setLiked((prev) => {
+      const next = new Set(prev);
+      if (wasLiked) next.delete(song.slug);
+      else next.add(song.slug);
+      return next;
+    });
+    setLikes((prev) => ({ ...prev, [song.slug]: Math.max(0, before + (wasLiked ? -1 : 1)) }));
+
+    // make it liked, do not flip it: a stale server state must not undo the press
+    const res = await toggleSongLike(song.username, song.slug, !wasLiked);
+    setBusyLike((prev) => {
+      const next = new Set(prev);
+      next.delete(song.slug);
+      return next;
+    });
     if (!res) {
-      toast('Could not save that like.');
+      // put it back exactly as it was, and say why
+      setLiked((prev) => {
+        const next = new Set(prev);
+        if (wasLiked) next.add(song.slug);
+        else next.delete(song.slug);
+        return next;
+      });
+      setLikes((prev) => ({ ...prev, [song.slug]: before }));
+      toast('Could not save that like — try again.');
       return;
     }
-    setLikes((prev) => ({ ...prev, [song.id]: res.likes }));
+    setLikes((prev) => ({ ...prev, [song.slug]: res.likes }));
+    setLiked((prev) => {
+      const next = new Set(prev);
+      if (res.liked) next.add(song.slug);
+      else next.delete(song.slug);
+      return next;
+    });
   };
 
   if (songs.length === 0) {
@@ -798,12 +1076,23 @@ function SongsSection({
               </span>
               <button
                 type="button"
-                className="jacos-song-like"
+                className={`jacos-song-like${liked.has(song.slug) ? ' is-liked' : ''}`}
                 onClick={() => void likeSong(song)}
-                title={me ? 'Like this song' : 'Sign in to like it'}
-                aria-label={`Like ${song.title} — ${likes[song.id] ?? 0} likes`}
+                disabled={busyLike.has(song.slug)}
+                aria-pressed={liked.has(song.slug)}
+                title={me ? (liked.has(song.slug) ? 'Unlike this song' : 'Like this song') : 'Sign in to like it'}
+                aria-label={`${liked.has(song.slug) ? 'Unlike' : 'Like'} ${song.title} — ${likes[song.slug] ?? 0} likes`}
               >
-                ♥ {likes[song.id] ?? 0}
+                <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                  <path
+                    d="M8 13.6S2.7 10.2 1.2 6.6C.2 4 2.2 1.9 4.2 1.9c1.4 0 2.7.8 3.8 2.2 1.1-1.4 2.4-2.2 3.8-2.2 2 0 4 2.1 3 4.7-1.5 3.6-6.8 7-6.8 7Z"
+                    fill={liked.has(song.slug) ? 'currentColor' : 'none'}
+                    stroke="currentColor"
+                    strokeWidth="1.3"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                {likes[song.slug] ?? 0}
               </button>
               <a className="jacos-song-url" href={`/${encodeURIComponent(song.username)}/${encodeURIComponent(song.slug)}`} title="Open this song's page">
                 /{song.username}/{song.slug}

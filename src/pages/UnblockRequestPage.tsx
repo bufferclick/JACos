@@ -132,13 +132,25 @@ export default function UnblockRequestPage({ id }: { id: string }) {
               <dd>{done ? `Unblocked by @${request.fulfilled_by ?? 'someone'}` : request.status === 'claimed' ? `Claimed by @${request.fulfilled_by ?? 'someone'}` : 'Nobody has uploaded it yet'}</dd>
             </div>
           </dl>
-          {soundcloudUrl && (
-            <p className="request-link-row">
+          <p className="request-link-row">
+            {/*
+             * Once it is unblocked the useful link is the copy here, not the
+             * page that refuses to play. Before that, SoundCloud is where the
+             * copy has to come from, so it stays as the fallback.
+             */}
+            {done && copies && copies[0] ? (
+              <a
+                className="btn btn-orange-solid btn-sm"
+                href={`/${encodeURIComponent(copies[0].username)}/${encodeURIComponent(copies[0].slug)}`}
+              >
+                See blocked song on JACo&rsquo;s
+              </a>
+            ) : soundcloudUrl ? (
               <a className="btn btn-outline btn-sm" href={soundcloudUrl} target="_blank" rel="noreferrer">
                 See the blocked song on SoundCloud
               </a>
-            </p>
-          )}
+            ) : null}
+          </p>
         </section>
 
         <section className="request-card" aria-label="What happens if you upload it">

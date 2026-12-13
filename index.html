@@ -15,8 +15,8 @@
     <meta name="robots" content="index, follow" />
     <link rel="canonical" href="https://jac-os.pages.dev/" />
     <meta name="application-name" content="JACo's" />
-    <meta name="theme-color" content="#ff5500" />
-    <meta name="generator" content="JACos v0.6.0" />
+    <meta name="theme-color" content="#ff5500" id="jacos-theme-color" />
+    <meta name="generator" content="JACos v0.7.0" />
     <meta name="google-site-verification" content="VjVBGIwESy4WMuqPuNCmA_Bhda7oq6dWFXyXzCRHuZY" />
     <meta name="google-site-verification" content="f7e-IXQedseIFK1D5leKiqRt3tS4LKkBa3I-Dnx-7sk" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
@@ -52,16 +52,84 @@
       }
     </script>
     <script>
-      /* Hold the shell until the theme is on the root: the page used to paint
-         the default colours and re-tint afterwards. Cleared on the second
-         frame in main.tsx, with a timeout below as a failsafe. */
+      /*
+       * Hold the shell until the theme is on the root: the page used to paint
+       * the default colours and re-tint afterwards. Cleared on the second
+       * frame in main.tsx, with a timeout below as a failsafe.
+       *
+       * This script also paints the *accent*, not only light/dark. The tint
+       * used to arrive with the JS bundle — a whole network round trip after
+       * the page was already visible — so a refresh in a non-default theme
+       * flashed SoundCloud orange first. The colours are cached under the same
+       * keys src/lib/theme.ts writes (`jacos:theme-cache:mine` and
+       * `:user:<name>`), so they can be replayed here with no bundle at all.
+       */
       document.documentElement.setAttribute('data-booting', '');
       try {
         var pref = localStorage.getItem('jacos:theme');
         var dark = pref === 'dark' || (pref !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.dataset.theme = dark ? 'dark' : 'light';
         document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
-      } catch (e) { /* default light */ }
+
+        /* the same table as PROFILE_THEMES, accent only */
+        var SWATCH = {
+          default: '#ff5500', orange: '#ff7a00', sunset: '#ff5a7a', violet: '#9b6bff',
+          ocean: '#2fa8ff', forest: '#3ec98a', rose: '#e2559c', mono: '#8b8b8b'
+        };
+        /* the first path segment, unless it is one of ours */
+        var RESERVED = {
+          soundcloud: 1, user: 1, u: 1, playlist: 1, playlists: 1, resolve: 1, search: 1,
+          likes: 1, library: 1, recent: 1, 'recently-played': 1, 'most-played': 1, mostplayed: 1,
+          account: 1, signin: 1, public: 1, api: 1, assets: 1, static: 1, settings: 1, raw: 1,
+          download: 1, offline: 1, sitemap: 1, robots: 1, favicon: 1, og: 1, manifest: 1,
+          index: 1, help: 1, about: 1, upload: 1, notifications: 1, mod: 1, songs: 1,
+          changelog: 1, 'whats-new': 1, request: 1, hyped: 1
+        };
+        var first = (location.pathname.split('/').filter(Boolean)[0] || '').toLowerCase();
+        var scope = first && !RESERVED[first] ? 'user:' + first : 'mine';
+        var raw = localStorage.getItem('jacos:theme-cache:' + scope);
+        if (!raw) throw 0;
+        var cache = JSON.parse(raw);
+        var theme = cache && cache.theme;
+        var custom = cache && cache.custom;
+        var swatch = null;
+        if (theme === 'custom' && typeof custom === 'string' && /^#[0-9a-f]{6}$/i.test(custom)) swatch = custom.toLowerCase();
+        else if (theme && SWATCH[theme]) swatch = SWATCH[theme];
+        if (!swatch) throw 0;
+
+        var root = document.documentElement;
+        var base = dark ? '#0e0e11' : '#ffffff';
+        var mix = dark ? 10 : 4;
+        var surface = function (pct) { return 'color-mix(in srgb, ' + swatch + ' ' + pct + '%, ' + base + ')'; };
+        /* shade(): the same maths as src/lib/theme.ts */
+        var shade = function (hex, amount) {
+          var n = parseInt(hex.slice(1), 16);
+          var parts = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(function (c) {
+            var next = amount < 0 ? c * (1 + amount) : c + (255 - c) * amount;
+            return Math.max(0, Math.min(255, Math.round(next)));
+          });
+          return '#' + parts.map(function (c) { return ('0' + c.toString(16)).slice(-2); }).join('');
+        };
+        var lum = function (hex) {
+          var n = parseInt(hex.slice(1), 16);
+          var ch = function (v) { var c = v / 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+          return 0.2126 * ch((n >> 16) & 255) + 0.7152 * ch((n >> 8) & 255) + 0.0722 * ch(n & 255);
+        };
+        root.setAttribute('data-profile-theme', theme);
+        root.style.setProperty('--orange', swatch);
+        root.style.setProperty('--orange-hover', shade(swatch, dark ? 0.12 : -0.14));
+        root.style.setProperty('--orange-active', shade(swatch, dark ? 0.06 : -0.24));
+        root.style.setProperty('--orange-tint', dark ? 'color-mix(in srgb, ' + swatch + ' 22%, #000)' : 'color-mix(in srgb, ' + swatch + ' 12%, #fff)');
+        root.style.setProperty('--on-accent', lum(swatch) > 0.45 ? '#121212' : '#ffffff');
+        root.style.setProperty('--bg', surface(mix));
+        root.style.setProperty('--panel', surface(mix * 2));
+        root.style.setProperty('--panel-grey', surface(mix * 2.6));
+        root.style.setProperty('--field', surface(mix * 1.5));
+        root.style.setProperty('--selection', 'color-mix(in srgb, ' + swatch + ' 28%, ' + base + ')');
+        if (lum(swatch) > 0.82) root.style.setProperty('--text', dark ? '#f2f2f2' : '#121212');
+        var meta = document.getElementById('jacos-theme-color');
+        if (meta && swatch) meta.setAttribute('content', swatch);
+      } catch (e) { /* default light, default accent */ }
     </script>
     <meta property="og:title" content="JACo's — free, ad-free SoundCloud" />
     <meta property="og:description" content="The whole SoundCloud catalogue, free and ad-free, plus every song people uploaded to JACo's. Open source, no signup." />

@@ -43,6 +43,8 @@ export type Route =
   | { name: 'allsongs' }
   /** what changed, release by release: /changelog */
   | { name: 'changelog' }
+  /** everyone you have hyped: /hyped */
+  | { name: 'hyped' }
   /** the upload form */
   | { name: 'upload' }
   /** one unblock request, as its own page with the whole story on it */
@@ -60,7 +62,7 @@ export const RESERVED_FIRST = new Set([
   'recent', 'recently-played', 'most-played', 'mostplayed', 'account', 'signin', 'public', 'api', 'assets', 'static', 'settings', 'raw',
   'download', 'offline', 'sitemap', 'robots', 'favicon', 'og', 'manifest',
   'index', 'help', 'about', '_redirects', 'sw', 'workers', 'upload', 'notifications', 'mod', 'songs',
-  'changelog', 'whats-new', 'request',
+  'changelog', 'whats-new', 'request', 'hyped',
 ]);
 
 /** Username rules: no spaces, lowercase letters, digits and `_` only. */
@@ -96,6 +98,7 @@ export function parsePath(pathname: string): Route {
   }
   if (lower === 'signin') return { name: 'signin' };
   if ((lower === 'changelog' || lower === 'whats-new') && !rest[0]) return { name: 'changelog' };
+  if (lower === 'hyped' && !rest[0]) return { name: 'hyped' };
   if (lower === 'upload') return { name: 'upload' };
   // /request/<id> — the page an "unblock request" notification opens
   if (lower === 'request' && rest[0]) return { name: 'unblockrequest', id: rest[0] };

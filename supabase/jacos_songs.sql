@@ -1162,3 +1162,146 @@ grant execute on function public.jacos_unblock_request(uuid) to anon, authentica
  * the unblock's +10. It is 10, in total. The review function in Supabase carries
  * this fix (`v_fame := case when v_unblocks > 0 then 10 else 1 end`).
  */
+
+/* ==========================================================================
+   0.7.0
+   -------------------------------------------------------------------------- */
+
+/*
+ * The song card a shared link builds needs the id of the blocked track it
+ * stands in for, so the preview can show that song's real cover.
+ */
+create or replace function public.jacos_song(p_username text, p_slug text)
+returns jsonb language sql stable security definer set search_path = public
+as $fn$
+  select jsonb_build_object(
+    'id', u.id, 'username', u.username, 'title', u.title, 'slug', u.slug,
+    'description', u.description, 'audio_path', u.audio_path,
+    'duration_ms', u.duration_ms, 'artwork_url', u.artwork_url,
+    'plays', u.plays, 'created_at', u.created_at,
+    'likes', (select count(*) from public.jacos_song_likes l where l.upload_id = u.id),
+    'is_unblock', exists (select 1 from public.jacos_unblocks x where x.upload_id = u.id),
+    'unblock_track_id', (select x.sc_track_id from public.jacos_unblocks x
+                          where x.upload_id = u.id and x.sc_track_id is not null limit 1))
+    from public.jacos_uploads u
+   where u.username = lower(p_username) and u.slug = lower(p_slug) and u.status = 'approved'
+$fn$;
+
+/*
+ * Notifications: reading one, or all of them.
+ *
+ * The one-argument form is the one the app calls now (p_id null means "all");
+ * the zero-argument form is kept because 0.6.0 clients call it.
+ */
+create or replace function public.jacos_mark_notifications_read(p_id bigint default null)
+returns void language sql security definer set search_path = public
+as $fn$
+  update public.jacos_notifications set read = true
+   where user_id = auth.uid() and read = false
+     and (p_id is null or id = p_id)
+$fn$;
+grant execute on function public.jacos_mark_notifications_read(bigint) to authenticated;
+
+drop function if exists public.jacos_mark_notifications_read();
+create function public.jacos_mark_notifications_read()
+returns void language sql security definer set search_path = public
+as $fn$
+  update public.jacos_notifications set read = true
+   where user_id = auth.uid() and read = false
+$fn$;
+grant execute on function public.jacos_mark_notifications_read() to authenticated;
+
+/*
+ * Liking a song from a profile.
+ *
+ * Two bugs lived here. `jacos_toggle_song_like` flipped whatever the server
+ * thought, so a quick second press (or a retry after a slow response) landed
+ * back where it started. And `jacos_song_likes_of` only returned songs that
+ * somebody had liked, so a song with no likes came back with no entry at all and
+ * the heart's count fell back to zero on every refresh. Both are fixed: the
+ * toggle is told the state the press wants, and the tallies are asked for the
+ * exact slugs on screen.
+ */
+create or replace function public.jacos_toggle_song_like(
+  p_username text, p_slug text, p_liked boolean default null
+) returns jsonb
+language plpgsql security definer
+set search_path = public
+as $fn$
+declare
+  v_uid uuid := auth.uid();
+  v_id uuid;
+  v_liked boolean;
+  v_count integer;
+begin
+  if v_uid is null then raise exception 'not signed in' using errcode = '42501'; end if;
+  select id into v_id from public.jacos_uploads
+   where username = lower(p_username) and slug = lower(p_slug) and status = 'approved';
+  if v_id is null then raise exception 'no such song'; end if;
+
+  v_liked := coalesce(p_liked, not exists (
+    select 1 from public.jacos_song_likes where upload_id = v_id and user_id = v_uid));
+
+  if v_liked then
+    insert into public.jacos_song_likes (upload_id, user_id) values (v_id, v_uid)
+      on conflict do nothing;
+  else
+    delete from public.jacos_song_likes where upload_id = v_id and user_id = v_uid;
+  end if;
+
+  select count(*) into v_count from public.jacos_song_likes where upload_id = v_id;
+  return jsonb_build_object('liked', v_liked, 'likes', v_count);
+end;
+$fn$;
+grant execute on function public.jacos_toggle_song_like(text, text, boolean) to authenticated;
+
+create or replace function public.jacos_song_likes_of(p_username text, p_slugs text[] default null)
+returns jsonb language sql stable security definer set search_path = public
+as $fn$
+  select jsonb_build_object(
+    'likes', coalesce((
+      select jsonb_object_agg(x.slug, x.n)
+        from (select u.slug, count(l.user_id) as n
+                from public.jacos_uploads u
+                left join public.jacos_song_likes l on l.upload_id = u.id
+               where u.username = lower(p_username) and u.status = 'approved'
+                 and (p_slugs is null or u.slug = any (p_slugs))
+               group by u.slug) x), '{}'::jsonb),
+    'liked', coalesce((
+      select jsonb_agg(u.slug)
+        from public.jacos_uploads u
+        join public.jacos_song_likes l on l.upload_id = u.id
+       where u.username = lower(p_username) and u.status = 'approved'
+         and l.user_id = auth.uid()), '[]'::jsonb))
+$fn$;
+grant execute on function public.jacos_song_likes_of(text, text[]) to anon, authenticated;
+
+/*
+ * A fulfilled unblock request leaves the inbox.
+ *
+ * Once the song is live, the "someone asked for this to be unblocked"
+ * notification points at a page that is already finished, and they piled up.
+ * Rows whose link is a request that is now fulfilled are dropped from the feed;
+ * nothing is deleted, and every other kind is untouched.
+ */
+create or replace function public.jacos_my_notifications()
+returns jsonb language sql stable security definer set search_path = public
+as $fn$
+  select coalesce(
+    jsonb_agg(
+      jsonb_build_object(
+        'id', n.id, 'kind', n.kind, 'title', n.title, 'body', n.body,
+        'icon_url', n.icon_url, 'link', n.link, 'actor', n.actor,
+        'read', n.read, 'created_at', n.created_at)
+      order by n.created_at desc),
+    '[]'::jsonb)
+    from public.jacos_notifications n
+   where n.user_id = auth.uid()
+     and not (
+       n.kind in ('unblock_fulfilled', 'unblock_taken', 'unblock_request')
+       and exists (
+         select 1 from public.jacos_unblock_requests r
+          where r.status = 'fulfilled'
+            and n.link = '/request/' || r.id::text))
+$fn$;
+grant execute on function public.jacos_my_notifications() to authenticated;

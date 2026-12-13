@@ -148,6 +148,25 @@ export default function TrackMenu({
     }
   };
 
+  /** The SoundCloud page for this song, or nothing for one of our own uploads. */
+  const soundcloudHref = isJacos
+    ? (track as SCTrack & { original_link?: string | null }).original_link ?? null
+    : track.permalink_url ?? null;
+
+  const copySoundCloudLink = async () => {
+    setOpen(false);
+    if (!soundcloudHref) {
+      toast('This one is a JACo’s upload — there is no SoundCloud page for it.');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(soundcloudHref);
+      toast('SoundCloud link copied.');
+    } catch {
+      toast(soundcloudHref);
+    }
+  };
+
   const iconSize = size === 'bar' ? 17 : 15;
 
   return (
@@ -204,6 +223,10 @@ export default function TrackMenu({
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M8 2v8M4.5 7 8 10.5 11.5 7" strokeLinecap="round" strokeLinejoin="round"/><path d="M2.5 13h11" strokeLinecap="round"/></svg>
             Save as {speed !== 1 ? `${speed}× file` : 'MP3'}
           </button>
+          <button role="menuitem" onClick={() => void copySoundCloudLink()}>
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M5 4.2A3.6 3.6 0 0 1 8 2.6c1.7 0 3.1 1.1 3.1 2.5 0 .2 0 .3-.1.5.9.2 1.5.9 1.5 1.8 0 1-.9 1.8-2 1.8H5.2C3.9 9.2 3 8.4 3 7.2c0-1 .7-1.8 1.7-2" strokeLinecap="round" strokeLinejoin="round"/></svg>
+            Copy SoundCloud link
+          </button>
           <button role="menuitem" onClick={() => void copyLink()}>
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M6.5 9.5 9.5 6.5M7 4.5 8.4 3a2.5 2.5 0 0 1 3.5 3.5L10.5 8" strokeLinecap="round"/><path d="M9 11.5 7.6 13A2.5 2.5 0 0 1 4.1 9.5L5.5 8" strokeLinecap="round"/></svg>
             Copy link
@@ -234,6 +257,8 @@ export default function TrackMenu({
                     artist: track.user?.username ?? '',
                     link: soundcloudPageFor(track),
                     slug: track.permalink ?? null,
+                    // the picture the form offers as artwork for the upload
+                    artwork: track.artwork_url ?? null,
                   }),
                 );
               } catch {

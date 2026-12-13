@@ -7731,3 +7731,162 @@ html[data-booting] #root {
   body.has-player .app-main { padding-bottom: calc(132px + 58px + env(safe-area-inset-bottom)); }
   body:not(.has-player) .app-main { padding-bottom: calc(58px + env(safe-area-inset-bottom)); }
 }
+
+/* ==========================================================================
+   0.7.0
+   ========================================================================== */
+
+/* ---- the phone player, shorter, and out of the way ----------------------
+   It used to be three rows and ~124px tall, and the "Resume at 0:37" chip
+   added a fourth: on a small phone that is a third of the screen sitting on
+   top of whatever you were reading. Two rows now — artwork/title/like, then
+   the seek line — with the transport beside the artwork, and the whole thing
+   is 84px including the safe area. Everything a phone does not need has
+   already been moved into the ··· sheet above this block; this only re-lays
+   it out. */
+@media (max-width: 640px) {
+  :root { --playerbar-h: 84px; }
+  .pb-inner {
+    padding: 5px 10px 4px;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'art    track   ctrl'
+      'seek   seek    seek';
+    gap: 2px 10px;
+  }
+  .pb-art-btn { grid-area: art; }
+  .pb-art-btn img, .pb-art { width: 34px !important; height: 34px !important; border-radius: 6px; }
+  .pb-title { font-size: 12.5px; line-height: 1.2; }
+  .pb-artist { font-size: 10.5px; }
+  /* the transport sits to the right of the title instead of on its own row */
+  .pb-controls {
+    grid-area: ctrl;
+    justify-content: flex-end;
+    gap: 6px;
+    padding: 0;
+  }
+  .pb-controls .pb-icon { width: 30px; height: 30px; }
+  .pb-play { width: 32px; height: 32px; }
+  .pb-play svg { width: 13px; height: 13px; }
+  .pb-timeline { grid-area: seek; }
+  .pb-clock { font-size: 9px; }
+  .pb-seek { height: 14px; }
+  /* the ··· sheet is now bottom-right of the second row, not floating */
+  .pb-more { position: absolute; right: 8px; bottom: 18px; width: 28px; height: 28px; }
+  .pb-like-slot { grid-area: like; }
+  /* nothing may grow the bar back: an error or a resume note is one line */
+  .pb-resume { display: none; }
+  .pb-error {
+    grid-column: 1 / -1;
+    font-size: 10px;
+    line-height: 1.3;
+    padding: 1px 0 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  body.has-player .page { padding-bottom: calc(var(--playerbar-h) + var(--tabbar-h) + 28px); }
+  body.has-player .footer { padding-bottom: calc(var(--playerbar-h) + var(--tabbar-h) + 20px); }
+}
+/* an extremely short phone (landscape, or a 5s) still loses the seek row
+   rather than covering the page */
+@media (max-width: 640px) and (max-height: 480px) {
+  :root { --playerbar-h: 56px; }
+  .pb-timeline { display: none; }
+}
+
+/* ---- privacy: hidden sections say so instead of showing zeros ---------- */
+.stat-hidden {
+  display: inline-block;
+  color: var(--text-faint);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  cursor: help;
+}
+
+/* ---- Hyped: everyone you have hyped ------------------------------------ */
+.hype-people { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.hype-people li {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 14px; border: 1px solid var(--border-soft); border-radius: var(--radius-lg);
+  background: var(--panel);
+}
+.hype-people li > a {
+  display: flex; align-items: center; gap: 11px; min-width: 0;
+  color: var(--text); text-decoration: none;
+}
+.hype-people li > a:hover strong { color: var(--orange); }
+.hype-people img { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; flex: 0 0 44px; }
+.hype-person-mark {
+  width: 44px; height: 44px; flex: 0 0 44px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--orange-tint); color: var(--orange);
+  font-weight: 800; font-size: 17px;
+}
+.hype-people strong { display: block; font-size: 14.5px; font-weight: 800; }
+.hype-people small { display: block; font-size: 12px; color: var(--text-secondary); }
+.hype-since { font-size: 11.5px; color: var(--text-faint); white-space: nowrap; }
+.hype-people-page { margin-top: 4px; }
+
+/* ---- the blocked song's own picture is offered as artwork too ---------- */
+.liked-art-tile { position: relative; }
+.liked-art-tag {
+  position: absolute; left: 6px; bottom: 6px;
+  font-size: 9.5px; font-style: normal; font-weight: 800; letter-spacing: 0.02em;
+  padding: 2px 6px; border-radius: 999px;
+  background: var(--orange); color: var(--on-accent);
+}
+.liked-art-tile.is-blocked { outline: 2px solid var(--orange); outline-offset: -2px; }
+.upload-art-note { margin: 0 0 8px; }
+
+/* ---- one row of the notification inbox --------------------------------- */
+.notif-row-actions { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.notif-row-read {
+  border: 0; background: transparent; cursor: pointer;
+  font-size: 11.5px; font-weight: 700; color: var(--text-faint);
+  padding: 4px 6px; border-radius: 6px;
+}
+.notif-row-read:hover { color: var(--orange); background: var(--orange-tint); }
+.notif-row.is-unread { cursor: pointer; }
+
+/* ---- most played: rank column ------------------------------------------ */
+.most-played-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.most-played-rank { font-size: 12.5px; font-weight: 800; color: var(--text-faint); text-align: right; }
+.most-played-track { min-width: 0; }
+.most-played-count { font-size: 12px; font-weight: 800; color: var(--text-secondary); white-space: nowrap; padding-right: 6px; }
+@media (max-width: 640px) {
+  .most-played-row { grid-template-columns: 22px minmax(0, 1fr) auto; gap: 6px; }
+  .most-played-rank { font-size: 11px; }
+}
+
+/* ---- edit profile: autosave, so no Save button ------------------------- */
+.account-edit { padding: 0 18px 18px; }
+.edit-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 0 12px; }
+.edit-head h2 { margin: 0; font-size: 17px; font-weight: 800; letter-spacing: -0.01em; }
+.edit-status { font-size: 11.5px; font-weight: 700; color: var(--text-faint); white-space: nowrap; }
+.edit-status.is-saving { color: var(--orange); }
+.edit-sub { margin: 18px 0 4px; font-size: 13.5px; font-weight: 800; }
+.edit-note { margin: 0 0 10px; font-size: 12px; line-height: 1.5; color: var(--text-secondary); }
+.privacy-list { display: grid; gap: 2px; }
+.privacy-list.is-muted { opacity: .55; }
+.privacy-row {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 8px 0; cursor: pointer;
+}
+.privacy-row input { margin-top: 2px; flex: 0 0 auto; accent-color: var(--orange); }
+.privacy-row strong { display: block; font-size: 13px; font-weight: 700; }
+.privacy-row small { display: block; font-size: 11.5px; color: var(--text-secondary); line-height: 1.45; }
+.edit-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.lib-item-fallback {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 44px; height: 44px; flex: 0 0 44px; border-radius: 6px;
+  background: var(--panel-grey); color: var(--text-faint);
+  font-weight: 800; font-size: 15px;
+}
+
+/* ---- a notification with nothing left to open -------------------------- */
+.notif-row-done {
+  font-size: 11px; font-weight: 800; letter-spacing: 0.02em;
+  color: var(--text-faint); text-transform: uppercase;
+  padding: 4px 8px; border-radius: 999px; background: var(--panel-grey);
+}
