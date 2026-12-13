@@ -54,6 +54,18 @@ export default function ProfileSettingsSection() {
     return <p className="modal-help">Sign in to edit a public profile.</p>;
   }
 
+  /**
+   * Repaint the whole app with the colour just chosen.
+   *
+   * A theme is the app's, not the section's: picking one used to save and leave
+   * the page looking the same until you navigated, which read as "it did not
+   * work". This shows it immediately, everywhere.
+   */
+  const preview = (theme: ProfileTheme, custom?: string | null) => {
+    applyProfileTheme(theme, custom ?? null);
+    window.dispatchEvent(new CustomEvent('jacos:theme'));
+  };
+
   /** Save a `#rrggbb` as this account's custom profile colour. */
   const saveCustom = async (hex: string) => {
     if (!/^#[0-9a-f]{6}$/i.test(hex)) {
@@ -64,6 +76,7 @@ export default function ProfileSettingsSection() {
     try {
       await setProfileTheme('custom', hex.toLowerCase());
       setTheme('custom');
+      preview('custom', hex.toLowerCase());
       toast('Custom profile colour saved.');
     } catch {
       toast('Could not save the colour.');
@@ -150,6 +163,7 @@ export default function ProfileSettingsSection() {
                 return;
               }
               setTheme(t.id);
+              preview(t.id);
               setThemeBusy(true);
               void setProfileTheme(t.id)
                 .then(() => toast(t.id === 'default' ? 'Profile theme reset.' : `Profile theme: ${t.label}.`))

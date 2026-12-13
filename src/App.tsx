@@ -38,20 +38,71 @@ import NavRail from './components/NavRail';
 import TabBar from './components/TabBar';
 import { migrateLegacyLikes } from './lib/localLibrary';
 import AppErrorBoundary from './components/AppErrorBoundary';
-import { applyProfileTheme } from './lib/theme';
+import { applyProfileTheme, isProfileTheme, themeOwner, type ProfileTheme } from './lib/theme';
+import { getPublicProfile } from './lib/supabase';
+import { currentUsername, onAccountChange } from './lib/account';
+import { onLiveChange } from './lib/live';
 
 /**
- * A profile theme is worn on `/<user>` and nowhere else.
+ * Whose colours the app wears right now.
  *
- * The profile page applies it itself; this is the belt-and-braces half — every
- * navigation strips the tint first, so a profile you visited can never leave
- * your own pages wearing its colour.
+ * Your own theme is the app's theme: once you pick one, every page is painted
+ * in it — Home, Search, the player, everywhere. A profile is the one exception:
+ * on `/<someone>` you wear *their* colour for as long as you are there, and the
+ * moment you leave it your own comes back. Nothing is remembered about the visit.
  */
+const MY_THEME: { theme: ProfileTheme | null; custom: string | null } = { theme: null, custom: null };
+
+function paintMine(): void {
+  applyProfileTheme(MY_THEME.theme, MY_THEME.custom);
+}
+
+function loadMine(): void {
+  const me = currentUsername();
+  if (!me) {
+    MY_THEME.theme = null;
+    MY_THEME.custom = null;
+    applyProfileTheme(null);
+    return;
+  }
+  void getPublicProfile(me).then((p) => {
+    MY_THEME.theme = isProfileTheme(p?.theme) ? p.theme : null;
+    MY_THEME.custom = p?.theme_custom ?? null;
+    // only repaint if nobody's profile is on screen; that page owns the colours
+    if (!themeOwner()) paintMine();
+  });
+}
+
 function useProfileThemeScope(): void {
   const route = useRoute();
+  const viewing = route.name === 'account' ? (route as { username: string }).username : null;
+  const key = JSON.stringify(route);
+
+  // your theme, once per account — and again whenever you switch accounts
   useEffect(() => {
-    if (route.name !== 'account') applyProfileTheme(null);
-  }, [route]);
+    loadMine();
+    const off = onAccountChange(loadMine);
+    return () => {
+      off();
+    };
+  }, []);
+
+  // a live ping means someone else may have changed their profile colour
+  useEffect(() => onLiveChange(() => loadMine()), []);
+
+  // off a profile means back to your own colours; onto one, AccountPage paints
+  useEffect(() => {
+    if (viewing) return;
+    paintMine();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, viewing]);
+
+  // a light/dark switch rebuilds the palette, so the tint has to be re-applied
+  useEffect(() => {
+    const onChange = () => paintMine();
+    window.addEventListener('jacos:theme', onChange);
+    return () => window.removeEventListener('jacos:theme', onChange);
+  }, []);
 }
 
 function Routed() {

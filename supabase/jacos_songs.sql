@@ -1019,3 +1019,33 @@ as $fn$
      and exists (select 1 from public.jacos_profiles p where p.user_id = auth.uid() and p.username = 'buffer')
 $fn$;
 grant execute on function public.jacos_pending_uploads() to authenticated;
+
+/* Who wants to hear when a request lands. Saying yes is the same as caring:
+   you get notified, and you hype whoever delivered the file. */
+create table if not exists public.jacos_unblock_watches (
+  request_id uuid not null references public.jacos_unblock_requests(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (request_id, user_id)
+);
+
+/*
+ * THE BUG this fixed: tables created by a migration without their grants make
+ * the SECURITY DEFINER functions that touch them fail halfway through. Asking
+ * for an unblock committed the request row, then died writing the
+ * notifications — so the asker saw "sent" and nobody was ever told. Every new
+ * table now grants explicitly, and default privileges cover the next ones.
+ */
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant select on all tables in schema public to anon;
+grant usage, select, update on all sequences in schema public to authenticated;
+alter default privileges in schema public grant select, insert, update, delete on tables to authenticated;
+alter default privileges in schema public grant select on tables to anon;
+alter default privileges in schema public grant usage, select on sequences to authenticated;
+
+/* Reads/writes for the blocked-song loop:
+ *   jacos_unblock_state(track)        → {status, you_requested, watching, requester}
+ *   jacos_watch_unblock(track, bool)  → {ok, watching}
+ * Bodies live in Supabase; mirrored on apply.
+ */
