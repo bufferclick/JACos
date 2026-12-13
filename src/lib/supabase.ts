@@ -134,6 +134,17 @@ async function authFetch(path: string, body: Record<string, unknown>, token?: st
 
 function friendlyAuthError(msg: string): string {
   if (/invalid login credentials/i.test(msg)) return 'Wrong username or password.';
+  /*
+   * The auth layer validates its email field, not our username. A two-character
+   * name (``pc``, the hidden `%%xx%%` signup) becomes `pc@users.jacos.local`, and
+   * GoTrue answers "Username is too short" — a rule about *its* field that has
+   * nothing to do with the account. Signing in used to print it verbatim next to
+   * the password box, after it had already worked, which read as nonsense.
+   */
+  if (/too short|invalid format|should be at least/i.test(msg) && /@users\.jacos\.local/i.test(msg)) {
+    return 'That sign-in was rejected by the auth server — check the name and password.';
+  }
+  if (/too short/i.test(msg)) return 'That password is too short.';
   if (/email not confirmed/i.test(msg)) return 'That account is not confirmed yet — ask the site owner to enable auto-confirm.';
   if (/user already registered|already been registered/i.test(msg)) return 'That username is taken.';
   if (/password.*(6|characters)/i.test(msg)) return 'Passwords need at least 6 characters.';
@@ -235,14 +246,28 @@ export async function signUp(username: string, password: string): Promise<Sessio
 }
 
 export async function signIn(username: string, password: string): Promise<Session> {
-  const { username: u } = unwrapShortUsername(username);
+  /*
+   * Signing in never applies the username *rules* — only its normalisation.
+   *
+   * `usernameProblem` is a signup gate (3–20 characters). Running it here meant
+   * an existing two-character account (`pc`, or one created with the hidden
+   * `%%xx%%` form) authenticated fine and was then told "that username is too
+   * short", which threw away the session it had just received. The password
+   * decided, so let the password decide.
+   */
+  const u = unwrapShortUsername(username).username || normalizeUsername(username);
   const email = `${u}@users.jacos.local`;
   const data = await authFetch('/token?grant_type=password', { email, password });
   const next = toSession(data);
   persist(next);
   // Make sure the identity has a profile row. This is idempotent and scoped to
-  // the signed-in user, so it can never invent a second identity.
-  await claimUsername(u);
+  // the signed-in user, so it can never invent a second identity — and it must
+  // not fail the sign-in just because the name predates a rule.
+  try {
+    await claimUsernameRaw(u);
+  } catch {
+    /* the session is good; a missing profile row is repaired on the next call */
+  }
   return next;
 }
 
@@ -267,7 +292,22 @@ export async function adoptRefreshToken(refreshToken: string): Promise<boolean> 
   if (!refreshToken) return false;
   try {
     const data = await authFetch('/token?grant_type=refresh_token', { refresh_token: refreshToken });
-    persist(toSession(data));
+    const next = toSession(data);
+    persist(next);
+    /*
+     * Remember the rotation.
+     *
+     * A refresh token is single-use: the response above carries a new one, and
+     * the one stored for this account is dead from that moment. Without writing
+     * the new one back, the *first* switch works and every switch after it fails
+     * with "the saved sign-in has expired" — a password in, and then the same
+     * message again next time. That is the bug, exactly.
+     */
+    const who = next.user.username;
+    if (who) {
+      const { rememberAccount } = await import('./account');
+      rememberAccount(who);
+    }
     return true;
   } catch {
     return false;
@@ -331,6 +371,12 @@ export interface RemoteProfile {
   hypes_of?: number;
   /** this account runs the site; the badge is the only thing the client uses */
   is_site_owner?: boolean;
+  /** a label the owner gave the account, e.g. "Buffer's Personal Account" */
+  badge?: string | null;
+  /** approved uploads, whether or not the song shelf is hidden */
+  upload_count?: number;
+  /** the song shelf is hidden from everybody else */
+  hide_songs?: boolean;
   /** approved JACo's uploads */
   song_count?: number;
   /** the owner hid these from everybody else; the server already zeroed them */
@@ -444,9 +490,22 @@ async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
  * and its own name is offered as free. Errors propagate.
  */
 export async function claimUsername(username: string): Promise<void> {
-  const { username: u } = unwrapShortUsername(username);
-  const problem = usernameProblem(username);
-  if (problem) throw new Error(problem);
+  const { username: u, short } = unwrapShortUsername(username);
+  // `%%xx%%` is the one way through the three-character rule
+  if (!short) {
+    const problem = usernameProblem(username);
+    if (problem) throw new Error(problem);
+  }
+  await claimUsernameRaw(u);
+}
+
+/**
+ * The claim, without the client-side signup rules.
+ *
+ * Used by sign-in (where the rules are irrelevant — the account already exists)
+ * and by the account switcher. The server still enforces the real constraint.
+ */
+export async function claimUsernameRaw(u: string): Promise<void> {
   await rpc('jacos_claim_username', { p_username: u });
 }
 
@@ -478,6 +537,7 @@ export async function updateProfile(patch: {
   hide_likes?: boolean;
   hide_playlists?: boolean;
   hide_fame?: boolean;
+  hide_songs?: boolean;
 }): Promise<void> {
   await rpc('jacos_update_profile', {
     p_display_name: patch.display_name ?? null,
@@ -487,6 +547,7 @@ export async function updateProfile(patch: {
     p_hide_likes: patch.hide_likes ?? null,
     p_hide_playlists: patch.hide_playlists ?? null,
     p_hide_fame: patch.hide_fame ?? null,
+    p_hide_songs: patch.hide_songs ?? null,
   });
 }
 
@@ -499,6 +560,8 @@ export interface MeRow {
   display_name: string | null;
   jaco_id: number | null;
   is_site_owner: boolean;
+  /** a label the owner gave this account, if any */
+  badge?: string | null;
   username_changed_at: string | null;
   can_change_username_in: number;
 }
@@ -564,6 +627,33 @@ export async function recordRemotePlay(track: {
     await rpc('jacos_record_play', { p_track: track });
   } catch {
     /* offline / logged out — the local history already has it */
+  }
+}
+
+/**
+ * Forget a track's plays on the account as well as in this browser.
+ *
+ * The local count and the server's `track_plays` / `top_tracks` are two halves
+ * of the same number — the profile reads the server. Removing a row on Most
+ * played only touched the browser, so the song stayed on the profile, which is
+ * exactly what "I removed it and it is still there" looks like.
+ */
+export async function forgetRemotePlay(trackId: number | string): Promise<number> {
+  if (!session) return 0;
+  try {
+    return await rpc<number>('jacos_forget_play', { p_track_id: String(trackId) });
+  } catch {
+    return 0;
+  }
+}
+
+/** Wipe the account's play counter (Clear history). */
+export async function clearRemotePlays(): Promise<void> {
+  if (!session) return;
+  try {
+    await rpc('jacos_clear_plays', {});
+  } catch {
+    /* offline: the browser is cleared, the server catches up on the next play */
   }
 }
 

@@ -118,7 +118,8 @@ export default function IdentityPanel() {
         </div>
         {me?.is_site_owner && (
           <p className="modal-help" style={{ marginTop: 8 }}>
-            <OwnerBadge /> This account runs the site. The badge follows the account, not the username.
+            <OwnerBadge label={me.badge} /> This account runs the site. The badge follows the account, not the
+            username.
           </p>
         )}
       </section>

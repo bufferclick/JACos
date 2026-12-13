@@ -1617,3 +1617,118 @@ $fn$;
 alter table public.jacos_profiles drop constraint if exists jacos_profiles_username_shape;
 alter table public.jacos_profiles add constraint jacos_profiles_username_shape
   check (username ~ '^[a-z0-9][a-z0-9_]{1,19}$');
+
+/* ==========================================================================
+   0.9.0
+   ========================================================================== */
+
+/*
+ * Badges, and a second owner.
+ *
+ * `is_site_owner` is the permission; `badge` is the label. Keeping them apart
+ * is what lets the personal account hold the same powers without being
+ * introduced to visitors as *the* site owner.
+ *
+ * Applied once, by hand, to the live project:
+ *   update public.jacos_profiles
+ *      set is_site_owner = true,
+ *          badge = 'Buffer''s Personal Account'
+ *    where jaco_id = 1031;
+ */
+alter table public.jacos_profiles add column if not exists badge text;
+alter table public.jacos_profiles drop constraint if exists jacos_profiles_badge_len;
+alter table public.jacos_profiles add constraint jacos_profiles_badge_len
+  check (badge is null or length(badge) between 2 and 32);
+
+/* one more thing a profile may choose to hide */
+alter table public.jacos_profiles add column if not exists hide_songs boolean not null default false;
+
+/*
+ * Hypes and Following are never private. There is deliberately no hide_hypes
+ * column: the pair is the public record of who wants to hear what, and a
+ * "hide who hyped me" switch would make the site's own history unreadable.
+ */
+
+create or replace function public.jacos_update_profile(
+  p_display_name text, p_bio text, p_is_public boolean,
+  p_hide_plays boolean, p_hide_likes boolean, p_hide_playlists boolean,
+  p_hide_fame boolean, p_hide_songs boolean default null)
+returns void language plpgsql security definer set search_path = public
+as $fn$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then raise exception 'not signed in' using errcode = '42501'; end if;
+  update public.jacos_profiles
+     set display_name   = coalesce(p_display_name, display_name),
+         bio            = coalesce(p_bio, bio),
+         is_public      = coalesce(p_is_public, is_public),
+         hide_plays     = coalesce(p_hide_plays, hide_plays),
+         hide_likes     = coalesce(p_hide_likes, hide_likes),
+         hide_playlists = coalesce(p_hide_playlists, hide_playlists),
+         hide_fame      = coalesce(p_hide_fame, hide_fame),
+         hide_songs     = coalesce(p_hide_songs, hide_songs),
+         updated_at     = now()
+   where user_id = v_uid;
+end;
+$fn$;
+grant execute on function public.jacos_update_profile(text, text, boolean, boolean, boolean, boolean, boolean, boolean) to authenticated;
+
+/*
+ * Forgetting a play.
+ *
+ * The profile's play counter and Most played list live on the server; the
+ * browser keeps its own copy for offline use. Removing a row only cleared the
+ * browser, so the song stayed on the profile — "I removed it and it is still
+ * there". These two are the server half.
+ */
+create or replace function public.jacos_forget_play(p_track_id text)
+returns integer language plpgsql security definer set search_path = public
+as $fn$
+declare
+  v_uid    uuid := auth.uid();
+  v_id     text := trim(p_track_id);
+  v_counts jsonb;
+  v_top    jsonb;
+  v_gone   bigint := 0;
+begin
+  if v_uid is null or v_id = '' then return 0; end if;
+
+  select coalesce(track_plays, '{}'::jsonb), coalesce(top_tracks, '[]'::jsonb)
+    into v_counts, v_top
+    from public.jacos_profiles where user_id = v_uid;
+
+  v_gone := coalesce((v_counts->>v_id)::bigint, 0);
+  v_counts := v_counts - v_id;
+
+  v_top := coalesce((
+    select jsonb_agg(card order by (card->>'plays')::bigint desc, (card->>'id') asc)
+      from jsonb_array_elements(v_top) card
+     where (card->>'id') is distinct from v_id
+  ), '[]'::jsonb);
+
+  update public.jacos_profiles
+     set plays = greatest(0, plays - v_gone),
+         track_plays = v_counts,
+         top_tracks = v_top,
+         updated_at = now()
+   where user_id = v_uid;
+
+  return v_gone::int;
+end;
+$fn$;
+grant execute on function public.jacos_forget_play(text) to authenticated;
+
+create or replace function public.jacos_clear_plays()
+returns void language plpgsql security definer set search_path = public
+as $fn$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then raise exception 'not signed in' using errcode = '42501'; end if;
+  update public.jacos_profiles
+     set plays = 0, track_plays = '{}'::jsonb, top_tracks = '[]'::jsonb, updated_at = now()
+   where user_id = v_uid;
+end;
+$fn$;
+grant execute on function public.jacos_clear_plays() to authenticated;
