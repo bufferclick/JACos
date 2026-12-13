@@ -147,6 +147,7 @@ let ownTheme: { theme: ProfileTheme | null; custom: string | null } = { theme: n
 
 export function setOwnTheme(theme: ProfileTheme | null, custom?: string | null): void {
   ownTheme = { theme: theme ?? null, custom: custom ?? null };
+  rememberOwnTheme(ownTheme.theme, ownTheme.custom);
   if (!owner) applyProfileTheme(ownTheme.theme, ownTheme.custom);
 }
 
@@ -221,6 +222,7 @@ function paintProfileTheme(theme: ProfileTheme | null, custom?: string | null): 
   }
 
   lastPaint = { theme, custom: custom ?? null };
+  cacheTheme(owner ? `user:${owner.toLowerCase()}` : 'mine', theme, custom ?? null);
 
   /*
    * A theme is the whole app, not a highlight.
@@ -258,4 +260,73 @@ function paintProfileTheme(theme: ProfileTheme | null, custom?: string | null): 
   if (luminance(picked.swatch) > 0.82) {
     root.style.setProperty('--text', dark ? '#f2f2f2' : '#121212');
   }
+}
+
+/* -------------------------------------------------------------------------- */
+/* First paint                                                                */
+/* -------------------------------------------------------------------------- */
+
+/** Where the last known tint for a person is kept, so a refresh can start in it. */
+const CACHE_KEY = 'jacos:theme-cache';
+
+/**
+ * Remember a tint so the *next* load can paint it before React exists.
+ * Keyed by whoever owns the colours (`__mine` for your own account), so
+ * switching accounts never wears the other person's colour.
+ */
+function cacheTheme(scope: string, theme: ProfileTheme | null, custom: string | null): void {
+  try {
+    if (!theme) return;
+    else localStorage.setItem(`${CACHE_KEY}:${scope}`, JSON.stringify({ theme, custom }));
+  } catch {
+    /* private mode — the tint simply arrives a moment later */
+  }
+}
+
+function readCachedTheme(scope: string): { theme: ProfileTheme; custom: string | null } | null {
+  try {
+    const raw = localStorage.getItem(`${CACHE_KEY}:${scope}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { theme?: unknown; custom?: unknown };
+    if (!isProfileTheme(parsed.theme)) return null;
+    return { theme: parsed.theme, custom: typeof parsed.custom === 'string' ? parsed.custom : null };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Paint the app in the theme this browser last saw — synchronously, before the
+ * first frame. A refresh therefore never shows the default colours first.
+ */
+export function paintStoredTheme(username?: string | null): void {
+  const cached = readCachedTheme(username ? `user:${username.toLowerCase()}` : 'mine');
+  if (cached) applyProfileTheme(cached.theme, cached.custom);
+}
+
+/**
+ * Visiting a profile: paint the colour that profile had last time before its
+ * row is fetched, so a profile does not flash the visitor's colours first.
+ * The fetch corrects it if the owner changed their theme since.
+ */
+export function paintStoredProfileTheme(username: string): void {
+  paintStoredTheme(username);
+}
+
+/** The account's tint changed: repaint, and remember it for the next boot. */
+export function rememberOwnTheme(theme: ProfileTheme | null, custom?: string | null): void {
+  cacheTheme('mine', theme, custom ?? null);
+}
+
+/**
+ * Hold the app back until the theme is on the root.
+ *
+ * `data-booting` hides the shell for the handful of milliseconds before the
+ * first paint; `revealApp` removes it. If anything goes wrong the CSS fallback
+ * reveals it anyway (see styles: the attribute is time-limited by an animation),
+ * so this can never leave a blank page.
+ */
+export function revealApp(): void {
+  const root = document.documentElement;
+  root.removeAttribute('data-booting');
 }

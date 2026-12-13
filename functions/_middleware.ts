@@ -151,7 +151,7 @@ async function describe(env: Env, url: URL): Promise<Meta | null> {
       return {
         title: `${song.title} by ${song.username} — ${SITE}`,
         description: song.description?.trim() || `A song uploaded to JACo's by ${song.username}.`,
-        image: bigArtwork(song.artwork_url) ?? `${origin}/og.png`,
+        image: bigArtwork(song.artwork_url) ?? fallbackImage(url),
         url: url.toString(),
         type: 'music.song',
         audio: null,
@@ -173,7 +173,7 @@ async function describe(env: Env, url: URL): Promise<Meta | null> {
         description:
           profile.bio?.trim() ||
           `${profile.song_count ?? 0} song${profile.song_count === 1 ? '' : 's'} on JACo's · ${profile.fame ?? 0} fame · ${profile.plays ?? 0} plays.`,
-        image: bigArtwork(profile.pfp_track?.artwork_url) ?? `${origin}/og.png`,
+        image: bigArtwork(profile.pfp_track?.artwork_url) ?? fallbackImage(url),
         url: url.toString(),
         type: 'profile',
         extra: [
@@ -217,7 +217,7 @@ function trackMeta(track: SoundCloudTrack, url: URL): Meta {
     description:
       (track.description ?? '').trim().slice(0, 180) ||
       `Play ${track.title} by ${artist}${duration ? ` (${duration})` : ''} on JACo's — free and ad-free.`,
-    image: bigArtwork(track.artwork_url) ?? `${url.origin}/og.png`,
+    image: bigArtwork(track.artwork_url) ?? fallbackImage(url),
     url: url.toString(),
     type: 'music.song',
     extra: [
@@ -234,7 +234,7 @@ function userMeta(user: SoundCloudUser, url: URL): Meta {
     description:
       (user.description ?? '').trim().slice(0, 180) ||
       `${user.track_count ?? 0} track${user.track_count === 1 ? '' : 's'} · ${user.followers_count ?? 0} follower${user.followers_count === 1 ? '' : 's'} — streamed here, ad-free.`,
-    image: bigArtwork(user.avatar_url) ?? `${url.origin}/og.png`,
+    image: bigArtwork(user.avatar_url) ?? fallbackImage(url),
     url: url.toString(),
     type: 'profile',
     extra: [['og:site_name', SITE]],
@@ -306,7 +306,7 @@ function siteMeta(url: URL): Meta {
   return {
     title: "JACo's Soundcloud — free, ad-free SoundCloud",
     description:
-      'Search the whole SoundCloud catalog, stream tracks and playlists, and hear what everyone uploaded to JACo\'s. Free, ad-free and open source.',
+      "The whole SoundCloud catalogue, free and ad-free, plus every song people uploaded to JACo's. Open source, no signup.",
     image: `${url.origin}/og.png`,
     url: url.toString(),
     type: 'website',
@@ -315,6 +315,14 @@ function siteMeta(url: URL): Meta {
       ['twitter:card', 'summary_large_image'],
     ],
   };
+}
+
+/**
+ * A song or a profile with no artwork still needs *an* image, and a plain link
+ * card is exactly what looked bad. The chromatic logo is the fallback.
+ */
+function fallbackImage(url: URL): string {
+  return `${url.origin}/og.png`;
 }
 
 function inject(html: string, meta: Meta): string {
@@ -327,7 +335,15 @@ function inject(html: string, meta: Meta): string {
     ['twitter:card', 'summary_large_image'],
     ['twitter:title', meta.title],
     ['twitter:description', meta.description],
-    ...(meta.image ? ([['og:image', meta.image], ['twitter:image', meta.image]] as [string, string][]) : []),
+    ...(meta.image
+      ? ([
+          ['og:image', meta.image],
+          ['og:image:width', '1200'],
+          ['og:image:height', '630'],
+          ['og:image:alt', meta.title],
+          ['twitter:image', meta.image],
+        ] as [string, string][])
+      : []),
     ...(meta.extra ?? []),
   ];
 

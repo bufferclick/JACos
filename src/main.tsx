@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/inter';
 import './styles.css';
 import App from './App';
-import { applyTheme, getThemePref, watchSystemTheme } from './lib/theme';
+import { applyTheme, getThemePref, paintStoredProfileTheme, paintStoredTheme, revealApp, watchSystemTheme } from './lib/theme';
 
 // Legacy hash URLs (/#/likes) become real paths (/likes) once, silently, so
 // old shared links keep working — and nothing ever writes a `#` again.
@@ -43,8 +43,36 @@ if (window.location.hash.startsWith('#/')) {
   window.history.replaceState(null, '', window.location.pathname || '/');
 }
 
-// Theme: apply before first paint to avoid a flash of the wrong theme.
+/*
+ * Theme first, paint second.
+ *
+ * The mode was always applied here, but the *tint* was not: it arrived with the
+ * signed-in profile some hundreds of milliseconds later, so a refresh visibly
+ * loaded the default colours and then changed. Two things fix that order —
+ * the root is hidden until the theme exists (`data-booting`, removed on the
+ * second frame), and the stored tint is repainted synchronously from the last
+ * profile we saw, before anything is drawn.
+ */
 applyTheme(getThemePref());
+/*
+ * Which tint to start in: the profile in the address bar if it is one (a shared
+ * link opens in the owner's colours, not yours), otherwise your own. Both are
+ * cached locally, so this costs nothing and happens before the first frame.
+ */
+try {
+  const first = (window.location.pathname.split('/').filter(Boolean)[0] ?? '').toLowerCase();
+  const RESERVED = new Set([
+    'soundcloud', 'user', 'u', 'playlist', 'playlists', 'resolve', 'search', 'likes', 'library',
+    'recent', 'recently-played', 'most-played', 'mostplayed', 'account', 'signin', 'public', 'api',
+    'assets', 'static', 'settings', 'raw', 'download', 'offline', 'sitemap', 'robots', 'favicon',
+    'og', 'manifest', 'index', 'help', 'about', 'upload', 'notifications', 'mod', 'songs',
+    'changelog', 'whats-new',
+  ]);
+  if (first && !RESERVED.has(first)) paintStoredProfileTheme(first);
+  else paintStoredTheme();
+} catch {
+  paintStoredTheme();
+}
 watchSystemTheme();
 
 installLinkInterceptor();
@@ -74,8 +102,12 @@ try {
       <App />
     </StrictMode>,
   );
+  // two frames: one for React's commit, one for the browser to style it, so the
+  // first thing painted is already the finished theme
+  requestAnimationFrame(() => requestAnimationFrame(revealApp));
 } catch (err) {
   bootFailed(err);
+  revealApp();
 }
 
 // A throw during the first render escapes the try above (React schedules it).

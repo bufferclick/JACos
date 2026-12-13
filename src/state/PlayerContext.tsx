@@ -1165,13 +1165,18 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       currentTrackRef.current = track;
       setDuration(Number.isFinite(entry.duration) && entry.duration > 0 ? entry.duration : (track.duration || 0) / 1000);
       setStatus('paused');
-      // The playhead is put back **now**, not on the next press: after a
-      // refresh the bar must already read 0:43 and the slider must already sit
-      // at 0:43. `startAt` only recorded where to jump *if* playback started,
-      // which is why a restored session looked like it had forgotten.
-      const at = 0;
-      setResumedFrom(null);
-      setPendingStart(null);
+      /*
+       * A refresh puts you back exactly where you were: same song, same
+       * second, paused, with "Resume at 0:43" and one press to continue.
+       *
+       * This is the *only* place a saved position is used. Pressing a song
+       * anywhere in the app always starts it at 0:00 — that was the other
+       * complaint ("it remembered where I was when I pressed play") — because a
+       * fresh press clears the saved spot on its way through `loadAndPlay`.
+       */
+      const at = Math.max(0, entry.position);
+      setResumedFrom(at > 0 ? at : null);
+      setPendingStart(at > 0 ? at : null);
       setQueue([track]);
       setIndex(0);
       setSource({ type: 'single', id: track.id, title: 'Resumed' });

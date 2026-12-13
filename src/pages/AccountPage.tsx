@@ -657,10 +657,24 @@ export default function AccountPage({ username }: { username: string }) {
                 <ul className="fame-list">
                   {fameRows.map((row, i) => (
                     <li key={`${row.at}-${i}`}>
-                      <span className={`fame-amount${row.amount >= 10 ? ' is-big' : ''}`}>+{row.amount}</span>
+                      <span className={`fame-amount${row.amount >= 10 ? ' is-big' : ''}`} aria-label={`plus ${row.amount} fame`}>
+                        +{row.amount}
+                      </span>
                       <span className="fame-reason">
-                        {fameReasonText(row.reason)}
-                        {row.detail && <small>{row.detail}</small>}
+                        <strong>{fameReasonText(row.reason)}</strong>
+                        {row.detail && (
+                          <small>
+                            {(() => {
+                              const d = fameDetail(row.detail);
+                              if (!d.href) return d.title;
+                              return (
+                                <>
+                                  {d.title} — <a href={d.href}>{d.path}</a>
+                                </>
+                              );
+                            })()}
+                          </small>
+                        )}
                       </span>
                       <time dateTime={row.at} title={new Date(row.at).toLocaleString()}>
                         {relativeDay(row.at)}
@@ -864,12 +878,26 @@ function CardUnblocks({ track }: { track: { id: number | string; title: string; 
 function fameReasonText(reason: string): string {
   switch (reason) {
     case 'unblock':
-      return 'Uploaded an unblock of a blocked song';
+      return 'Unblocked a blocked song';
     case 'song':
-      return 'Uploaded an accepted song to JACo’s';
+      return 'Uploaded a song';
     default:
-      return reason.replace(/_/g, ' ');
+      return reason.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
   }
+}
+
+/**
+ * The stored detail is `"<title> — /<user>/<slug>"`, which ran together with the
+ * reason above it. Split it so the title reads as a title and the path as a
+ * link, instead of one wrapped blob of text.
+ */
+function fameDetail(detail: string): { title: string; href: string | null; path: string | null } {
+  const at = detail.lastIndexOf(' — /');
+  if (at === -1) return { title: detail.trim(), href: null, path: null };
+  const title = detail.slice(0, at).trim();
+  const path = detail.slice(at + 3).trim();
+  const href = /^\/[^\s]+\/[^\s]+$/.test(path) ? path.replace(/\s*\(.*\)$/, '') : null;
+  return { title, href, path };
 }
 
 function relativeDay(iso: string): string {

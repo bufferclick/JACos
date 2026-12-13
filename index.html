@@ -16,7 +16,7 @@
     <link rel="canonical" href="https://jac-os.pages.dev/" />
     <meta name="application-name" content="JACo's" />
     <meta name="theme-color" content="#ff5500" />
-    <meta name="generator" content="JACos v0.5.1" />
+    <meta name="generator" content="JACos v0.5.2" />
     <meta name="google-site-verification" content="VjVBGIwESy4WMuqPuNCmA_Bhda7oq6dWFXyXzCRHuZY" />
     <meta name="google-site-verification" content="f7e-IXQedseIFK1D5leKiqRt3tS4LKkBa3I-Dnx-7sk" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
@@ -52,6 +52,10 @@
       }
     </script>
     <script>
+      /* Hold the shell until the theme is on the root: the page used to paint
+         the default colours and re-tint afterwards. Cleared on the second
+         frame in main.tsx, with a timeout below as a failsafe. */
+      document.documentElement.setAttribute('data-booting', '');
       try {
         var pref = localStorage.getItem('jacos:theme');
         var dark = pref === 'dark' || (pref !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
@@ -59,20 +63,28 @@
         document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
       } catch (e) { /* default light */ }
     </script>
-    <meta property="og:title" content="JACo's — Free, Ad-Free SoundCloud (Open Source)" />
-    <meta property="og:description" content="Search the full SoundCloud catalog and stream tracks, playlists and people — free, ad-free and open source. Made by Buffer." />
+    <meta property="og:title" content="JACo's — free, ad-free SoundCloud" />
+    <meta property="og:description" content="The whole SoundCloud catalogue, free and ad-free, plus every song people uploaded to JACo's. Open source, no signup." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://jac-os.pages.dev/" />
     <meta property="og:image" content="https://jac-os.pages.dev/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="JACo's Soundcloud" />
     <meta property="og:site_name" content="JACo's Soundcloud" />
     <meta property="og:locale" content="en_US" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="JACo's — Free, Ad-Free SoundCloud" />
-    <meta name="twitter:description" content="Open source, ad-free SoundCloud in your browser. Search everything, stream anything, listen anywhere." />
+    <meta name="twitter:title" content="JACo's — free, ad-free SoundCloud" />
+    <meta name="twitter:description" content="The whole SoundCloud catalogue, free and ad-free, plus every song people uploaded to JACo's." />
     <meta name="twitter:image" content="https://jac-os.pages.dev/og.png" />
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      setTimeout(function () {
+        try { document.documentElement.removeAttribute('data-booting'); } catch (e) {}
+      }, 1200);
+    </script>
     <noscript>
       <p style="font-family: Helvetica, Arial, sans-serif; padding: 2rem; text-align: center">
         JACo's Soundcloud is a client-side app. Enable JavaScript to browse and play SoundCloud playlists.
