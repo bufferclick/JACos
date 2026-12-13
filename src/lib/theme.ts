@@ -66,6 +66,7 @@ export function watchSystemTheme(): () => void {
  * rest of the app.
  */
 export type ProfileTheme =
+  | 'custom'
   | 'default'
   | 'orange'
   | 'sunset'
@@ -76,6 +77,7 @@ export type ProfileTheme =
   | 'mono';
 
 export const PROFILE_THEMES: { id: ProfileTheme; label: string; swatch: string; deep: string }[] = [
+  { id: 'custom', label: 'Custom…', swatch: '#7c5cff', deep: '#5a3ce0' },
   { id: 'default', label: 'Default', swatch: '#ff5500', deep: '#e64d00' },
   { id: 'orange', label: 'Inferno', swatch: '#ff7a00', deep: '#e05600' },
   { id: 'sunset', label: 'Sunset', swatch: '#ff5a7a', deep: '#d6415f' },
@@ -96,9 +98,32 @@ export function isProfileTheme(v: unknown): v is ProfileTheme {
  * Only the accent variables change, so every surface that already reads
  * `--orange` follows without a second theme system.
  */
-export function applyProfileTheme(theme: ProfileTheme | null): void {
+/** Darken a #rrggbb colour — used for the hover/active accent of a custom theme. */
+export function shade(hex: string, amount = -0.16): string {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return hex;
+  const n = parseInt(m[1], 16);
+  const parts = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((c) => {
+    const next = amount < 0 ? c * (1 + amount) : c + (255 - c) * amount;
+    return Math.max(0, Math.min(255, Math.round(next)));
+  });
+  return `#${parts.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
+}
+
+/**
+ * Paint a profile's colours — a named theme, a custom hex, or nothing.
+ *
+ * `custom` is the colour picked from the wheel; it is saved on the profile and
+ * travels with the page, so a visitor sees your colour the moment they land.
+ */
+export function applyProfileTheme(theme: ProfileTheme | null, custom?: string | null): void {
   const root = document.documentElement;
-  const picked = theme && theme !== 'default' ? PROFILE_THEMES.find((t) => t.id === theme) : null;
+  const picked =
+    theme === 'custom' && custom && /^#[0-9a-f]{6}$/i.test(custom)
+      ? { id: 'custom' as ProfileTheme, swatch: custom.toLowerCase(), deep: shade(custom) }
+      : theme && theme !== 'default'
+        ? PROFILE_THEMES.find((t) => t.id === theme) ?? null
+        : null;
   if (!picked) {
     root.removeAttribute('data-profile-theme');
     root.style.removeProperty('--orange');

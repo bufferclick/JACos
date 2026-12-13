@@ -297,6 +297,8 @@ export interface RemoteProfile {
     title: string;
     artwork_url: string | null;
     username?: string;
+    /** set for a JACo's upload: the page is /<username>/<jacos_slug> */
+    jacos_slug?: string | null;
     permalink_url?: string;
     /** play count backing this card's rank */
     plays?: number;
@@ -313,6 +315,8 @@ export interface RemoteProfile {
   is_banned?: boolean;
   /** the profile's own accent colour, shown only while someone is on /<user> */
   theme?: string | null;
+  /** a `#rrggbb` colour when `theme` is `custom` */
+  theme_custom?: string | null;
   /** the liked track chosen as the profile picture */
   pfp_track?: {
     id: number | string;
@@ -435,8 +439,8 @@ export async function getPublicProfile(username: string): Promise<RemoteProfile 
 }
 
 /** Save this account's profile accent (see lib/theme.ts). */
-export async function setProfileTheme(theme: string): Promise<void> {
-  await rpc('jacos_set_profile_theme', { p_theme: theme });
+export async function setProfileTheme(theme: string, custom?: string | null): Promise<void> {
+  await rpc('jacos_set_profile_theme', { p_theme: theme, p_custom: custom ?? null });
 }
 
 export async function updateProfile(patch: {
@@ -477,6 +481,8 @@ export async function recordRemotePlay(track: {
   artwork_url: string | null;
   username?: string;
   permalink_url?: string;
+  /** a JACo's upload: the card links to /<username>/<jacos_slug> */
+  jacos_slug?: string | null;
 }): Promise<void> {
   if (!session) return;
   try {

@@ -2,7 +2,7 @@
 
 **Just Another Copy of Sweden's Soundcloud** — paste a public SoundCloud profile or playlist URL and stream what they publish, straight from SoundCloud's own CDN.
 
-[![version](https://img.shields.io/badge/version-0.4.8-ff5500.svg)](package.json)
+[![version](https://img.shields.io/badge/version-0.4.9-ff5500.svg)](package.json)
 [![license](https://img.shields.io/badge/license-MIT-ff5500.svg)](LICENSE)
 
 Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all audio belongs to its uploaders.
@@ -114,6 +114,20 @@ Settings, **About**: version and build timestamp of the running build, GitHub li
 The version in the footer comes from `package.json` at build time (see `src/lib/buildInfo.ts`) — if the live site shows an older number, the deploy is stale, not the code.
 
 ## Changelog
+
+### 0.4.9
+
+**Blocked songs become a request, fame becomes a history, and a profile wears any colour you pick.**
+
+- **A blocked song offers to be unblocked.** When SoundCloud serves no stream and nobody has uploaded a copy, a panel says so plainly and offers **Request unblock** — one press, and everyone else gets a notification naming the song and its `/soundcloud/…` page so they know exactly what is missing. The first copy that gets accepted wins: the requester is hyped to the uploader automatically, and a second person who tries is told the request is already fulfilled.
+- **Fame opens a list, not a scroll.** Pressing Fame shows every award — “+1 uploaded an accepted song”, “+10 uploaded an unblock” — with the date, newest first. Older awards were backfilled, so a profile that already earned fame is not a blank panel.
+- **Custom profile colours.** The theme picker gained **Custom…**, with a colour wheel (the OS picker) and a hex box that repaint the page live while you drag. It saves to your account, so visitors to `/<you>` see your colour and lose it again when they leave.
+- **“JACo's songs” is a page.** A new tab under Search lists every accepted upload as a card — uploader, likes, plays, and an **unblock** badge when the file stands in for a blocked song. You can like from the grid or from a song's page, where the count is now real.
+- **Plays count sooner.** A play used to need half the song, which for our own uploads meant sitting through the whole file. It now counts at 20 seconds (or a third of a short track), and a JACo's song counts toward *your* most-played exactly like a SoundCloud one.
+- **The review queue shows what an upload unblocks**, blocked page included, so accepting an unblock is a thing you can check rather than take on trust.
+- **The `…` menu opens downward when it is near the top of the screen** — no more “the top thing I see is Play next”.
+- **“Want a profile of your own?” arrives at once** — 350 ms instead of 2.6 s.
+- Version 0.4.9.
 
 ### 0.4.8
 

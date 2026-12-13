@@ -6,12 +6,14 @@ import { artwork } from '../lib/soundcloud';
 import { toast } from '../lib/toast';
 import {
   getMyUploads,
+  getUnblockRequests,
   getNotifications,
   getPendingUploads,
   markNotificationsRead,
   reviewUpload,
   type JacosNotification,
   type JacosSong,
+  type UnblockRequest,
 } from '../lib/jacosSongs';
 import { soundOf } from '../lib/jacosAudio';
 import { onLiveChange } from '../lib/live';
@@ -29,15 +31,17 @@ export default function NotificationsPage() {
   const [items, setItems] = useState<JacosNotification[]>([]);
   const [pending, setPending] = useState<JacosSong[]>([]);
   const [myUploads, setMyUploads] = useState<JacosSong[]>([]);
+  const [requests, setRequests] = useState<UnblockRequest[]>([]);
   const [isOwner, setIsOwner] = useState(false);
   const [loading, setLoading] = useState(true);
   const [note, setNote] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     if (!session) return;
-    const [notifs, mine] = await Promise.all([getNotifications(), getMyUploads()]);
+    const [notifs, mine, asks] = await Promise.all([getNotifications(), getMyUploads(), getUnblockRequests()]);
     setItems(notifs);
     setMyUploads(mine);
+    setRequests(asks);
     const username = session.user.username;
     if (username === 'buffer') {
       setIsOwner(true);
@@ -121,9 +125,22 @@ export default function NotificationsPage() {
                     </small>
                     {upload.description && <p>{upload.description}</p>}
                     {(upload.unblocks?.length ?? 0) > 0 && (
-                      <p className="review-unblocks">
-                        Unblock for: {upload.unblocks!.map((u) => u.title).join(', ')}
-                      </p>
+                      <ul className="review-unblocks">
+                        {upload.unblocks!.map((u, i) => (
+                          <li key={`${u.sc_track_id ?? u.title}-${i}`}>
+                            <span>Stands in for:</span>{' '}
+                            <strong>{u.title}</strong>
+                            {u.artist ? ` · ${u.artist}` : ''}{' '}
+                            {/* the exact page this replaces, so the owner can
+                                check it really is blocked before accepting */}
+                            {u.link && (
+                              <a className="review-unblock-link" href={u.link} target="_blank" rel="noreferrer">
+                                {u.link}
+                              </a>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
                     )}
                   </div>
                 </div>
@@ -164,6 +181,38 @@ export default function NotificationsPage() {
                         ? song.review_note || 'No reason given.'
                         : 'Waiting for @buffer to review it.'}
                   </small>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {requests.length > 0 && (
+        <section className="unblock-requests" aria-label="Unblock requests">
+          <h2 className="notif-h2">Unblock requests</h2>
+          <p className="unblocked-note">
+            These songs will not play and nobody has uploaded a copy. Send one and the first accepted copy earns
+            +1 hype and +10 fame.
+          </p>
+          <ul className="unblock-request-list">
+            {requests.map((r) => (
+              <li key={r.id} className={`unblock-request is-${r.status}`}>
+                <span className="unblock-request-text">
+                  <strong>{r.title}</strong>
+                  {r.artist ? ` · ${r.artist}` : ''}
+                  <small>
+                    asked by <a href={`/${encodeURIComponent(r.requester)}`}>@{r.requester}</a>
+                    {r.status === 'fulfilled' && r.fulfilled_by ? ` · fulfilled by @${r.fulfilled_by}` : ''}
+                    {r.status === 'claimed' && r.fulfilled_by ? ` · claimed by @${r.fulfilled_by}` : ''}
+                  </small>
+                  {/* the page itself, so you can look before you upload */}
+                  {r.link && <code className="unblock-request-link">{r.link}</code>}
+                </span>
+                <span className="unblock-request-side">
+                  <a className="btn btn-sm btn-orange-solid" href="/upload?unblock=1">
+                    Upload it
+                  </a>
                 </span>
               </li>
             ))}

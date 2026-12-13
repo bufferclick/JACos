@@ -47,6 +47,8 @@ interface PlayerContextValue {
   current: SCTrack | null;
   status: PlayerStatus;
   errorMessage: string | null;
+  /** the track that failed to play, if the error is about a track */
+  failedTrack: SCTrack | null;
   /** autoplay policy blocked the start — one click on play fixes it */
   blocked: boolean;
   duration: number;
@@ -219,6 +221,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   /** autoplay policy is holding the audio — needs one click, not a reload */
   const [blocked, setBlockedState] = useState(false);
+  /** the track behind the current error, so a page can offer "request unblock" */
+  const [failedTrack, setFailedTrack] = useState<SCTrack | null>(null);
   const blockedRef = useRef(false);
   const setBlocked = useCallback((v: boolean) => {
     blockedRef.current = v;
@@ -331,6 +335,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     (track: SCTrack, message: string) => {
       setStatus('error');
       setErrorMessage(message);
+      // A song that will not play is a request waiting to happen: the page
+      // offers "request an unblock" instead of only pointing at a mirror.
+      setFailedTrack(track);
       toast(message, {
         actionLabel: 'Open on SoundCloud',
         onAction: () => window.open(scSourceUrl(track), '_blank', 'noopener'),
@@ -1034,9 +1041,22 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
       const total =
         Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : (track.duration || 0) / 1000;
-      if (!state.counted && total > 0 && state.seconds >= total * 0.5) {
+      /*
+       * What counts as "played".
+       *
+       * It used to be half the song, which meant a JACo's upload only registered
+       * after you had sat through the whole thing (its length is often guessed
+       * from the file, and the play count is the thing people watch). Now it is
+       * whichever comes first: 20 seconds of real listening, or a third of a
+       * short song. Full-length listens still count once, on `ended`.
+       */
+      const enough = total > 0 ? Math.min(20, total * 0.34) : 20;
+      if (!state.counted && total > 0 && state.seconds >= enough) {
         state.counted = true;
         recordQualifiedPlay(track);
+        // JACo's songs count as *your* plays too — same as a SoundCloud one,
+        // instead of waiting for the very end of the file.
+        void recordPlayForAccount(track);
       }
     };
 
@@ -1600,6 +1620,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     current,
     status,
     errorMessage,
+    failedTrack,
     blocked,
     duration,
     volume,

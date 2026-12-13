@@ -39,6 +39,8 @@ export type Route =
   | { name: 'jacosSong'; username: string; slug: string }
   /** someone's uploads: /<username>/songs */
   | { name: 'jacosSongs'; username: string }
+  /** every song uploaded to JACo's: /songs */
+  | { name: 'allsongs' }
   /** the upload form */
   | { name: 'upload' }
   /** the owner's review queue / anyone's inbox */
@@ -84,6 +86,7 @@ export function parsePath(pathname: string): Route {
     return { name: 'mostplayed', username: rest[0].toLowerCase() };
   }
   if (lower === 'signin') return { name: 'signin' };
+  if (lower === 'songs' && !rest[0]) return { name: 'allsongs' };
   if (lower === 'upload') return { name: 'upload' };
   if (lower === 'notifications') return { name: 'notifications' };
   // SoundCloud playlists: /playlist/<soundcloud id>

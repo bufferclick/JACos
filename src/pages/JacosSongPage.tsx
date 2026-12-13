@@ -7,8 +7,9 @@ import { toast } from '../lib/toast';
 import { isTrackLiked, toggleLikedTrack } from '../lib/localLibrary';
 import TrackMenu from '../components/TrackMenu';
 import AddToPlaylistButton from '../components/AddToPlaylistButton';
-import { getSong, songToTrack, type JacosSong } from '../lib/jacosSongs';
+import { getSong, songToTrack, toggleSongLike, type JacosSong } from '../lib/jacosSongs';
 import { getPublicProfile } from '../lib/supabase';
+import { currentUsername } from '../lib/account';
 import TrackPage from './TrackPage';
 
 /**
@@ -23,9 +24,12 @@ export default function JacosSongPage({ username, slug }: { username: string; sl
   const [loading, setLoading] = useState(true);
   const [missing, setMissing] = useState(false);
   const [liked, setLiked] = useState(false);
+  /** how many people liked it on JACo's (not the same list as *your* likes) */
+  const [likeCount, setLikeCount] = useState<number | null>(null);
   /** the uploader's own picture (a liked track's artwork), if they picked one */
   const [uploader, setUploader] = useState<{ username: string; text: string | null; avatar: string | null } | null>(null);
   const { playQueue, toggle, current, status } = usePlayer();
+  const me = currentUsername();
 
   useEffect(() => {
     let cancelled = false;
@@ -47,6 +51,12 @@ export default function JacosSongPage({ username, slug }: { username: string; sl
   useEffect(() => {
     if (track) setLiked(isTrackLiked(track.id));
   }, [track?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The count beside the heart is everybody's likes, and it moves when you
+  // press it — a like button with a frozen number is a dead button.
+  useEffect(() => {
+    if (song) setLikeCount(typeof song.likes === 'number' ? song.likes : 0);
+  }, [song?.username, song?.slug, song?.likes]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Who uploaded this — with their face, not just a handle.
   useEffect(() => {
@@ -82,10 +92,14 @@ export default function JacosSongPage({ username, slug }: { username: string; sl
   };
 
   const onLike = () => {
-    if (!track) return;
+    if (!track || !song) return;
     const now = toggleLikedTrack(track);
     setLiked(isTrackLiked(track.id));
     toast(now ? 'Added to your likes.' : 'Removed from your likes.');
+    // the song's own like count is a public tally — keep it honest
+    void toggleSongLike(song.username, song.slug).then((res) => {
+      if (res) setLikeCount(res.likes);
+    });
   };
 
   if (loading) {
@@ -146,8 +160,13 @@ export default function JacosSongPage({ username, slug }: { username: string; sl
         {song.description && <p className="track-page-desc">{song.description}</p>}
 
         <div className="track-page-actions">
-          <button className={`btn btn-orange-solid btn-sm${liked ? ' is-liked' : ''}`} onClick={onLike}>
+          <button
+            className={`btn btn-orange-solid btn-sm${liked ? ' is-liked' : ''}`}
+            onClick={onLike}
+            title={me ? `Liked by ${likeCount ?? 0} ${likeCount === 1 ? 'person' : 'people'}` : 'Sign in to like this song'}
+          >
             {liked ? '♥ Liked' : '♡ Like'}
+            {typeof likeCount === 'number' && likeCount > 0 && <span className="like-count">{likeCount}</span>}
           </button>
           <AddToPlaylistButton track={track} />
           <a className="btn btn-outline btn-sm" href={`/${encodeURIComponent(song.username)}`}>
