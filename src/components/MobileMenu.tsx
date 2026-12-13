@@ -10,6 +10,7 @@ import {
 } from '../lib/localLibrary';
 import { currentUsername, isSignedIn } from '../lib/account';
 import { appVersion } from '../lib/buildInfo';
+import InstallAppButton from './InstallAppButton';
 import {
   ChevronRightIcon,
   HeartIcon,
@@ -170,6 +171,10 @@ export default function MobileMenu({
               <span>Sign in / create account</span>
             </button>
           )}
+        </div>
+
+        <div className="mobile-menu-group mobile-menu-install">
+          <InstallAppButton compact />
         </div>
 
         <div className="mobile-menu-foot">
