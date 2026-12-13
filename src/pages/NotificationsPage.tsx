@@ -5,7 +5,6 @@ import { fmtDuration } from '../lib/format';
 import { artwork } from '../lib/soundcloud';
 import { toast } from '../lib/toast';
 import {
-  getMyUploads,
   getSong,
   getUnblockRequests,
   getNotifications,
@@ -55,7 +54,6 @@ export default function NotificationsPage({
 
   const [items, setItems] = useState<JacosNotification[]>([]);
   const [pending, setPending] = useState<JacosSong[]>([]);
-  const [myUploads, setMyUploads] = useState<JacosSong[]>([]);
   const [requests, setRequests] = useState<UnblockRequest[]>([]);
   const [songCache, setSongCache] = useState<Record<string, JacosSong | null>>({});
   const [markingRead, setMarkingRead] = useState(false);
@@ -66,9 +64,8 @@ export default function NotificationsPage({
 
   const load = useCallback(async () => {
     if (!session) return;
-    const [notifs, mine, asks] = await Promise.all([getNotifications(), getMyUploads(), getUnblockRequests()]);
+    const [notifs, asks] = await Promise.all([getNotifications(), getUnblockRequests()]);
     setItems(notifs);
-    setMyUploads(mine);
     setRequests(asks);
     // ownership is a flag on the account, not a handle: it survives a rename
     const owner = await isSiteOwner();
@@ -297,31 +294,6 @@ export default function NotificationsPage({
                   </article>
                 ))
               )}
-            </section>
-          )}
-
-          {myUploads.length > 0 && (
-            <section className="my-uploads" aria-label="My songs">
-              <h2>My songs</h2>
-              <ul className="notif-list">
-                {myUploads.map((song) => (
-                  <li key={song.id} className="notif-row">
-                    <span className={`notif-status is-${song.status}`}>
-                      {song.status === 'pending' ? 'In review' : song.status === 'approved' ? 'Live' : 'Denied'}
-                    </span>
-                    <span className="notif-body">
-                      <strong>{song.title}</strong>
-                      <small>
-                        {song.status === 'approved'
-                          ? `Live at /${session.user.username}/${song.slug}`
-                          : song.status === 'denied'
-                            ? song.review_note || 'No reason given.'
-                            : 'Waiting for the site owner to review it.'}
-                      </small>
-                    </span>
-                  </li>
-                ))}
-              </ul>
             </section>
           )}
 

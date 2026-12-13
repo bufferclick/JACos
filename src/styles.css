@@ -8925,3 +8925,67 @@ body.is-reordering * { cursor: grabbing !important; }
   .preview-banner { font-size: 12px; padding: 9px 12px; }
   .preview-banner .btn { margin-left: 0; width: 100%; justify-content: center; }
 }
+
+/*
+ * Reorder mode keeps the cover.
+ *
+ * The band was `handle + title`; the instruction "show the song's artwork when
+ * reordering" means the cover belongs in it, so it is `handle + cover + title`.
+ * `display: contents` on `.track-art` lets the handle and the cover sit in the
+ * row's own grid instead of a nested column.
+ */
+.track-row.is-reorderable {
+  grid-template-columns: 32px 44px minmax(0, 1fr);
+  grid-template-areas: 'art art main';
+  align-items: center;
+  column-gap: 10px;
+}
+.track-row.is-reorderable .track-art {
+  display: contents;
+}
+.track-row.is-reorderable .drag-handle {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: center;
+  width: 30px;
+  height: 30px;
+}
+.track-row.is-reorderable .track-art-img {
+  grid-column: 2;
+  grid-row: 1;
+  width: 44px !important;
+  height: 44px !important;
+  border-radius: 6px;
+  object-fit: cover;
+  display: block;
+}
+/* the fallback tile (a JACo's mark or initials) is a div, not an img */
+.track-row.is-reorderable .track-art > .artwork-fallback {
+  grid-column: 2;
+  grid-row: 1;
+  width: 44px !important;
+  height: 44px !important;
+  border-radius: 6px;
+}
+.track-row.is-reorderable .track-main {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+@media (max-width: 420px) {
+  .track-row.is-reorderable { grid-template-columns: 30px 40px minmax(0, 1fr); column-gap: 8px; }
+  .track-row.is-reorderable .track-art-img { width: 40px !important; height: 40px !important; }
+}
+
+/* the phone rule that reserved a 22px handle column does not apply any more */
+@media (max-width: 1023px) {
+  .track-row.is-reorderable:has(.drag-handle) {
+    grid-template-columns: 30px 40px minmax(0, 1fr);
+  }
+}
+
+/* the request page's own cover, above the title */
+.request-head .request-art {
+  width: 72px; height: 72px; border-radius: 8px; object-fit: cover;
+  display: block; margin-bottom: 12px; background: var(--panel-grey);
+}

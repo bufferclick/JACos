@@ -2092,3 +2092,194 @@ begin
 end;
 $fn$;
 grant execute on function public.jacos_mark_notifications_read_kind(text) to authenticated;
+
+/* ====================================================================== 0.9.6
+ * A fulfilled unblock is a fact about the song, not a flag somebody had to set.
+ * ---------------------------------------------------------------------- */
+
+/*
+ * The hunt listed Harvey after the copy had already been accepted and was
+ * playing on the site. An approved upload for a request is the answer to that
+ * request; whether the request row says `fulfilled` is bookkeeping, and
+ * bookkeeping drifts (an acceptance can land through any path, a row can be
+ * edited by hand in the table editor). So stop trusting the flag as the
+ * source of truth: compute it.
+ */
+create or replace function public.jacos_unblock_requests()
+returns jsonb language sql stable security definer set search_path = public
+as $fn$
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', r.id, 'requester', r.requester_name, 'title', r.title, 'artist', r.artist,
+           'link', r.link, 'status', r.status, 'fulfilled_by', r.fulfilled_by,
+           'fulfilled_upload', r.fulfilled_upload, 'at', r.created_at)
+         order by r.created_at desc), '[]'::jsonb)
+    from public.jacos_unblock_requests r
+   where r.status in ('open', 'claimed')
+     /* a live copy answers it, whatever the row says */
+     and not exists (
+       select 1 from public.jacos_uploads u
+        where u.unblock_request_id = r.id and u.status = 'approved'
+     )
+$fn$;
+grant execute on function public.jacos_unblock_requests() to anon, authenticated;
+
+/*
+ * The same rule for `/request/<id>`: the page shows "done" (and the link to the
+ * accepted copy) as soon as an approved upload exists, and reports which one.
+ */
+create or replace function public.jacos_unblock_request(p_id uuid)
+returns jsonb language plpgsql stable security definer set search_path = public
+as $fn$
+declare
+  r public.jacos_unblock_requests;
+  v_up public.jacos_uploads;
+begin
+  select * into r from public.jacos_unblock_requests where id = p_id;
+  if r.id is null then return null; end if;
+
+  select u.* into v_up from public.jacos_uploads u
+   where u.unblock_request_id = r.id and u.status = 'approved'
+   order by u.reviewed_at nulls last, u.created_at
+   limit 1;
+
+  return jsonb_build_object(
+    'id', r.id, 'requester', r.requester_name, 'title', r.title, 'artist', r.artist,
+    'link', r.link, 'sc_link', r.sc_link, 'sc_track_id', r.sc_track_id,
+    'status', case when v_up.id is null then r.status else 'fulfilled' end,
+    'fulfilled_by', coalesce(v_up.username, r.fulfilled_by),
+    'fulfilled_upload', coalesce(v_up.id, r.fulfilled_upload),
+    'fulfilled_slug', v_up.slug,
+    'fulfilled_artwork', v_up.artwork_url,
+    'at', r.created_at);
+end;
+$fn$;
+grant execute on function public.jacos_unblock_request(uuid) to anon, authenticated;
+
+/*
+ * And repair the rows that already drifted — Harvey is in there now: accepted,
+ * live, still listed as claimed. `fulfilled_by` is the uploader's name, which is
+ * who gets the credit.
+ */
+update public.jacos_unblock_requests r
+   set status = 'fulfilled',
+       fulfilled_by = u.username,
+       fulfilled_upload = u.id
+  from public.jacos_uploads u
+ where u.unblock_request_id = r.id
+   and u.status = 'approved'
+   and (r.status <> 'fulfilled'
+        or r.fulfilled_upload is distinct from u.id
+        or r.fulfilled_by is distinct from u.username);
+
+/*
+ * A request carries the blocked song's picture.
+ *
+ * The unblock upload page shows the blocked song as a tile, and it read the
+ * picture from the request — which never stored one, so the tile was an empty
+ * outlined square. The picture comes from the blocked SoundCloud track at ask
+ * time; if the asker's client did not send one, the picture of an earlier ask
+ * for the same song stands in. The app calls the jsonb form, so that is the one
+ * that stores it (a six-argument variant was added during the fix and dropped
+ * again: two overloads only invite a caller to pick the wrong one).
+ */
+alter table public.jacos_unblock_requests add column if not exists artwork_url text;
+
+create or replace function public.jacos_request_unblock(p_track jsonb)
+returns jsonb language plpgsql security definer set search_path = public
+as $function$
+declare
+  v_uid uuid := auth.uid();
+  v_from text;
+  v_id uuid;
+  v_title text := coalesce(nullif(trim(p_track->>'title'), ''), 'Unknown song');
+  v_artist text := nullif(trim(p_track->>'artist'), '');
+  v_link text := nullif(trim(p_track->>'link'), '');
+  v_track bigint := nullif(p_track->>'sc_track_id', '')::bigint;
+  v_art text := nullif(trim(coalesce(p_track->>'artwork_url', '')), '');
+  v_key text := public.jacos_match_key(v_title, coalesce(v_artist, ''));
+  v_body text;
+begin
+  if v_uid is null then raise exception 'Sign in to request an unblock.' using errcode = '42501'; end if;
+  select username into v_from from public.jacos_profiles where user_id = v_uid;
+
+  select id into v_id from public.jacos_unblock_requests
+   where status in ('open', 'claimed')
+     and ((v_link is not null and link = v_link)
+          or (v_track is not null and sc_track_id = v_track)
+          or (v_link is null and v_track is null
+              and public.jacos_match_key(title, coalesce(artist, '')) = v_key))
+   limit 1;
+  if v_id is not null then
+    insert into public.jacos_unblock_watches (request_id, user_id) values (v_id, v_uid)
+    on conflict do nothing;
+    return jsonb_build_object('ok', true, 'id', v_id, 'already', true);
+  end if;
+
+  /* the asker sent no picture: the same song has been asked for before */
+  if v_art is null and v_track is not null then
+    select artwork_url into v_art from public.jacos_unblock_requests
+     where sc_track_id = v_track and artwork_url is not null
+     order by created_at desc limit 1;
+  end if;
+  if v_art is null then
+    select artwork_url into v_art from public.jacos_unblock_requests
+     where public.jacos_match_key(title, coalesce(artist, '')) = v_key
+       and artwork_url is not null
+     order by created_at desc limit 1;
+  end if;
+
+  insert into public.jacos_unblock_requests
+    (requester, requester_name, sc_track_id, title, artist, link, sc_link, artwork_url)
+  values (v_uid, coalesce(v_from, 'someone'), v_track, v_title, v_artist, v_link, v_link, v_art)
+  returning id into v_id;
+
+  insert into public.jacos_unblock_watches (request_id, user_id) values (v_id, v_uid)
+  on conflict do nothing;
+
+  v_body := 'Unblock request made by: ' || coalesce(v_from, 'someone')
+            || ' — “' || v_title || '”' || coalesce(' by ' || v_artist, '')
+            || '. Fulfilling it gets you +1 hype and +10 fame.';
+
+  insert into public.jacos_notifications (user_id, kind, title, body, link, actor)
+  select p.user_id, 'unblock_request',
+         'Unblock request: ' || v_title,
+         v_body,
+         '/request/' || v_id::text, coalesce(v_from, 'someone')
+    from public.jacos_profiles p
+   where p.user_id <> v_uid
+     and coalesce(p.is_banned, false) = false;
+
+  perform public.jacos_ping('unblock_requests', jsonb_build_object('title', v_title));
+  return jsonb_build_object('ok', true, 'id', v_id);
+end;
+$function$;
+
+/* the request page needs the picture too, for its own header */
+create or replace function public.jacos_unblock_request(p_id uuid)
+returns jsonb language plpgsql stable security definer set search_path = public
+as $fn$
+declare
+  r public.jacos_unblock_requests;
+  v_up public.jacos_uploads;
+begin
+  select * into r from public.jacos_unblock_requests where id = p_id;
+  if r.id is null then return null; end if;
+
+  select u.* into v_up from public.jacos_uploads u
+   where u.unblock_request_id = r.id and u.status = 'approved'
+   order by u.reviewed_at nulls last, u.created_at
+   limit 1;
+
+  return jsonb_build_object(
+    'id', r.id, 'requester', r.requester_name, 'title', r.title, 'artist', r.artist,
+    'link', r.link, 'sc_link', r.sc_link, 'sc_track_id', r.sc_track_id,
+    'artwork_url', coalesce(r.artwork_url, v_up.artwork_url),
+    'status', case when v_up.id is null then r.status else 'fulfilled' end,
+    'fulfilled_by', coalesce(v_up.username, r.fulfilled_by),
+    'fulfilled_upload', coalesce(v_up.id, r.fulfilled_upload),
+    'fulfilled_slug', v_up.slug,
+    'fulfilled_artwork', v_up.artwork_url,
+    'at', r.created_at);
+end;
+$fn$;
+grant execute on function public.jacos_unblock_request(uuid) to anon, authenticated;

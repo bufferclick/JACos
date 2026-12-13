@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useDocumentTitle, navigate } from '../lib/router';
 import { getLikedTracks } from '../lib/localLibrary';
-import { artwork, searchTracks, type SCTrack } from '../lib/soundcloud';
+import { artwork, getTrackById, searchTracks, type SCTrack } from '../lib/soundcloud';
 import { getUnblockRequest } from '../lib/jacosSongs';
 import { toast } from '../lib/toast';
 import { getSession } from '../lib/supabase';
@@ -83,15 +83,27 @@ export default function UploadPage() {
     if (unblockQuery && !target && fromQuery) {
       // no song carried over: still an unblock, and the request id is enough
       setIsUnblock(true);
-      void getUnblockRequest(fromQuery).then((req) => {
+      void getUnblockRequest(fromQuery).then(async (req) => {
         if (!req) return;
         setTitle(req.title);
+        /*
+         * The request stores the blocked song's picture when the asker's client
+         * sent one. Old requests (and asks made with `artwork_url: null` on the
+         * track) have nothing — the tile was then an empty outlined square. The
+         * picture is one id away: ask SoundCloud for the track the request names.
+         */
+        let art = req.artwork_url ?? null;
+        if (!art && req.sc_track_id) {
+          art = await getTrackById(req.sc_track_id)
+            .then((t) => t?.artwork_url ?? null)
+            .catch(() => null);
+        }
         setUnblockPicks([
           {
             id: req.sc_track_id ?? 0,
             title: req.title,
             duration: 0,
-            artwork_url: (req as { artwork_url?: string | null }).artwork_url ?? null,
+            artwork_url: art,
             user: { id: 0, username: req.artist ?? '', permalink: req.artist ?? '', permalink_url: '', avatar_url: null },
             unblock_link: req.link ?? req.sc_link ?? undefined,
           } as SCTrack & { unblock_link?: string },
@@ -404,10 +416,28 @@ export default function UploadPage() {
       <button type="button" className="upload-art-pick" onClick={() => setPickerOpen((v) => !v)}>
         {effectiveArt ? (
           <>
-            <img src={artwork(effectiveArt.artwork_url, 't120x120') ?? ''} alt="" />
+            {/*
+             * A song with no picture is still the picked song. The old markup
+             * always rendered the <img>, so a blocked song without artwork was
+             * an empty outlined square next to its own title and nothing said
+             * the picture was missing.
+             */}
+            {effectiveArt.artwork_url ? (
+              <img src={artwork(effectiveArt.artwork_url, 't120x120') ?? ''} alt="" />
+            ) : (
+              <span className="upload-art-empty" aria-hidden="true">♪</span>
+            )}
             <span>
               <strong>{effectiveArt.title}</strong>
-              <small>{effectiveArt.user?.username}{artworkTrack ? '' : ' · the blocked song'}</small>
+              <small>
+                {[
+                  effectiveArt.user?.username,
+                  artworkTrack ? null : 'the blocked song',
+                  effectiveArt.artwork_url ? null : 'no artwork — pick a song’s below',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </small>
             </span>
             <span className="upload-art-change">Change</span>
           </>

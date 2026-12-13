@@ -112,6 +112,14 @@ export default function UnblockRequestPage({ id }: { id: string }) {
         <span className={`request-state is-${request.status}`}>
           {done ? 'Unblocked' : request.status === 'claimed' ? 'Someone is on it' : 'Wanted'}
         </span>
+        {/*
+          * A request wears the blocked song's cover when there is one: the page
+          * named a song in text only, which is hard to check against the thing
+          * you have on disk.
+          */}
+        {request.artwork_url && (
+          <img className="request-art" src={artwork(request.artwork_url, 't200x200') ?? ''} alt="" loading="lazy" />
+        )}
         <h1 className="page-title">{request.title}</h1>
         {request.artist && <p className="page-sub">by {request.artist}</p>}
       </header>

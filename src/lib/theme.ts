@@ -124,6 +124,35 @@ export function shade(hex: string, amount = -0.16): string {
   return `#${parts.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
 }
 
+/**
+ * True while the colours on screen came from the first-paint cache and no real
+ * profile has replaced them yet.
+ *
+ * Only an explicit release ends it (`holdCachedPaint(false)`), never a paint:
+ * the boot sequence repaints the same cached tint several times (mode, route,
+ * account refresh) and each of those must not be mistaken for the real answer.
+ * `loadMine()` in App releases it, once it knows who is signed in.
+ */
+let cachedPaintOnly = false;
+
+/** Hold the cached tint instead of stripping it while the app is starting. */
+export function holdCachedPaint(hold: boolean): void {
+  cachedPaintOnly = hold;
+  /*
+   * A dark/light switch must repaint even while the tint is held: `applyTheme`
+   * only rebuilds a tint it already knows about, and during the hold the only
+   * record of it is the DOM attribute.
+   */
+  if (hold && !lastPaint?.theme) {
+    const cached = readCachedTheme(owner ? `user:${owner.toLowerCase()}` : 'mine');
+    if (cached) lastPaint = cached;
+  }
+}
+
+function cachedPaintHeld(): boolean {
+  return cachedPaintOnly && !!document.documentElement.getAttribute('data-profile-theme');
+}
+
 /** What is painted right now, so a light/dark switch can repaint the same tint. */
 let lastPaint: { theme: ProfileTheme | null; custom: string | null } | null | undefined = undefined;
 
@@ -208,8 +237,25 @@ function paintProfileTheme(theme: ProfileTheme | null, custom?: string | null): 
         ? PROFILE_THEMES.find((t) => t.id === theme) ?? null
         : null;
   if (!picked) {
-    // strip: forget the tint, and make sure nothing repaints it while we do
+    /*
+     * Nothing to paint — but do NOT strip a tint that is only there because the
+     * last visit was remembered.
+     *
+     * `main.tsx` paints the cached colour before the first frame so a refresh
+     * never flashes the default. The account store is not loaded at that point
+     * (`getSession()` is still null until `loadStoredSession()` runs), so the
+     * App's "back to my own colours" effect ran with the owner unknown, found
+     * no theme, and *removed* the very tint that had just been painted — a
+     * visible flash of default orange on every load, in exactly the case the
+     * cache exists to prevent. While the app is booting the cache is kept; the
+     * real profile arrives a frame later and corrects it invisibly.
+     */
+    if (cachedPaintHeld()) {
+      setMode(resolved(getThemePref()));
+      return;
+    }
     lastPaint = null;
+    cachedPaintOnly = false;
     root.removeAttribute('data-profile-theme');
     for (const v of ['--orange', '--orange-hover', '--orange-active', '--orange-tint', '--on-accent', '--bg', '--panel', '--panel-grey', '--field', '--selection']) {
       root.style.removeProperty(v);
@@ -301,7 +347,15 @@ function readCachedTheme(scope: string): { theme: ProfileTheme; custom: string |
  */
 export function paintStoredTheme(username?: string | null): void {
   const cached = readCachedTheme(username ? `user:${username.toLowerCase()}` : 'mine');
-  if (cached) applyProfileTheme(cached.theme, cached.custom);
+  if (!cached) return;
+  /*
+   * Restoring the cache is not proof of anything — it is last visit's colours.
+   * If the hold was on, it stays on: only a real profile (or leaving the hold)
+   * settles what the app wears.
+   */
+  const held = cachedPaintOnly;
+  applyProfileTheme(cached.theme, cached.custom);
+  cachedPaintOnly = held;
 }
 
 /**
