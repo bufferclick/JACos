@@ -38,7 +38,7 @@ import NavRail from './components/NavRail';
 import TabBar from './components/TabBar';
 import { migrateLegacyLikes } from './lib/localLibrary';
 import AppErrorBoundary from './components/AppErrorBoundary';
-import { applyProfileTheme, isProfileTheme, themeOwner, type ProfileTheme } from './lib/theme';
+import { isProfileTheme, paintOwnTheme, setOwnTheme, themeOwner } from './lib/theme';
 import { getPublicProfile } from './lib/supabase';
 import { currentUsername, onAccountChange } from './lib/account';
 import { onLiveChange } from './lib/live';
@@ -51,25 +51,15 @@ import { onLiveChange } from './lib/live';
  * on `/<someone>` you wear *their* colour for as long as you are there, and the
  * moment you leave it your own comes back. Nothing is remembered about the visit.
  */
-const MY_THEME: { theme: ProfileTheme | null; custom: string | null } = { theme: null, custom: null };
-
-function paintMine(): void {
-  applyProfileTheme(MY_THEME.theme, MY_THEME.custom);
-}
-
 function loadMine(): void {
   const me = currentUsername();
   if (!me) {
-    MY_THEME.theme = null;
-    MY_THEME.custom = null;
-    applyProfileTheme(null);
+    setOwnTheme(null);
     return;
   }
   void getPublicProfile(me).then((p) => {
-    MY_THEME.theme = isProfileTheme(p?.theme) ? p.theme : null;
-    MY_THEME.custom = p?.theme_custom ?? null;
-    // only repaint if nobody's profile is on screen; that page owns the colours
-    if (!themeOwner()) paintMine();
+    // setOwnTheme repaints on its own when no profile is on screen
+    setOwnTheme(isProfileTheme(p?.theme) ? p.theme : null, p?.theme_custom ?? null);
   });
 }
 
@@ -93,13 +83,15 @@ function useProfileThemeScope(): void {
   // off a profile means back to your own colours; onto one, AccountPage paints
   useEffect(() => {
     if (viewing) return;
-    paintMine();
+    paintOwnTheme();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, viewing]);
 
   // a light/dark switch rebuilds the palette, so the tint has to be re-applied
   useEffect(() => {
-    const onChange = () => paintMine();
+    const onChange = () => {
+      if (!themeOwner()) paintOwnTheme();
+    };
     window.addEventListener('jacos:theme', onChange);
     return () => window.removeEventListener('jacos:theme', onChange);
   }, []);
