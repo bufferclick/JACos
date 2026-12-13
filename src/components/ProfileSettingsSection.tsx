@@ -362,8 +362,8 @@ export default function ProfileSettingsSection() {
       <span className="field-label">What your profile shows</span>
       <p className="modal-help">
         Switch something off and it disappears for everyone but you — the number, the list and the section.
-        Nothing is deleted. Hypes and Following are not on the list on purpose: who hyped you and who you hyped
-        is the public record of the site, so it always shows.
+        Nothing is deleted. Hypes, Hyped and Following are not on the list on purpose: who hyped you and who you
+        hyped is the public record of the site, so it always shows.
       </p>
       <div className="privacy-list">
         {(
@@ -397,8 +397,8 @@ export default function ProfileSettingsSection() {
             </svg>
           </span>
           <span>
-            <strong>Hypes and Following</strong>
-            <small>Always public. It is how the site knows who wants to hear what.</small>
+            <strong>Hypes, Hyped and Following</strong>
+            <small>Always public, and there is no switch for them. Who hyped you, who you hyped and who you follow is how the site knows who wants to hear what.</small>
           </span>
         </div>
       </div>

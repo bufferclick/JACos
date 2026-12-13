@@ -61,9 +61,12 @@ export default function WipeDataPanel() {
         } else {
           setReport(report ?? {});
         }
+        // "fame" and "listen_seconds" are sums, not row counts — say so, or
+        // "1200 fame" reads like 1200 deleted rows
+        const SUM_LABELS: Record<string, string> = { fame: 'fame points', listen_seconds: 'seconds of listening' };
         const parts = Object.entries(report ?? {})
           .filter(([, v]) => Number(v) > 0)
-          .map(([k, v]) => `${v} ${k.replace(/_/g, ' ')}`)
+          .map(([k, v]) => `${v} ${SUM_LABELS[k] ?? k.replace(/_/g, ' ')}`)
           .join(', ');
         const total = Object.values(report ?? {}).reduce((n, v) => n + (Number(v) || 0), 0);
         toast(
@@ -129,7 +132,7 @@ export default function WipeDataPanel() {
       <div className="wipe-scope" role="radiogroup" aria-label="What to wipe">
         {([
           ['database', 'The whole database', 'Every profile, library, play count, visit and other account — frees usernames such as Buffer.'],
-          ['device', 'This device only', 'Likes, playlists, history, saved sessions and cached audio in this browser.'],
+          ['device', 'This device only', 'Likes, playlists, history, listening time, saved sessions and cached audio in this browser.'],
           ['both', 'Database and this device', 'Everything, everywhere.'],
         ] as [Scope, string, string][]).map(([id, label, desc]) => (
           <label key={id} className={`wipe-option${scope === id ? ' is-active' : ''}`}>

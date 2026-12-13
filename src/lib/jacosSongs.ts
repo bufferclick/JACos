@@ -873,13 +873,15 @@ export interface LeaderRow {
 }
 
 export interface LeaderBoardData {
+  /** total seconds spent listening — the headline board */
+  listening: LeaderRow[];
   plays: LeaderRow[];
   fame: LeaderRow[];
   hypes: LeaderRow[];
 }
 
 /**
- * The three boards in one call. Private profiles are left out by the server:
+ * Every board in one call. Private profiles are left out by the server:
  * somebody who hid their numbers should not be ranked by them.
  */
 export async function getLeaderboard(limit = 20): Promise<LeaderBoardData | null> {
@@ -888,7 +890,12 @@ export async function getLeaderboard(limit = 20): Promise<LeaderBoardData | null
     if (!res) return null;
     const clean = (rows: unknown): LeaderRow[] =>
       Array.isArray(rows) ? (rows.filter((r) => r && typeof r === 'object') as LeaderRow[]) : [];
-    return { plays: clean(res.plays), fame: clean(res.fame), hypes: clean(res.hypes) };
+    return {
+      listening: clean(res.listening),
+      plays: clean(res.plays),
+      fame: clean(res.fame),
+      hypes: clean(res.hypes),
+    };
   } catch {
     return null;
   }

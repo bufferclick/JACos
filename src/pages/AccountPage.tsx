@@ -5,10 +5,13 @@ import { getPublicPlaylist } from '../lib/publicPlaylists';
 import { getLocalPlaylist } from '../lib/localLibrary';
 import { useDocumentTitle, navigate, openProfileSettings, soundcloudArtistPath, soundcloudTrackPath } from '../lib/router';
 import { toast } from '../lib/toast';
+import { getFollowedArtists } from '../lib/localLibrary';
+import { mergeLocalListenSeconds } from '../lib/supabase';
 import { fmtFullCount } from '../lib/format';
 import { artwork, type SCTrack } from '../lib/soundcloud';
 import TrackRow from '../components/TrackRow';
 import OwnerBadge from '../components/OwnerBadge';
+import { fmtListening } from '../components/Leaderboard';
 import { usePlayer } from '../state/PlayerContext';
 import { playlistSlug, type LocalPlaylist } from '../lib/localLibrary';
 import { useUnblockCount } from '../hooks/useUnblockCount';
@@ -64,7 +67,11 @@ export default function AccountPage({ username }: { username: string }) {
    * the app already uses. Hypes is who hyped them, Following is who they hype.
    */
   const [followingOpen, setFollowingOpen] = useState(false);
-  const [followedPeople, setFollowedPeople] = useState<HypedProfile[] | null>(null);
+  /** the artists whose uploads the signed-in account follows (a device list) */
+  const [followedArtists, setFollowedArtists] = useState<ReturnType<typeof getFollowedArtists>>([]);
+  /** the third of the pair: who this profile has actually hyped */
+  const [hypedOpen, setHypedOpen] = useState(false);
+  const [hypedPeople, setHypedPeople] = useState<HypedProfile[] | null>(null);
   const [hypeBusy, setHypeBusy] = useState(false);
   const { playQueue } = usePlayer();
   const [editing, setEditing] = useState(false);
@@ -116,6 +123,7 @@ export default function AccountPage({ username }: { username: string }) {
         fame: !!p.hide_fame,
         songs: !!p.hide_songs,
       });
+      setFollowedArtists(getFollowedArtists());
       setState('ready');
       // the library is only readable for your own account (RLS)
       if (isMe) {
@@ -185,17 +193,25 @@ export default function AccountPage({ username }: { username: string }) {
     };
   }, [hypesOpen, profile?.username, liveTick]);
 
+  /**
+   * Hyped = everyone whose profile this one has pressed Hype on.
+   *
+   * Following = everyone whose *uploads* it follows. They are different lists on
+   * purpose: one is a person saying they like you, the other is following an
+   * artist's songs. Both are public, like Hypes.
+   */
   useEffect(() => {
-    if (!followingOpen || !profile) return;
+    if (!hypedOpen || !profile) return;
     let alive = true;
-    setFollowedPeople(null);
+    setHypedPeople(null);
     void getHypedPeopleOf(profile.username).then((rows) => {
-      if (alive) setFollowedPeople(rows);
+      if (alive) setHypedPeople(rows);
     });
     return () => {
       alive = false;
     };
-  }, [followingOpen, profile?.username, liveTick]);
+  }, [hypedOpen, profile?.username, liveTick]);
+
 
   /** Fame is a history, not a mystery number: open it and read every award. */
   useEffect(() => {
@@ -244,6 +260,8 @@ export default function AccountPage({ username }: { username: string }) {
   }, [profile?.theme, profile?.theme_custom, profile?.username, username]);
 
   const topTracks = useMemo(() => (profile?.top_tracks ?? []).slice(0, 4), [profile]);
+  /** seconds of audio this account has actually played (server + this browser) */
+  const listenSeconds = mergeLocalListenSeconds(profile?.listen_seconds);
   const plays = profile?.plays ?? 0;
   const title = profile?.display_name?.trim() || profile?.username || username;
 
@@ -418,10 +436,12 @@ export default function AccountPage({ username }: { username: string }) {
         <div className="account-info">
           <h1 className="account-name">
             {title}
-            {/* a named badge ("Buffer's Personal Account") outranks the generic
-                one; an account with both shows both, owner label first */}
-            {profile.is_site_owner && <OwnerBadge />}
-            {profile.badge && <OwnerBadge label={profile.badge} />}
+            {/* exactly one badge: the named one when there is one, otherwise
+                "Site Owner". Two badges beside a name is a wall, not a label —
+                and the permissions do not need advertising. */}
+            {(profile.badge || profile.is_site_owner) && (
+              <OwnerBadge label={profile.badge ?? null} />
+            )}
           </h1>
           <p className="account-handle">
             <span>@{profile.username}</span>
@@ -442,6 +462,18 @@ export default function AccountPage({ username }: { username: string }) {
                   </a>
                 ) : (
                   <span>{fmtFullCount(plays)}</span>
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>Listening</dt>
+              <dd>
+                {profile.hide_plays ? (
+                  <span className="stat-hidden" title="This profile keeps its listening private">—</span>
+                ) : (
+                  <span title={`${fmtFullCount(Math.round(listenSeconds))} seconds of audio played`}>
+                    {fmtListening(listenSeconds)}
+                  </span>
                 )}
               </dd>
             </div>
@@ -498,15 +530,32 @@ export default function AccountPage({ username }: { username: string }) {
               </dd>
             </div>
             <div>
+              <dt>Hyped</dt>
+              <dd>
+                <button
+                  type="button"
+                  className="stat-link"
+                  onClick={() => setHypedOpen(true)}
+                  title="Everyone this profile has hyped"
+                >
+                  {profile.hypes_of != null ? fmtFullCount(profile.hypes_of) : '—'}
+                </button>
+              </dd>
+            </div>
+            <div>
               <dt>Following</dt>
               <dd>
                 <button
                   type="button"
                   className="stat-link"
                   onClick={() => setFollowingOpen(true)}
-                  title="Everyone this profile hyped"
+                  title="The artists whose uploads this profile follows"
                 >
-                  {profile.hypes_of != null ? fmtFullCount(profile.hypes_of) : '—'}
+                  {isMe
+                    ? fmtFullCount(followedArtists.length)
+                    : profile.following_count != null
+                      ? fmtFullCount(profile.following_count)
+                      : '—'}
                 </button>
               </dd>
             </div>
@@ -891,35 +940,35 @@ export default function AccountPage({ username }: { username: string }) {
           </div>
         </div>
       )}
-      {followingOpen && (
-        <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && setFollowingOpen(false)}>
-          <div className="modal modal-sm" role="dialog" aria-modal="true" aria-label={`People ${profile.username} hyped`}>
+      {hypedOpen && (
+        <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && setHypedOpen(false)}>
+          <div className="modal modal-sm" role="dialog" aria-modal="true" aria-label={`Everyone ${profile.username} hyped`}>
             <div className="modal-body">
               <div className="dl-head">
                 <div>
-                  <h2 className="dl-title">Following</h2>
+                  <h2 className="dl-title">Hyped</h2>
                   <p className="dl-copy">
-                    Everyone {isMe ? 'you have' : `${title} has`} hyped — they hear about each of those profiles&rsquo;
-                    next uploads.
+                    Everyone {isMe ? 'you have' : `${title} has`} pressed Hype on — they hear about each of those
+                    profiles&rsquo; next uploads.
                   </p>
                 </div>
-                <button className="icon-btn" onClick={() => setFollowingOpen(false)} aria-label="Close">
+                <button className="icon-btn" onClick={() => setHypedOpen(false)} aria-label="Close">
                   <svg width="16" height="16" viewBox="0 0 18 18" fill="none">
                     <path d="M4 4l10 10M14 4L4 14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
                   </svg>
                 </button>
               </div>
-              {followedPeople === null ? (
+              {hypedPeople === null ? (
                 <p className="unblocked-note">Looking…</p>
-              ) : followedPeople.length === 0 ? (
+              ) : hypedPeople.length === 0 ? (
                 <p className="unblocked-note">
                   Nobody yet. Pressing Hype on a profile is what puts someone here.
                 </p>
               ) : (
                 <ul className="hype-people">
-                  {followedPeople.map((h) => (
+                  {hypedPeople.map((h) => (
                     <li key={`${h.username}-${h.at}`}>
-                      <a href={`/${encodeURIComponent(h.username)}`} onClick={() => setFollowingOpen(false)}>
+                      <a href={`/${encodeURIComponent(h.username)}`} onClick={() => setHypedOpen(false)}>
                         {h.avatar_url ? (
                           <img src={h.avatar_url} alt="" width={32} height={32} loading="lazy" />
                         ) : (
@@ -935,6 +984,65 @@ export default function AccountPage({ username }: { username: string }) {
                     </li>
                   ))}
                 </ul>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+      {followingOpen && (
+        <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && setFollowingOpen(false)}>
+          <div className="modal modal-sm" role="dialog" aria-modal="true" aria-label={`Who ${profile.username} follows`}>
+            <div className="modal-body">
+              <div className="dl-head">
+                <div>
+                  <h2 className="dl-title">Following</h2>
+                  <p className="dl-copy">
+                    The artists whose uploads {isMe ? 'you follow' : `${title} follows`} — their new songs show up
+                    on the home page.
+                  </p>
+                </div>
+                <button className="icon-btn" onClick={() => setFollowingOpen(false)} aria-label="Close">
+                  <svg width="16" height="16" viewBox="0 0 18 18" fill="none">
+                    <path d="M4 4l10 10M14 4L4 14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                  </svg>
+                </button>
+              </div>
+              {/*
+                * Following is SoundCloud artists, not JACo's accounts, so the
+                * list is the browser's (that is where the follow lives) and it is
+                * only real for the person looking at their own page.
+                */}
+              {isMe ? (
+                followedArtists.length === 0 ? (
+                  <p className="unblocked-note">
+                    Nobody yet. Follow an artist on any of their songs and they appear here.
+                  </p>
+                ) : (
+                  <ul className="hype-people">
+                    {followedArtists.map((f) => (
+                      <li key={f.permalink}>
+                        <a href={`/soundcloud/${encodeURIComponent(f.permalink)}`} onClick={() => setFollowingOpen(false)}>
+                          {f.avatarUrl ? (
+                            <img src={f.avatarUrl} alt="" width={32} height={32} loading="lazy" />
+                          ) : (
+                            <span className="hype-person-mark" aria-hidden="true">
+                              {f.username.slice(0, 1).toUpperCase()}
+                            </span>
+                          )}
+                          <span>
+                            <strong>{f.username}</strong>
+                            <small>SoundCloud artist</small>
+                          </span>
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                )
+              ) : (
+                <p className="unblocked-note">
+                  Following is stored on the device that follows, so it cannot be listed for somebody else.
+                  {profile.following_count ? ` ${title} follows ${fmtFullCount(profile.following_count)} artists.` : ''}
+                </p>
               )}
             </div>
           </div>

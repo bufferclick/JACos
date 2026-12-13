@@ -242,7 +242,7 @@ export function stopLibrarySync(): void {
  * counter goes up and its top-4 grid reorders — which is exactly what the
  * profile grid is: your four most-played tracks.
  */
-export function recordPlayForAccount(track: SCTrack): void {
+export function recordPlayForAccount(track: SCTrack, seconds = 0): void {
   if (!isSignedIn() || !track || typeof track.id !== 'number') return;
   const jacos = track as SCTrack & { jacos?: boolean; jacos_slug?: string };
   void recordRemotePlay({
@@ -253,7 +253,7 @@ export function recordPlayForAccount(track: SCTrack): void {
     permalink_url: track.permalink_url ?? undefined,
     // so the profile's cards can link back to /<user>/<song>
     jacos_slug: jacos.jacos ? jacos.jacos_slug ?? null : null,
-  });
+  }, seconds);
 }
 
 /* -------------------------------------------------------------------------- */
