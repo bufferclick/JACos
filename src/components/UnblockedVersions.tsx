@@ -2,6 +2,31 @@ import { useEffect, useState } from 'react';
 import { usePlayer } from '../state/PlayerContext';
 import { fmtDuration } from '../lib/format';
 import { getUnblockedVersions, songToTrack, type JacosSong } from '../lib/jacosSongs';
+import { hashPlaylistId } from '../lib/localLibrary';
+
+/**
+ * A row the server sent that is only *partly* usable.
+ *
+ * `jacos_unblocked_versions` answers with `upload_id`, but the client used to
+ * keep the row's id as `song.id` — for real unblocks that arrives `undefined`,
+ * and rendering the row then read `.length` of nothing and took the whole page
+ * down (the "Cannot read properties of undefined (reading 'length')" crash when
+ * opening unblocks). Fill in a stable id so a row can always be drawn.
+ */
+function normaliseSong(row: JacosSong & { upload_id?: string; id?: string }): JacosSong {
+  const id = String(row.id ?? row.upload_id ?? '');
+  return {
+    ...row,
+    id: id || `anon-${hashPlaylistId(`${row.title}|${row.username ?? ''}|${row.duration_ms ?? 0}`)}`,
+    username: row.username || 'unknown',
+    title: row.title || 'Untitled',
+    slug: row.slug || '',
+    audio_path: row.audio_path || '',
+    duration_ms: Number(row.duration_ms) || 0,
+    artwork_url: row.artwork_url ?? null,
+    description: row.description ?? null,
+  };
+}
 import type { SCTrack } from '../lib/soundcloud';
 
 /**
@@ -36,7 +61,7 @@ export default function UnblockedVersions({
     setVersions(null);
     void getUnblockedVersions(trackId ?? null, title, artist ?? '')
       .then((rows) => {
-        if (!cancelled) setVersions(Array.isArray(rows) ? rows : []);
+        if (!cancelled) setVersions(Array.isArray(rows) ? rows.map(normaliseSong) : []);
       })
       .catch(() => {
         if (!cancelled) setVersions([]);

@@ -11,7 +11,7 @@ import {
 import type Hls from 'hls.js';
 import { getTrackById, hydrateTrack, type SCTrack } from '../lib/soundcloud';
 import { toast } from '../lib/toast';
-import { applyEffects, attachEffects, cutEffects, DEFAULT_EFFECTS, isNeutral, MAX_BASS, MAX_REVERB, resumeEffects, resumeEffectsAsync, detachEffects, effectAnalysers, type TrackEffects } from '../lib/audioEffects';
+import { applyEffects, attachEffects, cutEffects, resumeEffects, resumeEffectsAsync, detachEffects, effectAnalysers } from '../lib/audioEffects';
 import { readString, writeString } from '../lib/storage';
 import {
   recordQualifiedPlay,
@@ -56,11 +56,6 @@ interface PlayerContextValue {
   /** pitch follows speed, like CapCut's "change audio pitch" (default on) */
   pitchFollowsSpeed: boolean;
   setPitchFollowsSpeed: (v: boolean) => void;
-  /** bass boost + reverb remembered per track id */
-  trackEffects: Record<string, TrackEffects>;
-  effects: TrackEffects;
-  setEffects: (next: Partial<TrackEffects>) => void;
-  clearEffects: () => void;
   /** speed remembered per track id; anything not listed plays at 1× */
   trackSpeeds: Record<string, number>;
   muted: boolean;
@@ -263,27 +258,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       return {};
     }
   });
-  /**
-   * Bass boost and reverb, also per track — a bass-boosted song keeps its
-   * settings and the next one starts clean.
-   */
-  const [trackEffects, setTrackEffects] = useState<Record<string, TrackEffects>>(() => {
-    try {
-      const parsed = JSON.parse(readString('track_effects') ?? '{}') as Record<string, Partial<TrackEffects>>;
-      const out: Record<string, TrackEffects> = {};
-      for (const [id, v] of Object.entries(parsed ?? {})) {
-        const bass = Number(v?.bass ?? 0);
-        const reverb = Number(v?.reverb ?? 0);
-        if (Number.isFinite(bass) && Number.isFinite(reverb) && (bass > 0 || reverb > 0)) {
-          out[id] = { bass, reverb };
-        }
-      }
-      return out;
-    } catch {
-      return {};
-    }
-  });
-  const [effects, setEffectsState] = useState<TrackEffects>(DEFAULT_EFFECTS);
   const [speed, setSpeedState] = useState<number>(1);
   // Pitch follows speed by default: 1.5× is higher and chipmunk-ish, 0.75× is
   // deeper — the way a tape or CapCut's pitch option behaves. Turn it off to
@@ -539,6 +513,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       // from the storage CDN, so ask for CORS explicitly (the bucket allows it).
       // Same-origin blobs and the cache do not care either way.
       audio.crossOrigin = track.jacos ? 'anonymous' : null;
+      // A fresh start (no saved second handed in) abandons the old spot: the
+      // last session's position belongs to the last session's song.
+      if (opts.startAt === undefined && attempt === 0) clearResumeEntry();
       releaseSource();
       currentTrackRef.current = track;
       setCurrent(track);
@@ -1019,8 +996,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const save = () => {
       const t = currentTrackRef.current;
-      if (!t || !Number.isFinite(audio.currentTime) || audio.currentTime < 5) return;
-      if (audio.ended) return;
+      // A spot is only worth keeping if listening had actually started. The old
+      // rule (>5 s of playhead) still matched a *stale* playhead from the last
+      // track, so opening a song and reading its page put you 10 seconds in
+      // before you pressed anything. Only real playback counts now.
+      if (!t || !Number.isFinite(audio.currentTime)) return;
+      if (audio.currentTime < 5 || listenedRef.current.seconds < 3) return;
+      if (audio.ended || audio.paused) return;
       saveResumeEntry(
         t.id,
         audio.currentTime,
@@ -1124,7 +1106,20 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setResumedFrom(null);
   }, []);
 
-  /** Pause, and cut the reverb tail dead instead of letting it ring on. */
+  // A page unload is the one save that must not be missed. The interval save
+  // covers a normal refresh, but a closed tab can be killed before it ticks.
+  useEffect(() => {
+    const save = () => {
+      const t = currentTrackRef.current;
+      if (!t || !Number.isFinite(audio.currentTime) || audio.currentTime < 5) return;
+      if (audio.paused || audio.ended) return;
+      saveResumeEntry(t.id, audio.currentTime, Number.isFinite(audio.duration) ? audio.duration : 0, t);
+    };
+    window.addEventListener('pagehide', save);
+    return () => window.removeEventListener('pagehide', save);
+  }, [audio]);
+
+  /** Pause, with a click-free mute of the output. */
   const pauseNow = useCallback(() => {
     audio.pause();
     cutEffects();
@@ -1214,39 +1209,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  /**
-   * Change the bass/reverb of the *current* song and remember it for that song.
-   */
-  const setEffects = useCallback((patch: Partial<TrackEffects>) => {
-    setEffectsState((prev) => {
-      const next: TrackEffects = {
-        bass: Math.max(0, Math.min(MAX_BASS, patch.bass ?? prev.bass)),
-        reverb: Math.max(0, Math.min(MAX_REVERB, patch.reverb ?? prev.reverb)),
-      };
-      applyEffects(next);
-      const key = currentRef.current ? String(currentRef.current.id) : null;
-      if (key) {
-        setTrackEffects((map) => {
-          const updated = { ...map };
-          if (isNeutral(next)) delete updated[key];
-          else updated[key] = next;
-          try {
-            writeString('track_effects', JSON.stringify(updated));
-          } catch {
-            /* storage full — the settings still apply now */
-          }
-          return updated;
-        });
-      }
-      return next;
-    });
-  }, []);
-
-  /** Reset this song to a clean sound (no shelf, no reverb). */
-  const clearEffects = useCallback(() => {
-    setEffects({ bass: 0, reverb: 0 });
-  }, [setEffects]);
-
   const setPitchFollowsSpeed = useCallback((v: boolean) => {
     setPitchFollowsSpeedState(v);
     writeString('pitch_follows_speed', v ? '1' : '0');
@@ -1287,8 +1249,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     audio.volume = muted ? 0 : volume;
   }, [audio, volume, muted]);
 
-  // Route the element through the bass/reverb graph once. If Web Audio is
-  // unavailable this returns null and playback is simply untouched.
+  // Route the element through the shared graph once (the visualiser's analysers
+  // live there). If Web Audio is unavailable this returns null and playback is
+  // simply untouched.
   useEffect(() => {
     attachEffects(audio);
     const resume = () => resumeEffects();
@@ -1320,9 +1283,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (!current) return;
     const own = trackSpeeds[String(current.id)] ?? trackSpeeds.global ?? 1;
     setSpeedState(own);
-    const ownEffects = trackEffects[String(current.id)] ?? DEFAULT_EFFECTS;
-    setEffectsState(ownEffects);
-    applyEffects(ownEffects);
+    applyEffects();
     // deliberately only when the track changes — editing the map for the
     // current track must not fight the audio element
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1589,10 +1550,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     duration,
     volume,
     speed,
-    effects,
-    setEffects,
-    clearEffects,
-    trackEffects,
     muted,
     shuffle,
     repeat,

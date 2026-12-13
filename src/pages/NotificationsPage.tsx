@@ -14,6 +14,7 @@ import {
   type JacosSong,
 } from '../lib/jacosSongs';
 import { soundOf } from '../lib/jacosAudio';
+import { onLiveChange } from '../lib/live';
 
 /**
  * Notifications — everyone's inbox, plus the owner's review queue.
@@ -48,6 +49,8 @@ export default function NotificationsPage() {
 
   useEffect(() => {
     void load();
+    // an upload lands, gets reviewed, or someone hypes you: refresh in place
+    return onLiveChange(() => void load());
   }, [load]);
 
   /**

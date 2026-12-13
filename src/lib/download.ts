@@ -19,7 +19,6 @@
 import { buildAudioChain, type AudioSource } from './mediaSources';
 import { getCachedAudio } from './audioCache';
 import type { SCTrack } from './soundcloud';
-import { bassKickDb, bassShelfDb, reverbDry, reverbWet } from './audioEffects';
 
 export type DownloadResult =
   | { ok: true; fromCache: boolean; bytes: number; speed?: number; pitch?: boolean }
@@ -154,11 +153,7 @@ function makeImpulse(ctx: BaseAudioContext, seconds = 3.1, decay = 2.1): AudioBu
  * tape speed change); otherwise playback-rate resampling still happens, and the
  * caller is told so it can prefer the untouched file.
  */
-async function renderAtSpeed(
-  blob: Blob,
-  speed: number,
-  effects: { bass?: number; reverb?: number } = {},
-): Promise<Blob> {
+async function renderAtSpeed(blob: Blob, speed: number): Promise<Blob> {
   const Ctor =
     window.OfflineAudioContext ??
     (window as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext }).webkitOfflineAudioContext;
@@ -181,47 +176,16 @@ async function renderAtSpeed(
   // source. (There is no pitch-preserving stage to disable here, which is
   // exactly the tape behaviour that was asked for.)
 
-  // The same bass shelf and reverb the player applies, rendered into the file.
-  let tail: AudioNode = offline.destination;
-  const bass = offline.createBiquadFilter();
-  bass.type = 'lowshelf';
-  bass.frequency.value = 110;
-  bass.gain.value = bassShelfDb(effects.bass ?? 0);
-  const kick = offline.createBiquadFilter();
-  kick.type = 'peaking';
-  kick.frequency.value = 65;
-  kick.Q.value = 0.9;
-  kick.gain.value = bassKickDb(effects.bass ?? 0);
-  src.connect(bass);
-  bass.connect(kick);
-
-  // A limiter of the same shape the player uses, so a downloaded bass-boosted
-  // file matches what was heard and does not clip on someone else's speakers.
+  // No EQ and no reverb any more: a re-render is the song at a new rate, which
+  // is the only thing "custom download" now means.
   const limiter = offline.createDynamicsCompressor();
   limiter.threshold.value = -2;
   limiter.knee.value = 0;
   limiter.ratio.value = 20;
   limiter.attack.value = 0.003;
   limiter.release.value = 0.16;
-
-  const reverbAmount = reverbWet(effects.reverb ?? 0);
-  if (reverbAmount > 0) {
-    const dry = offline.createGain();
-    const wet = offline.createGain();
-    const convolver = offline.createConvolver();
-    convolver.buffer = makeImpulse(offline);
-    dry.gain.value = reverbDry(effects.reverb ?? 0);
-    wet.gain.value = reverbAmount;
-    kick.connect(dry);
-    dry.connect(limiter);
-    kick.connect(convolver);
-    convolver.connect(wet);
-    wet.connect(limiter);
-    limiter.connect(tail);
-  } else {
-    kick.connect(limiter);
-    limiter.connect(tail);
-  }
+  src.connect(limiter);
+  limiter.connect(offline.destination);
 
   src.start(0);
 
@@ -241,29 +205,24 @@ async function renderAtSpeed(
 export async function downloadTrack(
   track: SCTrack,
   onProgress?: (label: string) => void,
-  opts: { speed?: number | null; effects?: { bass?: number; reverb?: number } | null } = {},
+  opts: { speed?: number | null } = {},
 ): Promise<DownloadResult> {
   const speed = opts.speed && Number.isFinite(opts.speed) ? opts.speed : 1;
-  const effects = opts.effects ?? {};
-  const hasEffects = (effects.bass ?? 0) > 0 || (effects.reverb ?? 0) > 0;
   const fetched = await fetchAudio(track, onProgress);
   if (!fetched) {
     return { ok: false, reason: 'Every source refused the download. Try again in a moment.' };
   }
 
-  if (Math.abs(speed - 1) < 0.001 && !hasEffects) {
+  if (Math.abs(speed - 1) < 0.001) {
     const ext = EXT[fetched.mime] ?? 'mp3';
     triggerSave(fetched.blob, `${safeName(track)}.${ext}`);
     return { ok: true, fromCache: fetched.fromCache, bytes: fetched.blob.size, speed: 1, pitch: true };
   }
 
   try {
-    onProgress?.(hasEffects ? `Rendering your custom version (${speed}×${(effects.bass ?? 0) > 0 ? `, bass ${Math.round(effects.bass ?? 0)} %` : ''}${(effects.reverb ?? 0) > 0 ? `, reverb ${Math.round(effects.reverb ?? 0)}%` : ''})…` : `Re-rendering at ${speed}×…`);
-    const rendered = await renderAtSpeed(fetched.blob, speed, effects);
-    const fxTag = hasEffects
-      ? `${(effects.bass ?? 0) > 0 ? ` bass+${Math.round(effects.bass ?? 0)}` : ''}${(effects.reverb ?? 0) > 0 ? ` reverb${Math.round(effects.reverb ?? 0)}` : ''}`
-      : '';
-    triggerSave(rendered, `${safeName(track)}${speedTag(speed)}${fxTag}.wav`);
+    onProgress?.(`Re-rendering at ${speed}×…`);
+    const rendered = await renderAtSpeed(fetched.blob, speed);
+    triggerSave(rendered, `${safeName(track)}${speedTag(speed)}.wav`);
     return { ok: true, fromCache: fetched.fromCache, bytes: rendered.size, speed, pitch: true };
   } catch {
     // WAV re-render unsupported for this container/browser: still hand over the

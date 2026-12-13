@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { getNotifications, getPendingUploads, markNotificationsRead, type JacosNotification } from '../lib/jacosSongs';
 import { currentUsername, onAccountChange } from '../lib/account';
+import { onLiveChange } from '../lib/live';
+import { onSocialChange } from '../lib/jacosSongs';
 
 /**
  * The notification box, next to the account menu.
@@ -22,10 +24,16 @@ export default function NotificationsBell() {
       if (me === 'buffer') void getPendingUploads().then((rows) => alive && setPending(rows.length));
     };
     load();
-    const timer = window.setInterval(load, 60_000);
+    // Someone hyped you / an upload was accepted / a song is waiting: refresh
+    // the moment it happens instead of on the next minute or a reload.
+    const offLive = onLiveChange(load);
+    const offLocal = onSocialChange(load);
+    const timer = window.setInterval(load, 90_000);
     const off = onAccountChange(load);
     return () => {
       alive = false;
+      offLive();
+      offLocal();
       window.clearInterval(timer);
       off();
     };
@@ -40,10 +48,17 @@ export default function NotificationsBell() {
         aria-label={unread > 0 ? `Notifications, ${unread} new` : 'Notifications'}
         title="Notifications"
         onClick={() => {
+          const wasClosed = !open;
           setOpen((v) => !v);
-          if (!open && unread > 0) {
-            void markNotificationsRead();
-            setItems((rows) => rows.map((n) => ({ ...n, read: true })));
+          if (wasClosed) {
+            // Opening it is the acknowledgement. Mark read first, *then* refetch,
+            // so the rows that just arrived come back already acknowledged and
+            // the badge cannot come back after being cleared.
+            void (async () => {
+              await markNotificationsRead();
+              const rows = await getNotifications();
+              setItems(rows.map((n) => ({ ...n, read: true })).slice(0, 6));
+            })();
           }
         }}
       >

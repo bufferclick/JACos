@@ -1,72 +1,44 @@
 /**
- * Bass boost and reverb, per song.
+ * The player's audio graph.
  *
- * One Web Audio graph for the whole app: the `<audio>` element is routed
- * through a bass shelf and a reverb send, and out. Each track carries its own
- * settings (`track_effects` in storage), so a bass-boosted song stays
- * bass-boosted and the next one starts clean — same rule as speed.
+ * This used to be a bass boost plus a reverb send. Both are **gone** (asked for
+ * twice: "remove bass boost and reverb") — the element is now routed straight
+ * through a limiter, which does nothing audible on its own and exists so the
+ * graph still has a fixed shape for the visualiser's analysers.
  *
- * Kept deliberately small: two knobs the listener can actually hear, not a
- * rack of plugins.
+ * The graph itself must stay: `createMediaElementSource` can only be called
+ * once per element, and the analysers that drive the waveform live here.
  */
 
+/** Kept so old stored settings typecheck; nothing reads them any more. */
 export interface TrackEffects {
-  /** 0–1000 % bass boost (0 % off, 100 % strong, 1000 % absurd — on purpose) */
   bass: number;
-  /** 0–1000 % reverb */
   reverb: number;
 }
 
-/** The ceiling for both knobs. Percent, not dB — but it goes to 1000 %. */
-export const MAX_BASS = 1000;
-export const MAX_REVERB = 1000;
+/** @deprecated effects were removed */
+export const MAX_BASS = 0;
+/** @deprecated effects were removed */
+export const MAX_REVERB = 0;
 
-/**
- * Bass mapping, in dB, on a curve rather than a straight line.
- *
- * The ceiling had to move: at 100 % a +24 dB shelf was still "I can't hear a
- * difference" on a phone. 1000 % now means **+50 dB** of low shelf plus a
- * resonant +22 dB kick at 65 Hz, which is genuinely extreme, while 100 % stays
- * exactly where it was (about +18 dB) so a setting that sounded right before
- * still sounds the same.
- *
- * `log1p` gives that spread: small values stay gentle, the top of the range
- * climbs steeply, and there is no cliff between 100 % and 101 %.
- */
-const BASS_DB_AT_MAX = 50;
-const BASS_KICK_AT_MAX = 22;
-const BASS_S = 50; // curvature: dB(100) ≈ 18, dB(1000) = 50
-
-function bassCurve(pct: number, atMax: number): number {
-  const p = clampPct(pct, MAX_BASS);
-  if (p <= 0) return 0;
-  return (atMax * Math.log1p(p / BASS_S)) / Math.log1p(MAX_BASS / BASS_S);
+/** @deprecated effects were removed — always 0 dB */
+export function bassShelfDb(_pct: number): number {
+  return 0;
 }
 
-/** Bass shelf gain for a percentage — shared with the offline re-render. */
-export function bassShelfDb(pct: number): number {
-  return bassCurve(pct, BASS_DB_AT_MAX);
+/** @deprecated effects were removed — always 0 dB */
+export function bassKickDb(_pct: number): number {
+  return 0;
 }
 
-/** Sub/kick peaking gain for a percentage — shared with the offline re-render. */
-export function bassKickDb(pct: number): number {
-  return bassCurve(pct, BASS_KICK_AT_MAX);
+/** @deprecated effects were removed — always a dry signal */
+export function reverbWet(_pct: number): number {
+  return 0;
 }
 
-/**
- * Reverb, as a wet gain. Above 100 % the wet signal is louder than the dry one,
- * which is what "too much reverb" actually sounds like; the dry signal ducks
- * out of its way so the tail is audible instead of buried.
- */
-export function reverbWet(pct: number): number {
-  const ratio = clampPct(pct, MAX_REVERB) / MAX_REVERB;
-  return 1.8 * Math.pow(ratio, 0.6);
-}
-
-/** Reverb dry level for a percentage — shared with the offline re-render. */
-export function reverbDry(pct: number): number {
-  const ratio = clampPct(pct, MAX_REVERB) / MAX_REVERB;
-  return Math.max(0.15, 1 - 0.85 * Math.pow(ratio, 0.6));
+/** @deprecated effects were removed — always a dry signal */
+export function reverbDry(_pct: number): number {
+  return 1;
 }
 
 function clampPct(value: number, max: number): number {
@@ -75,8 +47,9 @@ function clampPct(value: number, max: number): number {
 
 export const DEFAULT_EFFECTS: TrackEffects = { bass: 0, reverb: 0 };
 
-export function isNeutral(effects: TrackEffects): boolean {
-  return effects.bass === 0 && effects.reverb === 0;
+/** Always true now — no EQ, no reverb. */
+export function isNeutral(_effects?: TrackEffects): boolean {
+  return true;
 }
 
 interface Graph {
@@ -87,36 +60,15 @@ interface Graph {
   splitter: ChannelSplitterNode;
   analyserL: AnalyserNode;
   analyserR: AnalyserNode;
-  bass: BiquadFilterNode;
-  kick: BiquadFilterNode;
   limiter: DynamicsCompressorNode;
-  dry: GainNode;
-  wet: GainNode;
-  convolver: ConvolverNode;
   master: GainNode;
 }
 
 let graph: Graph | null = null;
-let impulse: AudioBuffer | null = null;
 /** set when the element had to be taken back out of the graph (see below) */
 let bypassed = false;
 /** last settings applied, so resuming restores exactly them */
 let currentEffects: TrackEffects = { ...DEFAULT_EFFECTS };
-
-/** A smooth impulse response — a big room, short enough to stay musical. */
-function makeImpulse(ctx: AudioContext, seconds = 3.1, decay = 2.1): AudioBuffer {
-  const rate = ctx.sampleRate;
-  const length = Math.floor(rate * seconds);
-  const buffer = ctx.createBuffer(2, length, rate);
-  for (let channel = 0; channel < 2; channel += 1) {
-    const data = buffer.getChannelData(channel);
-    for (let i = 0; i < length; i += 1) {
-      // exponentially decaying noise = a plausible room
-      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, decay);
-    }
-  }
-  return buffer;
-}
 
 /**
  * Route an audio element through the effect graph. Safe to call repeatedly; the
@@ -132,34 +84,15 @@ export function attachEffects(audio: HTMLAudioElement): Graph | null {
     const ctx = new Ctor();
     const source = ctx.createMediaElementSource(audio);
 
-    const bass = ctx.createBiquadFilter();
-    bass.type = 'lowshelf';
-    bass.frequency.value = 110;
-    bass.gain.value = 0;
-
-    // A resonant nudge around 65 Hz gives the boost a physical thump instead of
-    // just a warmer low end — this is the part you hear on small speakers.
-    const kick = ctx.createBiquadFilter();
-    kick.type = 'peaking';
-    kick.frequency.value = 65;
-    kick.Q.value = 0.9;
-    kick.gain.value = 0;
-
-    // Insurance: a boosted mix peaks far past 0 dBFS, and clipping is exactly
-    // what made the old version unlistenable. The limiter only bites when the
-    // bass is really pushed.
+    // No EQ here any more: the element goes straight into a limiter that only
+    // exists to keep peaks sane, then out.
     const limiter = ctx.createDynamicsCompressor();
-    limiter.threshold.value = -2;
-    limiter.knee.value = 0;
-    limiter.ratio.value = 20;
+    limiter.threshold.value = -1;
+    limiter.knee.value = 6;
+    limiter.ratio.value = 12;
     limiter.attack.value = 0.003;
-    limiter.release.value = 0.16;
+    limiter.release.value = 0.2;
 
-    const dry = ctx.createGain();
-    const wet = ctx.createGain();
-    const convolver = ctx.createConvolver();
-    impulse = makeImpulse(ctx);
-    convolver.buffer = impulse;
     const master = ctx.createGain();
 
     // The visualiser's tap lives here too. A second `createMediaElementSource`
@@ -180,17 +113,9 @@ export function attachEffects(audio: HTMLAudioElement): Graph | null {
       a.maxDecibels = -12;
     }
 
-    // source → bass → kick → [dry + reverb send] → master → limiter → speakers
-    //                                                        └→ analyser (plus a
-    //                                                           stereo split for
-    //                                                           the two-sided view)
-    source.connect(bass);
-    bass.connect(kick);
-    kick.connect(dry);
-    dry.connect(master);
-    kick.connect(convolver);
-    convolver.connect(wet);
-    wet.connect(master);
+    // source → master → limiter → speakers
+    //                     └→ analyser (plus a stereo split for the two-sided view)
+    source.connect(master);
     master.connect(limiter);
     limiter.connect(ctx.destination);
     limiter.connect(analyser);
@@ -198,10 +123,7 @@ export function attachEffects(audio: HTMLAudioElement): Graph | null {
     splitter.connect(analyserL, 0);
     splitter.connect(analyserR, 1);
 
-    dry.gain.value = 1;
-    wet.gain.value = 0;
-
-    graph = { ctx, source, analyser, splitter, analyserL, analyserR, bass, kick, limiter, dry, wet, convolver, master };
+    graph = { ctx, source, analyser, splitter, analyserL, analyserR, limiter, master };
     return graph;
   } catch {
     // No Web Audio (or the element is already routed elsewhere): play untouched.
@@ -210,61 +132,31 @@ export function attachEffects(audio: HTMLAudioElement): Graph | null {
   }
 }
 
-/** Apply one track's settings. Silently does nothing without Web Audio. */
-export function applyEffects(effects: TrackEffects): void {
-  currentEffects = { ...effects };
+/**
+ * Kept for the callers that still announce a track change: with no EQ and no
+ * reverb there is nothing to set, only a suspended context to wake up.
+ */
+export function applyEffects(_effects?: TrackEffects): void {
   if (!graph || bypassed) return;
-  // An AudioContext created before the first gesture starts *suspended*, and a
-  // suspended context silences everything routed through it — including a song
-  // that is otherwise playing. Resuming here (from play/pause/seek handlers,
-  // which are gestures) is what stops "the first press has no sound".
   void graph.ctx.resume().catch(() => undefined);
-  const { ctx, bass, kick, dry, wet } = graph;
-  if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
-  bass.gain.value = bassShelfDb(effects.bass);
-  kick.gain.value = bassKickDb(effects.bass);
-  // 100 % reverb is a clearly wet room (the dry signal ducked almost in half),
-  // not a cathedral of feedback: the tail is still short and the limiter holds
-  // the peaks.
-  wet.gain.value = reverbWet(effects.reverb);
-  dry.gain.value = reverbDry(effects.reverb);
 }
 
 /**
- * Silence the effect chain now.
+ * Silence the chain now.
  *
- * Reverb is a 2.2-second convolution tail: pausing the element leaves the tail
- * ringing, which sounds like the song is still fading out somewhere. Pulling the
- * master to zero stops it in the same frame, and the next `applyEffects` brings
- * it back.
+ * There is no reverb tail to cut any more, so this is only the master gain:
+ * mute for a frame so a hard pause produces no click, then restore.
  */
 export function cutEffects(): void {
   if (!graph) return;
   const now = graph.ctx.currentTime;
-  const { master, wet, convolver } = graph;
-  // The reverb tail lives inside the convolver; muting the output alone leaves
-  // it *running* for another couple of seconds, which is audible the moment
-  // anything else starts. Killing the wet send and restarting the convolver
-  // drops the tail for real.
-  wet.gain.cancelScheduledValues(now);
-  wet.gain.setValueAtTime(0, now);
-  try {
-    convolver.buffer = null;
-    convolver.buffer = impulse;
-  } catch {
-    /* older engines — the mute below still silences it */
-  }
-  master.gain.cancelScheduledValues(now);
-  master.gain.setValueAtTime(0, now);
-  // restore on the next tick so a resume is instant and inaudible
+  graph.master.gain.cancelScheduledValues(now);
+  graph.master.gain.setValueAtTime(0, now);
   window.setTimeout(() => {
     if (!graph) return;
     graph.master.gain.setValueAtTime(1, graph.ctx.currentTime);
-    applyEffects(currentEffects);
-  }, 70);
+  }, 60);
 }
-
-
 
 /** The analysers the visualiser should read from, if the graph exists. */
 export function effectAnalysers(): {

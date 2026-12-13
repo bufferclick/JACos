@@ -48,10 +48,9 @@ export default function TrackRow({
   reorder?: RowReorderProps;
   showDate?: boolean;
 }) {
-  const { current, status, toggle, playQueue, liked, toggleLike, source: playSource, trackSpeeds, trackEffects } = usePlayer();
+  const { current, status, toggle, playQueue, liked, toggleLike, source: playSource, trackSpeeds } = usePlayer();
   // A song that was changed once says so, even when it is not the one playing.
   const ownSpeed = trackSpeeds[String(track.id)] ?? 1;
-  const ownFx = trackEffects[String(track.id)];
   const rawUnblockCount = useUnblockCount(track);
   const unblockCount = Number.isFinite(rawUnblockCount) ? rawUnblockCount : 0;
   const [unblocksOpen, setUnblocksOpen] = useState(false);
@@ -155,10 +154,9 @@ export default function TrackRow({
           <button className="track-title" onClick={onPlay} title={track.title}>{track.title}</button>
         )}
 
-        {(ownSpeed !== 1 || !!ownFx) && (
+        {ownSpeed !== 1 && (
           <span className="track-marks" aria-hidden="true">
-            {ownSpeed !== 1 && <span className="track-speed-pill">{ownSpeed}×</span>}
-            {ownFx && <span className="track-fx-pill">fx</span>}
+            <span className="track-speed-pill">{ownSpeed}×</span>
           </span>
         )}
 

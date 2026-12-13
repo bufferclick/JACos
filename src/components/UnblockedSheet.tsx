@@ -14,7 +14,8 @@ export default function UnblockedSheet({
   count,
   onClose,
 }: {
-  track: SCTrack;
+  /** only the parts of a track this panel needs — a card's stub is enough */
+  track: Pick<SCTrack, 'id' | 'title'> & { user?: { username?: string } | null };
   count: number;
   onClose: () => void;
 }) {
@@ -26,7 +27,7 @@ export default function UnblockedSheet({
         <div className="modal-body">
           <div className="dl-head">
             <div>
-              <h2 className="dl-title">{count} unblocked version{count === 1 ? '' : 's'}</h2>
+              <h2 className="dl-title">{Math.max(count, 1)} unblocked version{count === 1 ? '' : 's'}</h2>
               <p className="dl-copy">{track.title} · {track.user?.username ?? 'unknown artist'}</p>
             </div>
             <button className="icon-btn" onClick={onClose} aria-label="Close">
@@ -38,7 +39,7 @@ export default function UnblockedSheet({
           <UnblockedVersions
             title={track.title}
             artist={track.user?.username ?? ''}
-            trackId={track.id}
+            trackId={typeof track.id === 'number' && track.id > 0 ? track.id : null}
             onPick={(picked) => {
               onClose();
               playQueue([picked], 0, { type: 'single', id: picked.id, title: picked.title });

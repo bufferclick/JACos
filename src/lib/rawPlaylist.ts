@@ -97,10 +97,17 @@ function trackFromAny(t: Partial<RawTrack> & { id?: unknown }): RawTrack | null 
 
 /** Read a SoundCloud/soundcloud-ish URL into an id + guessed permalink. */
 function idFromUrl(url: string): number | null {
-  const m = /soundcloud\.com\/[^/]+\/([a-z0-9-]+)/i.exec(url) ?? /\/tracks\/(\d+)/.exec(url);
-  if (!m) return null;
-  // A permalink is not an id; the numeric form only comes from /tracks/<id>
-  return /^\d+$/.test(m[1]) ? Number(m[1]) : null;
+  // `/tracks/<id>` is the only numeric form; anything else is a permalink, and
+  // a permalink needs the API to become a track (see `resolveRawPermalinks`)
+  const numeric = /\/tracks\/(\d+)/i.exec(url);
+  if (numeric) return Number(numeric[1]);
+  return null;
+}
+
+/** The artist part of a soundcloud URL: soundcloud.com/<artist>/<track>. */
+function artistFromUrl(url: string): string {
+  const m = /soundcloud\.com\/([^/?#]+)/i.exec(url);
+  return m ? decodeURIComponent(m[1]) : 'Unknown artist';
 }
 
 /**
@@ -171,7 +178,7 @@ export function parseRaw(input: string): RawPlaylist | null {
         id: urlId ?? 0,
         title: guess.replace(/-/g, ' '),
         duration: 0,
-        artist: 'Unknown artist',
+        artist: artistFromUrl(body),
         artwork_url: null,
         permalink_url: body,
       });
@@ -198,6 +205,36 @@ export function parseRaw(input: string): RawPlaylist | null {
 
   if (!name && tracks.length === 0) return null;
   return { name: name || 'Pasted playlist', slug, id, tracks };
+}
+
+/**
+ * Turn pasted permalinks into real tracks.
+ *
+ * A pasted `soundcloud.com/<artist>/<track>` line has no id until SoundCloud
+ * resolves it, so those rows used to be dropped (or kept as id-0 ghosts with
+ * no artwork and a dead artist link). Resolving them up front makes a pasted
+ * list indistinguishable from one built by clicking.
+ */
+export async function resolveRawTracks(
+  rows: RawTrack[],
+  resolve: (url: string) => Promise<SCTrack | null>,
+): Promise<SCTrack[]> {
+  const out: SCTrack[] = [];
+  for (const row of rows) {
+    if (row.id > 0) {
+      out.push(rawToSCTrack(row));
+      continue;
+    }
+    if (!row.permalink_url) continue;
+    const hit = await resolve(row.permalink_url).catch(() => null);
+    if (hit) {
+      // a real track: real title, real artwork, real artist page
+      out.push(hit);
+      continue;
+    }
+    out.push(rawToSCTrack(row));
+  }
+  return out;
 }
 
 /** Raw snapshot → the SCTrack shape the rest of the app speaks. */

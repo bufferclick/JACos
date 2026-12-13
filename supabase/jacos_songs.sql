@@ -784,3 +784,77 @@ create policy "uploaders replace jacos audio" on storage.objects
   for update using (
     bucket_id = 'jacos-audio' and (storage.foldername(name))[1] = auth.uid()::text
   );
+
+/* ==========================================================================
+   Live updates (v0.4.6)
+   --------------------------------------------------------------------------
+   Opening two tabs and hyping someone in one of them used to leave the other
+   tab showing the old number until a reload: every page fetched once on mount
+   and never again. The fix is one append-only table, published over realtime,
+   that anything meaningful writes a row to. Pages subscribe to it and refetch
+   the numbers they show.
+
+   Pings are written by *triggers* on the tables that matter, plus explicitly
+   where a change would otherwise be invisible (a hype, a cleaned-up queue).
+   ========================================================================== */
+
+create table if not exists public.jacos_pings (
+  seq     bigint generated always as identity,
+  id      uuid not null default gen_random_uuid(),
+  kind    text not null,
+  payload jsonb not null default '{}'::jsonb,
+  at      timestamptz not null default now(),
+  primary key (id, at)
+) partition by range (at);
+
+create table if not exists public.jacos_pings_now partition of public.jacos_pings
+  for values from ('2020-01-01') to ('2100-01-01');
+
+alter table public.jacos_pings enable row level security;
+drop policy if exists "pings are readable" on public.jacos_pings;
+create policy "pings are readable" on public.jacos_pings for select using (true);
+grant select on public.jacos_pings to anon, authenticated;
+alter publication supabase_realtime add table public.jacos_pings;
+
+create or replace function public.jacos_ping(p_kind text, p_payload jsonb default '{}'::jsonb)
+returns void language sql security definer set search_path = public
+as $fn$
+  insert into public.jacos_pings (kind, payload) values (p_kind, coalesce(p_payload, '{}'::jsonb))
+$fn$;
+
+create or replace function public.jacos_ping_trigger()
+returns trigger language plpgsql security definer set search_path = public
+as $fn$
+begin
+  insert into public.jacos_pings (kind, payload)
+  values (tg_argv[0], jsonb_build_object('table', tg_table_name, 'op', tg_op));
+  return null;
+end;
+$fn$;
+
+drop trigger if exists jacos_ping_uploads on public.jacos_uploads;
+create trigger jacos_ping_uploads after insert or update or delete on public.jacos_uploads
+  for each statement execute function public.jacos_ping_trigger('uploads');
+drop trigger if exists jacos_ping_notifs on public.jacos_notifications;
+create trigger jacos_ping_notifs after insert or update or delete on public.jacos_notifications
+  for each statement execute function public.jacos_ping_trigger('notifs');
+drop trigger if exists jacos_ping_profiles on public.jacos_profiles;
+create trigger jacos_ping_profiles after update on public.jacos_profiles
+  for each statement execute function public.jacos_ping_trigger('profiles');
+drop trigger if exists jacos_ping_hypes on public.jacos_hypes;
+create trigger jacos_ping_hypes after insert or delete on public.jacos_hypes
+  for each statement execute function public.jacos_ping_trigger('hypes');
+
+/* Everyone who has hyped this profile — the list behind the Hypes number. */
+create or replace function public.jacos_hypes_of(p_username text)
+returns jsonb language sql stable security definer set search_path = public
+as $fn$
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'username', p.username, 'name', p.display_name,
+           'avatar_url', p.pfp_track->>'artwork_url', 'at', h.created_at)
+         order by h.created_at desc), '[]'::jsonb)
+    from public.jacos_hypes h
+    join public.jacos_profiles p on p.user_id = h.from_id
+   where h.to_id = (select user_id from public.jacos_profiles where username = lower(p_username))
+$fn$;
+grant execute on function public.jacos_hypes_of(text) to anon, authenticated;
