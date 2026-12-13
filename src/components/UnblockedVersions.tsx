@@ -25,7 +25,10 @@ function normaliseSong(row: JacosSong & { upload_id?: string; id?: string }): Ja
     duration_ms: Number(row.duration_ms) || 0,
     artwork_url: row.artwork_url ?? null,
     description: row.description ?? null,
-  };
+    // the uploader's chosen picture comes back as `avatar_url`; keep it, so the
+    // list can show a face instead of a bare handle
+    avatar_url: (row as JacosSong & { avatar_url?: string | null }).avatar_url ?? row.artwork_url ?? null,
+  } as JacosSong & { avatar_url?: string | null };
 }
 import type { SCTrack } from '../lib/soundcloud';
 
@@ -119,6 +122,7 @@ export default function UnblockedVersions({
                   {song.title}
                 </a>
                 <a className="unblocked-by" href={`/${encodeURIComponent(song.username)}`}>
+                  <Avatar src={(song as JacosSong & { avatar_url?: string | null }).avatar_url ?? null} name={song.username} />
                   by {song.username}
                 </a>
               </span>
@@ -128,5 +132,28 @@ export default function UnblockedVersions({
         })}
       </ul>
     </section>
+  );
+}
+
+/** The uploader's picture (their chosen liked track), or their initials. */
+function Avatar({ src, name }: { src: string | null; name: string }) {
+  const [failed, setFailed] = useState(false);
+  if (!src || failed) {
+    return (
+      <span className="unblocked-avatar is-bare" aria-hidden="true">
+        {name.slice(0, 1).toUpperCase()}
+      </span>
+    );
+  }
+  return (
+    <img
+      className="unblocked-avatar"
+      src={src}
+      alt=""
+      width={18}
+      height={18}
+      loading="lazy"
+      onError={() => setFailed(true)}
+    />
   );
 }

@@ -858,3 +858,55 @@ as $fn$
    where h.to_id = (select user_id from public.jacos_profiles where username = lower(p_username))
 $fn$;
 grant execute on function public.jacos_hypes_of(text) to anon, authenticated;
+
+/* ==========================================================================
+   Profile themes (v0.4.7)
+   --------------------------------------------------------------------------
+   An accent colour saved on the account and applied only while someone is on
+   `/<user>` — the client paints it and takes it back off on navigation, so a
+   visitor's own theme is never overwritten beyond that page.
+   ========================================================================== */
+
+alter table public.jacos_profiles add column if not exists theme text not null default 'default';
+
+create or replace function public.jacos_set_profile_theme(p_theme text)
+returns jsonb language plpgsql security definer set search_path = public
+as $fn$
+declare
+  v_uid uuid := auth.uid();
+  v_theme text := lower(coalesce(p_theme, 'default'));
+begin
+  if v_uid is null then raise exception 'not signed in' using errcode = '42501'; end if;
+  if v_theme not in ('default','orange','sunset','violet','ocean','forest','rose','mono') then
+    raise exception 'unknown theme' using errcode = '22023';
+  end if;
+  update public.jacos_profiles set theme = v_theme, updated_at = now() where user_id = v_uid;
+  return jsonb_build_object('ok', true, 'theme', v_theme);
+end;
+$fn$;
+grant execute on function public.jacos_set_profile_theme(text) to authenticated;
+
+/* unblocks: the uploader's own picture, and a real `id` for every row */
+create or replace function public.jacos_unblocked_versions(
+  p_track_id bigint, p_title text, p_artist text
+) returns jsonb
+language sql stable security definer
+set search_path = public
+as $fn$
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', u.id, 'upload_id', u.id, 'title', u.title, 'slug', u.slug,
+           'username', u.username, 'audio_path', u.audio_path,
+           'duration_ms', u.duration_ms, 'artwork_url', u.artwork_url,
+           'avatar_url', p.pfp_track->>'artwork_url',
+           'plays', u.plays)
+         order by u.created_at), '[]'::jsonb)
+    from public.jacos_unblocks x
+    join public.jacos_uploads u on u.id = x.upload_id
+    left join public.jacos_profiles p on p.user_id = u.user_id and p.username = u.username
+   where u.status = 'approved'
+     and (
+       (p_track_id is not null and x.sc_track_id = p_track_id)
+       or x.match_key = public.jacos_match_key(p_title, p_artist)
+     )
+$fn$;
+grant execute on function public.jacos_unblocked_versions(bigint, text, text) to anon, authenticated;

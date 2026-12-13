@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { currentUsername } from '../lib/account';
-import { getPublicProfile, updateProfile } from '../lib/supabase';
+import { getPublicProfile, setProfileTheme, updateProfile } from '../lib/supabase';
 import { toast } from '../lib/toast';
 import { getLikedTracks } from '../lib/localLibrary';
 import { artwork } from '../lib/soundcloud';
 import { setProfilePfp } from '../lib/jacosSongs';
+import { PROFILE_THEMES, isProfileTheme, type ProfileTheme } from '../lib/theme';
 import DangerZone from './DangerZone';
 
 /**
@@ -23,6 +24,8 @@ export default function ProfileSettingsSection() {
   const [pfp, setPfp] = useState<{ title: string; artwork_url: string | null } | null>(null);
   const [pfpOpen, setPfpOpen] = useState(false);
   const [likes, setLikes] = useState<ReturnType<typeof getLikedTracks>>([]);
+  const [theme, setTheme] = useState<ProfileTheme>('default');
+  const [themeBusy, setThemeBusy] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -37,6 +40,7 @@ export default function ProfileSettingsSection() {
         setBio(profile?.bio ?? '');
         setIsPublic(profile?.is_public ?? true);
         setPfp(profile?.pfp_track ? { title: profile.pfp_track.title, artwork_url: profile.pfp_track.artwork_url } : null);
+        setTheme(isProfileTheme(profile?.theme) ? profile.theme : 'default');
       })
       .finally(() => alive && setLoading(false));
     return () => {
@@ -100,6 +104,42 @@ export default function ProfileSettingsSection() {
         maxLength={200}
         disabled={loading}
       />
+
+      {/*
+        ---- profile theme ----
+        Saves to the account and paints `/<you>` only: a visitor sees your
+        colours on your page and their own everywhere else.
+      */}
+      <span className="field-label">Profile theme</span>
+      <p className="modal-help">
+        The accent colour of your profile page. Visitors see it while they are on
+        <code> /{username}</code> — the rest of JACo&rsquo;s stays in their own theme.
+      </p>
+      <div className="profile-theme-grid" role="group" aria-label="Profile theme">
+        {PROFILE_THEMES.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            className={`profile-theme-option${theme === t.id ? ' is-active' : ''}`}
+            aria-pressed={theme === t.id}
+            disabled={themeBusy}
+            onClick={() => {
+              setTheme(t.id);
+              setThemeBusy(true);
+              void setProfileTheme(t.id)
+                .then(() => toast(t.id === 'default' ? 'Profile theme reset.' : `Profile theme: ${t.label}.`))
+                .catch(() => {
+                  setTheme(theme);
+                  toast('Could not save the theme.');
+                })
+                .finally(() => setThemeBusy(false));
+            }}
+          >
+            <span className="profile-theme-dot" style={{ background: `linear-gradient(135deg, ${t.swatch}, ${t.deep})` }} aria-hidden="true" />
+            {t.label}
+          </button>
+        ))}
+      </div>
 
       {/* ---- profile picture: a song from your likes, no file uploads ---- */}
       <span className="field-label">Profile picture</span>
