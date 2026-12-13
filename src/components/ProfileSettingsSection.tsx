@@ -5,7 +5,7 @@ import { toast } from '../lib/toast';
 import { getLikedTracks } from '../lib/localLibrary';
 import { artwork } from '../lib/soundcloud';
 import { setProfilePfp } from '../lib/jacosSongs';
-import { PROFILE_THEMES, applyProfileTheme, isProfileTheme, type ProfileTheme } from '../lib/theme';
+import { PROFILE_THEMES, applyProfileTheme, isProfileTheme, setOwnTheme, type ProfileTheme } from '../lib/theme';
 import DangerZone from './DangerZone';
 
 /**
@@ -62,8 +62,7 @@ export default function ProfileSettingsSection() {
    * work". This shows it immediately, everywhere.
    */
   const preview = (theme: ProfileTheme, custom?: string | null) => {
-    applyProfileTheme(theme, custom ?? null);
-    window.dispatchEvent(new CustomEvent('jacos:theme'));
+    setOwnTheme(theme, custom);
   };
 
   /** Save a `#rrggbb` as this account's custom profile colour. */

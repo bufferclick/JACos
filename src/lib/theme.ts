@@ -26,12 +26,24 @@ function resolved(pref: ThemePref): 'light' | 'dark' {
   }
 }
 
-export function applyTheme(pref: ThemePref): void {
-  const mode = resolved(pref);
+/**
+ * Write the light/dark mode onto the root — and nothing else.
+ *
+ * This exists because the obvious version recursed until the stack died:
+ * clearing a theme called `applyTheme` to restore the visitor's look, and
+ * `applyTheme` repainted the previously remembered theme by calling back into
+ * the picker, which cleared it again. Keeping "set the mode" and "apply the
+ * preference" apart is what stops that loop existing at all.
+ */
+function setMode(mode: 'light' | 'dark'): void {
   document.documentElement.dataset.theme = mode;
   document.documentElement.style.colorScheme = mode;
+}
+
+export function applyTheme(pref: ThemePref): void {
+  setMode(resolved(pref));
   // a tint is built *from* the light/dark mode, so it has to be rebuilt with it
-  if (lastPaint !== undefined) applyProfileTheme(lastPaint.theme, lastPaint.custom);
+  if (lastPaint?.theme) applyProfileTheme(lastPaint.theme, lastPaint.custom);
 }
 
 export function setThemePref(pref: ThemePref): void {
@@ -113,7 +125,7 @@ export function shade(hex: string, amount = -0.16): string {
 }
 
 /** What is painted right now, so a light/dark switch can repaint the same tint. */
-let lastPaint: { theme: ProfileTheme | null; custom: string | null } | undefined = undefined;
+let lastPaint: { theme: ProfileTheme | null; custom: string | null } | null | undefined = undefined;
 
 /** Who owns the current colours: a profile being viewed, or nobody. */
 let owner: string | null = null;
@@ -124,6 +136,22 @@ export function themeOwner(): string | null {
 
 export function setThemeOwner(username: string | null): void {
   owner = username;
+}
+
+/**
+ * The signed-in account's own theme — the app's colours whenever no profile is
+ * being viewed. Kept here so a change is known to everything that repaints,
+ * instead of each caller remembering its own copy and fighting the others.
+ */
+let ownTheme: { theme: ProfileTheme | null; custom: string | null } = { theme: null, custom: null };
+
+export function setOwnTheme(theme: ProfileTheme | null, custom?: string | null): void {
+  ownTheme = { theme: theme ?? null, custom: custom ?? null };
+  if (!owner) applyProfileTheme(ownTheme.theme, ownTheme.custom);
+}
+
+export function paintOwnTheme(): void {
+  applyProfileTheme(ownTheme.theme, ownTheme.custom);
 }
 
 /**
@@ -149,7 +177,28 @@ export function inkOn(hex: string): string {
   return luminance(hex) > 0.45 ? '#121212' : '#ffffff';
 }
 
+let painting = false;
+
 export function applyProfileTheme(theme: ProfileTheme | null, custom?: string | null): void {
+  /*
+   * A hard stop on re-entry.
+   *
+   * The first version of this file recursed until the tab died — one call
+   * repainted, that paint set the mode, setting the mode repainted. The cause is
+   * fixed, but a theme is applied from a lot of places (routes, settings, live
+   * pings, account switches), and a stack overflow white-screens the app. A
+   * paint inside a paint is never intentional, so the inner one is dropped.
+   */
+  if (painting) return;
+  painting = true;
+  try {
+    paintProfileTheme(theme, custom);
+  } finally {
+    painting = false;
+  }
+}
+
+function paintProfileTheme(theme: ProfileTheme | null, custom?: string | null): void {
   const root = document.documentElement;
   const picked =
     theme === 'custom' && custom && /^#[0-9a-f]{6}$/i.test(custom)
@@ -157,17 +206,21 @@ export function applyProfileTheme(theme: ProfileTheme | null, custom?: string | 
       : theme && theme !== 'default'
         ? PROFILE_THEMES.find((t) => t.id === theme) ?? null
         : null;
-  lastPaint = { theme, custom: custom ?? null };
   if (!picked) {
+    // strip: forget the tint, and make sure nothing repaints it while we do
+    lastPaint = null;
     root.removeAttribute('data-profile-theme');
     for (const v of ['--orange', '--orange-hover', '--orange-active', '--orange-tint', '--on-accent', '--bg', '--panel', '--panel-grey', '--field', '--selection']) {
       root.style.removeProperty(v);
     }
-    // back to the visitor's own look: the stored app theme, or the OS's
-    const pref = getThemePref();
-    if (pref) applyTheme(pref);
+    // back to the visitor's own look. The mode is set directly, not through
+    // `applyTheme`, which would try to repaint this very theme again.
+    setMode(resolved(getThemePref()));
+    lastPaint = { theme: null, custom: null };
     return;
   }
+
+  lastPaint = { theme, custom: custom ?? null };
 
   /*
    * A theme is the whole app, not a highlight.
