@@ -2,7 +2,7 @@
 
 **Just Another Copy of Sweden's Soundcloud** — paste a public SoundCloud profile or playlist URL and stream what they publish, straight from SoundCloud's own CDN.
 
-[![version](https://img.shields.io/badge/version-0.4.5-ff5500.svg)](package.json)
+[![version](https://img.shields.io/badge/version-0.4.6-ff5500.svg)](package.json)
 [![license](https://img.shields.io/badge/license-MIT-ff5500.svg)](LICENSE)
 
 Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all audio belongs to its uploaders.
@@ -114,6 +114,21 @@ Settings, **About**: version and build timestamp of the running build, GitHub li
 The version in the footer comes from `package.json` at build time (see `src/lib/buildInfo.ts`) — if the live site shows an older number, the deploy is stale, not the code.
 
 ## Changelog
+
+### 0.4.6
+
+**Live updates, the people behind your hypes, and the end of bass boost and reverb.**
+
+- **Opening “unblocks” no longer breaks the page.** Those rows come back from the server keyed by `upload_id`, not `id`; a missing id made the row reader ask for `.length` of nothing and the whole page fell over. Rows are normalised now, and the panel accepts a card's trimmed-down track.
+- **A pasted playlist behaves like a hand-built one.** Raw text only carries ids and titles, so its rows had no artwork, the artist name went nowhere and titles were dead text. Pasted permalinks are resolved on creation and every thin row is looked up and merged in, keeping the order you pasted.
+- **Bass boost and reverb are gone.** Both the player graph and the download renderer are plain now — the element goes through a limiter and straight out. The old `track_effects` settings are simply ignored.
+- **Things update while you look at them.** Hype, upload, review and profile changes write to one append-only `jacos_pings` table that is published over realtime; every surface that shows a number — the bell, the notifications page, a profile's Fame and Hypes, an “unblocks” badge — refetches when it fires. A 20-second poll and a refresh on focus cover a blocked socket or a sleeping tab, so nothing waits for a reload.
+- **Hypes shows who.** Pressing the Hypes number opens the list of people who hyped that profile, with their picture, name and handle.
+- **Fame is no longer a link** — it used to scroll you into the middle of the page for no reason. The hint under the stats says where it comes from.
+- **Songs with no picture get the mark**: the JACo's `[\]` logo in black and white instead of an orange tile of initials.
+- **A song starts at the beginning.** A spot is only remembered from real playback, and starting a different song clears the old one — no more “it remembered where I was” on a song you had not played.
+- **The wipe's own SQL error is fixed**: the dynamic `DELETE` now carries `where true`, because this project's `pg-safeupdate` rejects a DELETE without a WHERE clause. (Applied to the live database as well.)
+- Version 0.4.6.
 
 ### 0.4.5
 
