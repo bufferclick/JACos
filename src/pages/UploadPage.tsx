@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useDocumentTitle, navigate } from '../lib/router';
 import { getLikedTracks } from '../lib/localLibrary';
 import { artwork, searchTracks, type SCTrack } from '../lib/soundcloud';
+import { getUnblockRequest } from '../lib/jacosSongs';
 import { toast } from '../lib/toast';
 import { getSession } from '../lib/supabase';
 import { soundcloudPageFor, uploadSong } from '../lib/jacosSongs';
@@ -66,7 +67,43 @@ export default function UploadPage() {
     } catch {
       target = null;
     }
-    if (!target) return;
+
+    /*
+     * `/upload?unblock=1&request=<id>` — the request page's own hand-over.
+     *
+     * It used to go through sessionStorage alone, so a reload lost the request
+     * and a denied copy could not be traced back to the ask it answered. The id
+     * is in the URL now, and it is written into the upload row so a denied copy
+     * reopens exactly that request.
+     */
+    const params = new URLSearchParams(window.location.search);
+    const fromQuery = params.get('request');
+    const unblockQuery = params.get('unblock') === '1' || !!fromQuery;
+    if (fromQuery) setRequestId(fromQuery);
+    if (unblockQuery && !target && fromQuery) {
+      // no song carried over: still an unblock, and the request id is enough
+      setIsUnblock(true);
+      void getUnblockRequest(fromQuery).then((req) => {
+        if (!req) return;
+        setTitle(req.title);
+        setUnblockPicks([
+          {
+            id: req.sc_track_id ?? 0,
+            title: req.title,
+            duration: 0,
+            artwork_url: (req as { artwork_url?: string | null }).artwork_url ?? null,
+            user: { id: 0, username: req.artist ?? '', permalink: req.artist ?? '', permalink_url: '', avatar_url: null },
+            unblock_link: req.link ?? req.sc_link ?? undefined,
+          } as SCTrack & { unblock_link?: string },
+        ]);
+      });
+      return;
+    }
+
+    if (!target) {
+      if (unblockQuery) setIsUnblock(true);
+      return;
+    }
     if (target.requestId) setRequestId(target.requestId);
     setIsUnblock(true);
     setTitle(target.title);
@@ -88,6 +125,17 @@ export default function UploadPage() {
       /* ignore */
     }
   }, []);
+
+  /**
+   * An unblock wears the blocked song's own picture unless you say otherwise.
+   *
+   * The picker defaulted to nothing, so every unblock arrived with a blank
+   * square and the reviewer had no idea which song it stood in for. The
+   * blocked track's artwork is the sensible default; picking a different one
+   * from your likes still wins, and clearing the pick brings the default back.
+   */
+  const defaultArt = isUnblock ? unblockPicks[0] ?? null : null;
+  const effectiveArt = artworkTrack ?? defaultArt;
 
   // read the duration from the file before it is sent
   useEffect(() => {
@@ -185,8 +233,9 @@ export default function UploadPage() {
         title,
         slug,
         description,
-        artwork_url: artworkTrack?.artwork_url ?? null,
+        artwork_url: effectiveArt?.artwork_url ?? null,
         durationMs,
+        requestId,
       },
       // An unblock stands in for a song SoundCloud will not serve. One of
       // JACo's own songs already plays, so linking it as an "unblock" would
@@ -345,18 +394,20 @@ export default function UploadPage() {
        * whatever the blocked page had won by default. Now its picture is just
        * another tile — chosen if you want it, replaced if you do not.
        */}
-      {isUnblock && artworkTrack === null && unblockPicks[0]?.artwork_url && (
+      {isUnblock && effectiveArt?.artwork_url && (
         <p className="unblocked-note upload-art-note">
-          The blocked song&rsquo;s own picture is ready below — or pick any other song&rsquo;s.
+          {artworkTrack
+            ? 'Your own pick is the artwork — the blocked song’s picture is still one tap away.'
+            : 'The blocked song’s own picture is the artwork. Pick any other song’s if you’d rather.'}
         </p>
       )}
       <button type="button" className="upload-art-pick" onClick={() => setPickerOpen((v) => !v)}>
-        {artworkTrack ? (
+        {effectiveArt ? (
           <>
-            <img src={artwork(artworkTrack.artwork_url, 't120x120') ?? ''} alt="" />
+            <img src={artwork(effectiveArt.artwork_url, 't120x120') ?? ''} alt="" />
             <span>
-              <strong>{artworkTrack.title}</strong>
-              <small>{artworkTrack.user?.username}</small>
+              <strong>{effectiveArt.title}</strong>
+              <small>{effectiveArt.user?.username}{artworkTrack ? '' : ' · the blocked song'}</small>
             </span>
             <span className="upload-art-change">Change</span>
           </>
@@ -381,10 +432,12 @@ export default function UploadPage() {
                   type="button"
                   key={`pick-${pick.id}`}
                   role="option"
-                  aria-selected={artworkTrack?.id === pick.id}
-                  className={`liked-art-tile is-blocked${artworkTrack?.id === pick.id ? ' is-active' : ''}`}
+                  aria-selected={effectiveArt?.id === pick.id}
+                  className={`liked-art-tile is-blocked${effectiveArt?.id === pick.id ? ' is-active' : ''}`}
                   onClick={() => {
-                    setArtworkTrack(pick);
+                    // the blocked song's own picture IS the default; choosing it
+                    // just clears any custom pick rather than pinning it
+                    setArtworkTrack(null);
                     setPickerOpen(false);
                   }}
                 >
@@ -401,8 +454,8 @@ export default function UploadPage() {
                 type="button"
                 key={track.id}
                 role="option"
-                aria-selected={artworkTrack?.id === track.id}
-                className={`liked-art-tile${artworkTrack?.id === track.id ? ' is-active' : ''}`}
+                aria-selected={effectiveArt?.id === track.id}
+                className={`liked-art-tile${effectiveArt?.id === track.id ? ' is-active' : ''}`}
                 onClick={() => {
                   setArtworkTrack(track);
                   setPickerOpen(false);

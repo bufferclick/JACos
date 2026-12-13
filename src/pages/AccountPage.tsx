@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { getPublicProfile, type RemoteProfile, pullLibrary, updateProfile } from '../lib/supabase';
+import { getPublicProfile, getPreviewProfile, type RemoteProfile, pullLibrary, updateProfile } from '../lib/supabase';
 import { currentUsername, isSignedIn } from '../lib/account';
 import { getPublicPlaylist } from '../lib/publicPlaylists';
 import { getLocalPlaylist } from '../lib/localLibrary';
@@ -48,7 +48,7 @@ import { fmtDuration } from '../lib/format';
  * says so and *offers* the playlist with the same name instead of silently
  * replacing the profile.
  */
-export default function AccountPage({ username }: { username: string }) {
+export default function AccountPage({ username, preview = false }: { username: string; preview?: boolean }) {
   const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading');
   const [profile, setProfile] = useState<RemoteProfile | null>(null);
   const [library, setLibrary] = useState<{ likes?: SCTrack[]; playlists?: LocalPlaylist[] } | null>(null);
@@ -89,7 +89,15 @@ export default function AccountPage({ username }: { username: string }) {
   const stateRef = useRef<string>('loading');
   stateRef.current = state;
   const me = currentUsername();
-  const isMe = !!me && me === username.toLowerCase();
+  /*
+   * In preview, "me" is nobody.
+   *
+   * Every difference between your profile and a visitor's is `isMe`: the links
+   * on the stats, the private-library panel, the edit buttons, the Hype button.
+   * Previewing by pretending to be a visitor is therefore exactly one line —
+   * and it cannot drift from the real visitor's view, because it *is* that view.
+   */
+  const isMe = !preview && !!me && me === username.toLowerCase();
   const { current, status } = usePlayer();
 
   useEffect(() => {
@@ -105,7 +113,7 @@ export default function AccountPage({ username }: { username: string }) {
      */
     setState((prev) => (prev === 'ready' ? prev : 'loading'));
     (async () => {
-      const p = await getPublicProfile(username);
+      const p = await (preview ? getPreviewProfile(username) : getPublicProfile(username));
       if (cancelled) return;
       if (!p && stateRef.current === 'ready') {
         // a refresh that failed is not evidence the account vanished: keep the
@@ -131,12 +139,24 @@ export default function AccountPage({ username }: { username: string }) {
       setDisplayName(p.display_name ?? '');
       setBio(p.bio ?? '');
       setIsPublic(p.is_public);
+      /*
+       * The *stored* preference, not this caller's view.
+       *
+       * `hide_*` is "hidden from you" — false for the owner by design, so
+       * seeding from it made every switch read as ON after a reload and a
+       * section you had switched off "came back". `my_hide_*` is the saved
+       * value and is only ever sent to the owner.
+       */
+      const mine = (key: 'plays' | 'likes' | 'playlists' | 'fame' | 'songs') => {
+        const stored = p[`my_hide_${key}` as keyof typeof p];
+        return typeof stored === 'boolean' ? stored : !!p[`hide_${key}` as keyof typeof p];
+      };
       setPrivacy({
-        plays: !!p.hide_plays,
-        likes: !!p.hide_likes,
-        playlists: !!p.hide_playlists,
-        fame: !!p.hide_fame,
-        songs: !!p.hide_songs,
+        plays: mine('plays'),
+        likes: mine('likes'),
+        playlists: mine('playlists'),
+        fame: mine('fame'),
+        songs: mine('songs'),
       });
       setState('ready');
       // the library is only readable for your own account (RLS)
@@ -148,7 +168,7 @@ export default function AccountPage({ username }: { username: string }) {
     return () => {
       cancelled = true;
     };
-  }, [username, isMe, liveTick]);
+  }, [username, isMe, preview, liveTick]);
 
   /*
    * Numbers on this page change while you are on it (a hype, a review, an
@@ -335,6 +355,13 @@ export default function AccountPage({ username }: { username: string }) {
     void saveNow({ is_public: next });
   };
   const togglePrivacy = (key: 'plays' | 'likes' | 'playlists' | 'fame' | 'songs', next: boolean) => {
+    /*
+     * One switch, one write, and the stored value follows.
+     *
+     * `hide_*` in the payload is "hidden from you" — false for the owner — so the
+     * optimistic update below used to be undone by the very next fetch. The
+     * `my_hide_*` field is the one the switches read, and it is updated here too.
+     */
     const updated = { ...privacy, [key]: next };
     setPrivacy(updated);
     // a hidden section shows as hidden for this visitor too, at once
@@ -347,6 +374,11 @@ export default function AccountPage({ username }: { username: string }) {
             hide_playlists: updated.playlists,
             hide_fame: updated.fame,
             hide_songs: updated.songs,
+            my_hide_plays: updated.plays,
+            my_hide_likes: updated.likes,
+            my_hide_playlists: updated.playlists,
+            my_hide_fame: updated.fame,
+            my_hide_songs: updated.songs,
             song_count: updated.songs ? 0 : p.song_count,
             plays: updated.plays ? 0 : p.plays,
             track_count: updated.likes ? 0 : p.track_count,
@@ -424,6 +456,23 @@ export default function AccountPage({ username }: { username: string }) {
 
   return (
     <div className="page container account-page">
+      {preview && (
+        /*
+         * A visitor's view, said out loud.
+         *
+         * Nothing on this page is editable in preview — the edit panel, the
+         * switches, the private-library tab and the Hype button are all keyed
+         * off `isMe`, which is false here — so the banner is the only way back
+         * to the page you actually own.
+         */
+        <div className="preview-banner" role="status">
+          <strong>Preview</strong>
+          <span>This is @{username} as a visitor sees it.</span>
+          <a className="btn btn-sm btn-outline" href={`/${encodeURIComponent(username)}`}>
+            Back to my profile
+          </a>
+        </div>
+      )}
       {/* ---------------- hero ---------------- */}
       <header className="account-hero">
         {/* A chosen song is the picture; otherwise 1 fully-listened track fills
@@ -558,27 +607,43 @@ export default function AccountPage({ username }: { username: string }) {
             <div>
               <dt>Hypes</dt>
               <dd>
-                <button
-                  type="button"
-                  className="stat-link"
-                  onClick={() => setHypesOpen(true)}
-                  title="Everyone who hyped this profile"
-                >
-                  {fmtFullCount(profile.hypes ?? 0)}
-                </button>
+                {/*
+                 * A visitor sees a number; only you can open the list.
+                 *
+                 * Hypes and Hyped are always public (they are the record of who
+                 * wants to hear what), but the *people* behind them is your
+                 * business: pressing your own hype count used to open the same
+                 * list to anyone who pressed it on your page.
+                 */}
+                {!isMe ? (
+                  <span title="People who want to hear this profile’s next upload">{fmtFullCount(profile.hypes ?? 0)}</span>
+                ) : (
+                  <button
+                    type="button"
+                    className="stat-link"
+                    onClick={() => setHypesOpen(true)}
+                    title="Everyone who hyped this profile"
+                  >
+                    {fmtFullCount(profile.hypes ?? 0)}
+                  </button>
+                )}
               </dd>
             </div>
             <div>
               <dt>Hyped</dt>
               <dd>
-                <button
-                  type="button"
-                  className="stat-link"
-                  onClick={() => setHypedOpen(true)}
-                  title="Everyone this profile has hyped"
-                >
-                  {profile.hypes_of != null ? fmtFullCount(profile.hypes_of) : '—'}
-                </button>
+                {!isMe ? (
+                  <span title="People this profile wants to hear from">{profile.hypes_of != null ? fmtFullCount(profile.hypes_of) : '—'}</span>
+                ) : (
+                  <button
+                    type="button"
+                    className="stat-link"
+                    onClick={() => setHypedOpen(true)}
+                    title="Everyone this profile has hyped"
+                  >
+                    {profile.hypes_of != null ? fmtFullCount(profile.hypes_of) : '—'}
+                  </button>
+                )}
               </dd>
             </div>
           </dl>
@@ -595,6 +660,10 @@ export default function AccountPage({ username }: { username: string }) {
                   Edit profile
                 </button>
                 <button className="btn btn-ghost btn-sm" onClick={() => void copyLink()}>Copy profile link</button>
+                {/* your profile, from the outside: the switches are invisible from in here */}
+                <a className="btn btn-outline btn-sm" href={`/${encodeURIComponent(profile.username)}/preview`}>
+                  Preview profile
+                </a>
                 <a className="btn btn-orange-solid btn-sm" href="/upload">+ Upload a song</a>
               </>
             ) : (

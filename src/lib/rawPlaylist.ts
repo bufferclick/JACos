@@ -13,7 +13,7 @@
  *   1. The human block (what `/playlist/<slug>/raw` shows):
  *
  *        # JACoS playlist
- *        name: Late night
+ *        name: Summer mix
  *        slug: late-night
  *        id: lp-mxkoxcqk-8r4tk
  *

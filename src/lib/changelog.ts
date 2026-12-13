@@ -27,6 +27,27 @@ export interface ReleaseNote {
 
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '0.9.5',
+    date: '2026-12-13',
+    headline: 'Switches that stay switched, an unblock hunt that closes, and a playlist you can really drag',
+    items: [
+      'Profile switches now remember themselves. Turning Likes off keeps it off — the two editors were reading "is it hidden from *me*", which is always no, instead of the value you saved.',
+      'Preview profile, on your own page only: /<you>/preview shows exactly what a visitor gets, with the switches applied. The banner at the top takes you back.',
+      '/notifications is two places now — /notifications/inbox and /notifications/unblock — and pressing an unblock notification lands on the hunt with that request lit up.',
+      'Pressing anywhere on a notification reads it and opens it. It used to need its own "Mark as read" button, and opening the page marked everything read whether you had looked or not.',
+      'A fulfilled unblock can be played from the notification: Listen puts it in the player at the bottom, like any other song.',
+      'Reordering a playlist is a drag now: the song follows your finger, the page scrolls when you reach an edge, and everything else on the row (play, like, waveform, ···, remove) is hidden while you reorder.',
+      'Unblocking wears the blocked song\u2019s own artwork by default. Pick a different one from your likes if you want to.',
+    ],
+    fixes: [
+      'The unblock hunt only lists songs that are still open or claimed. Fulfilled requests used to sit there for a fortnight next to the one real ask.',
+      'Only one copy can be in review for a request at a time — the request page says who is on it instead of letting two people race. If that copy is denied, the request opens again by itself.',
+      'Accepting an unblock now completes the request and tells everyone who asked, with a link to the song that plays.',
+      'New playlists no longer suggest "Late night drive" as a name.',
+      'A visitor can no longer open the list of people behind your Hypes and Hyped counts; they see the number, you see the list.',
+    ],
+  },
+  {
     version: '0.9.4',
     date: '2026-12-13',
     headline: 'A phone gets one column, and the player keeps its ···',

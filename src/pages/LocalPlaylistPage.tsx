@@ -4,14 +4,14 @@ import {
   renameLocalPlaylist,
   deleteLocalPlaylist,
   removeTrackFromLocalPlaylist,
-  moveTrackInLocalPlaylist,
+  setLocalPlaylistOrder,
   localPlaylistDuration,
   onLocalLibraryChange,
   hashPlaylistId,
   markPlaylistPrivate,
   playlistSlug,
 } from '../lib/localLibrary';
-import { artwork } from '../lib/soundcloud';
+import { artwork, type SCTrack } from '../lib/soundcloud';
 import { fmtCount, fmtTotalDuration } from '../lib/format';
 import { usePlayer } from '../state/PlayerContext';
 import { navigate } from '../lib/router';
@@ -32,8 +32,19 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
   const [reordering, setReordering] = useState(false);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState<number | null>(null);
+  /**
+   * The order being dragged, before it is saved.
+   *
+   * Reordering used to write to storage on every move and then re-read, so the
+   * list re-rendered from the library mid-drag and the row slid out from under
+   * the pointer. This is the list the DOM shows while a drag is in flight; it is
+   * committed once, on release. `null` means "use the saved playlist".
+   */
+  const [draft, setDraft] = useState<SCTrack[] | null>(null);
   const [announcement, setAnnouncement] = useState('');
-  const dragRef = useRef<{ from: number; over: number | null } | null>(null);
+  const dragRef = useRef<{ id: number; from: number; to: number } | null>(null);
+  /** the scrolling page, so a drag near an edge can pull it along */
+  const autoScroll = useRef<{ raf: number; dy: number } | null>(null);
 
   useEffect(() => onLocalLibraryChange(() => setTick((t) => t + 1)), []);
 
@@ -71,14 +82,21 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
     playQueue(playlist.tracks, start, sourceInfo as { type: 'local'; id: number; title: string });
   }, [playlist, shuffle, toggleShuffle, playQueue, sourceInfo]);
 
-  /** Move a track and announce it (the library emits a change, so the page re-renders). */
+  /**
+   * Move one track, for the keyboard path.
+   *
+   * The arrow keys are a discrete move, so they go through the same explicit
+   * order the drag writes: one call, one save, same code path.
+   */
   const move = useCallback(
     (from: number, to: number) => {
       if (!playlist) return;
       const length = playlist.tracks.length;
       if (to < 0 || to >= length || from === to) return;
-      const moved = playlist.tracks[from];
-      if (!moveTrackInLocalPlaylist(playlist.id, from, to)) return;
+      const next = [...playlist.tracks];
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, moved);
+      if (!setLocalPlaylistOrder(playlist.id, next.map((t) => t.id))) return;
       setAnnouncement(`Moved ${moved?.title ?? 'the track'} to position ${to + 1} of ${length}.`);
     },
     [playlist],
@@ -92,6 +110,7 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
     dragRef.current = null;
     setDragFrom(null);
     setDragOver(null);
+    setDraft(null);
     document.body.classList.remove('is-reordering');
   }, [reordering]);
 
@@ -110,31 +129,106 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [reordering]);
 
-  // dragging: pointer events work for mouse, pen and touch
+  /** Stop an auto-scroll started by a drag. */
+  const stopAutoScroll = useCallback(() => {
+    if (autoScroll.current) {
+      cancelAnimationFrame(autoScroll.current.raf);
+      autoScroll.current = null;
+    }
+  }, []);
+
+  /**
+   * Dragging: the order under the pointer is the order on screen.
+   *
+   * Three things make this feel like dragging rather than "pressing a handle":
+   *
+   *  - the list re-orders live as the pointer passes each row, so the song you
+   *    picked is under your finger the whole way down (it used to stay put and
+   *    only move when you let go, which is why it read as broken);
+   *  - the page follows the drag when you reach the top or bottom edge, so a
+   *    long playlist can be reordered in one gesture;
+   *  - nothing is written to storage until you let go — one save, and the list
+   *    cannot re-render underneath you from its own update.
+   *
+   * Arrow keys still move a row, and Escape still aborts.
+   */
   useEffect(() => {
     if (dragFrom === null) return;
+    const EDGE = 90; // px from the edge where scrolling starts
+    const SPEED = 14; // px per frame at the very edge
+
     const onMove = (e: PointerEvent) => {
-      const el = typeof document.elementFromPoint === 'function' ? document.elementFromPoint(e.clientX, e.clientY) : null;
+      // 1. follow the page: a drag that reaches an edge pulls it along
+      const y = e.clientY;
+      const fromTop = y;
+      const fromBottom = window.innerHeight - y;
+      const dy = fromTop < EDGE ? -SPEED * (1 - fromTop / EDGE) : fromBottom < EDGE ? SPEED * (1 - fromBottom / EDGE) : 0;
+      if (dy !== 0 && !autoScroll.current) {
+        const step = () => {
+          window.scrollBy(0, autoScroll.current?.dy ?? 0);
+          autoScroll.current!.raf = requestAnimationFrame(step);
+        };
+        autoScroll.current = { raf: requestAnimationFrame(step), dy };
+      } else if (autoScroll.current) {
+        autoScroll.current.dy = dy;
+        if (dy === 0) stopAutoScroll();
+      }
+
+      // 2. follow the rows: put the dragged track where the pointer is now
+      const el = typeof document.elementFromPoint === 'function' ? document.elementFromPoint(e.clientX, y) : null;
       const row = el instanceof Element ? (el.closest('[data-reorder-index]') as HTMLElement | null) : null;
       const parsed = row?.dataset.reorderIndex !== undefined ? Number(row.dataset.reorderIndex) : NaN;
-      const over = Number.isInteger(parsed) ? parsed : null;
-      if (dragRef.current) dragRef.current.over = over;
-      setDragOver((prev) => (prev === over ? prev : over));
+      if (!Number.isInteger(parsed)) return;
+      const to = parsed;
+      const state = dragRef.current;
+      if (!state || to === state.to) return;
+      setDraft((current) => {
+        const base = current ?? (playlist ? playlist.tracks : null);
+        if (!base) return current;
+        // the dragged track is identified by id, not by index: after the first
+        // swap its index is the row it just landed on
+        const at = base.findIndex((t) => t.id === state.id);
+        if (at < 0 || at === to) return current;
+        const next = [...base];
+        const [moved] = next.splice(at, 1);
+        next.splice(to, 0, moved);
+        return next;
+      });
+      state.from = to;
+      state.to = to;
+      setDragOver((prev) => (prev === to ? prev : to));
+      setDragFrom(to);
     };
+
     const finish = () => {
       const state = dragRef.current;
       dragRef.current = null;
       setDragFrom(null);
       setDragOver(null);
+      stopAutoScroll();
       document.body.classList.remove('is-reordering');
-      if (state && state.over !== null && state.over !== state.from) move(state.from, state.over);
+      setDraft((current) => {
+        if (current && playlist && state) {
+          const changed = current.some((t, i) => t.id !== playlist.tracks[i]?.id);
+          if (changed && setLocalPlaylistOrder(playlist.id, current.map((t) => t.id))) {
+            const at = current.findIndex((t) => t.id === state.id);
+            const moved = current[at];
+            setAnnouncement(`Moved ${moved?.title ?? 'the track'} to position ${at + 1} of ${current.length}.`);
+          }
+        }
+        return null;
+      });
     };
+
     const cancel = () => {
       dragRef.current = null;
       setDragFrom(null);
       setDragOver(null);
+      stopAutoScroll();
       document.body.classList.remove('is-reordering');
+      setDraft(null);
     };
+
     window.addEventListener('pointermove', onMove, { passive: true });
     window.addEventListener('pointerup', finish);
     window.addEventListener('pointercancel', cancel);
@@ -142,9 +236,10 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', finish);
       window.removeEventListener('pointercancel', cancel);
+      stopAutoScroll();
       document.body.classList.remove('is-reordering');
     };
-  }, [dragFrom, move]);
+  }, [dragFrom, playlist, stopAutoScroll]);
 
   const startDrag = (index: number) => (e: ReactPointerEvent<HTMLButtonElement>) => {
     if (!reordering) return;
@@ -162,7 +257,10 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
     } catch {
       /* capture is best-effort */
     }
-    dragRef.current = { from: index, over: null };
+    const dragged = playlist?.tracks[index];
+    if (!dragged) return;
+    dragRef.current = { id: dragged.id, from: index, to: index };
+    setDraft(playlist ? [...playlist.tracks] : null);
     setDragFrom(index);
     setDragOver(null);
     document.body.classList.add('is-reordering');
@@ -335,12 +433,12 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
             {playlist.visibility === 'public' ? ' The public link follows the new order.' : ''}
           </p>
         )}
-        {playlist.tracks.map((track, i) => (
+        {(draft ?? playlist.tracks).map((track, i) => (
           <TrackRow
             key={track.id}
             track={track}
             index={i}
-            queueTracks={playlist.tracks}
+            queueTracks={draft ?? playlist.tracks}
             source={sourceInfo as { type: 'local'; id: number; title: string }}
             onRemove={() => {
               removeTrackFromLocalPlaylist(playlist.id, track.id);

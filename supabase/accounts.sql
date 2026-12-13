@@ -547,3 +547,192 @@ as $fn$
              from (select * from people where hypes > 0 order by hypes desc, username asc limit p_limit) w), '[]'::jsonb))
 $fn$;
 grant execute on function public.jacos_leaderboard(integer) to anon, authenticated;
+
+/* ==========================================================================
+   0.9.5
+   -------------------------------------------------------------------------- */
+
+/*
+ * Previewing your own profile as a visitor.
+ *
+ * Every privacy switch in `jacos_public_profile` keys off `not v_mine`, and that
+ * is correct for the page you edit: you must be able to see what you are
+ * configuring. It also means the switches are invisible from the inside — turn
+ * Likes off and your own page still shows them, which is precisely what a
+ * person wanted to check.
+ *
+ * `/<you>/preview` fetches the same body with that one flag forced, guarded by a
+ * per-account key nobody else can read. The key is never sent to a stranger's
+ * browser: it is fetched by the owner, used in one RPC, and thrown away.
+ */
+alter table public.jacos_profiles add column if not exists preview_key uuid not null default gen_random_uuid();
+
+create or replace function public.jacos_preview_profile(p_username text, p_key text)
+returns jsonb
+language plpgsql stable security definer
+set search_path = public
+as $fn$
+declare
+  v_uid uuid := auth.uid();
+  v_profile public.jacos_profiles;
+  v_library public.jacos_libraries;
+  v_hypes integer;
+  v_hypes_of integer;
+  v_owner boolean;
+  v_key uuid := nullif(p_key, '')::uuid;
+begin
+  select * into v_profile from public.jacos_profiles where username = lower(p_username);
+  if v_profile.user_id is null then return null; end if;
+
+  v_owner := v_uid = v_profile.user_id and v_key is not null and v_key = v_profile.preview_key;
+  if not v_owner then return null; end if;
+
+  select * into v_library from public.jacos_libraries where user_id = v_profile.user_id;
+  select count(*) into v_hypes from public.jacos_hypes where to_id = v_profile.user_id;
+  select count(*) into v_hypes_of from public.jacos_hypes where from_id = v_profile.user_id;
+
+  if v_profile.is_banned then
+    return jsonb_build_object(
+      'username', v_profile.username, 'is_public', false, 'is_banned', true,
+      'pfp_track', v_profile.pfp_track, 'theme', v_profile.theme, 'theme_custom', v_profile.theme_custom,
+      'plays', 0, 'top_tracks', '[]'::jsonb, 'track_count', 0, 'playlist_count', 0,
+      'fame', 0, 'hypes', v_hypes, 'hypes_of', v_hypes_of, 'song_count', 0, 'created_at', v_profile.created_at,
+      'is_site_owner', v_profile.is_site_owner, 'badge', v_profile.badge,
+      'listen_seconds', 0, 'following_count', v_profile.following_count, 'hide_hypes', false);
+  end if;
+
+  if not v_profile.is_public then
+    return jsonb_build_object(
+      'username', v_profile.username, 'is_public', false, 'is_banned', v_profile.is_banned,
+      'pfp_track', v_profile.pfp_track, 'display_name', v_profile.display_name,
+      'theme', v_profile.theme, 'theme_custom', v_profile.theme_custom,
+      'plays', 0, 'top_tracks', '[]'::jsonb, 'track_count', 0, 'playlist_count', 0,
+      'fame', 0, 'hypes', v_hypes, 'hypes_of', v_hypes_of, 'song_count', 0, 'created_at', v_profile.created_at,
+      'is_site_owner', v_profile.is_site_owner, 'badge', v_profile.badge,
+      'listen_seconds', 0, 'following_count', v_profile.following_count,
+      'hide_plays', true, 'hide_likes', true, 'hide_playlists', true, 'hide_fame', true, 'hide_songs', true,
+      'hide_hypes', false);
+  end if;
+
+  return jsonb_build_object(
+    'username', v_profile.username, 'display_name', v_profile.display_name,
+    'bio', v_profile.bio, 'is_public', v_profile.is_public, 'is_banned', v_profile.is_banned,
+    'pfp_track', v_profile.pfp_track, 'theme', v_profile.theme, 'theme_custom', v_profile.theme_custom,
+    'plays', case when v_profile.hide_plays then 0 else v_profile.plays end,
+    'top_tracks', case when v_profile.hide_plays then '[]'::jsonb else v_profile.top_tracks end,
+    'track_count', case when v_profile.hide_likes then 0
+                        else coalesce(jsonb_array_length(coalesce(v_library.payload->'likes', '[]'::jsonb)), 0) end,
+    'playlist_count', case when v_profile.hide_playlists then 0
+                           else coalesce(jsonb_array_length(coalesce(v_library.payload->'playlists', '[]'::jsonb)), 0) end,
+    'fame', case when v_profile.hide_fame then 0 else v_profile.fame end,
+    'hypes', v_hypes, 'hypes_of', v_hypes_of,
+    'is_site_owner', v_profile.is_site_owner, 'badge', v_profile.badge,
+    'listen_seconds', case when v_profile.hide_plays then 0 else v_profile.listen_seconds end,
+    'following_count', v_profile.following_count,
+    'song_count', case when v_profile.hide_songs then 0 else
+                    (select count(*) from public.jacos_uploads u where u.user_id = v_profile.user_id and u.status = 'approved') end,
+    'upload_count', (select count(*) from public.jacos_uploads u where u.user_id = v_profile.user_id and u.status = 'approved'),
+    'created_at', v_profile.created_at,
+    'hide_plays', v_profile.hide_plays,
+    'hide_likes', v_profile.hide_likes,
+    'hide_playlists', v_profile.hide_playlists,
+    'hide_fame', v_profile.hide_fame,
+    'hide_songs', v_profile.hide_songs,
+    'hide_hypes', false);
+end;
+$fn$;
+grant execute on function public.jacos_preview_profile(text, text) to authenticated;
+
+/* the key itself: readable only by its owner, which is what makes it a secret */
+create or replace function public.jacos_preview_key()
+returns text
+language sql stable security definer
+set search_path = public
+as $fn$
+  select preview_key::text from public.jacos_profiles where user_id = auth.uid()
+$fn$;
+grant execute on function public.jacos_preview_key() to authenticated;
+
+/*
+ * The owner's own switches, told truthfully.
+ *
+ * `hide_likes` in this payload is "is Likes hidden from *this caller*", which is
+ * right for rendering a page and wrong for the two editors (the profile's
+ * inline panel and Settings → Profile): both seed their switches from those
+ * flags, so for the owner every switch read as ON after a reload no matter what
+ * had been saved. `hide_*` stays the visitor's answer; `my_hide_*` is the stored
+ * preference, sent only to the owner.
+ */
+create or replace function public.jacos_public_profile(p_username text)
+returns jsonb language plpgsql security definer set search_path = public
+as $fn$
+declare
+  v_profile public.jacos_profiles;
+  v_library public.jacos_libraries;
+  v_hypes integer;
+  v_hypes_of integer;
+  v_mine boolean;
+begin
+  select * into v_profile from public.jacos_profiles where username = lower(p_username);
+  if v_profile.user_id is null then return null; end if;
+  v_mine := auth.uid() is not distinct from v_profile.user_id;
+  select * into v_library from public.jacos_libraries where user_id = v_profile.user_id;
+  select count(*) into v_hypes from public.jacos_hypes where to_id = v_profile.user_id;
+  select count(*) into v_hypes_of from public.jacos_hypes where from_id = v_profile.user_id;
+
+  if v_profile.is_banned and not v_mine then
+    return jsonb_build_object(
+      'username', v_profile.username, 'is_public', false, 'is_banned', true,
+      'pfp_track', v_profile.pfp_track, 'theme', v_profile.theme, 'theme_custom', v_profile.theme_custom,
+      'plays', 0, 'top_tracks', '[]'::jsonb, 'track_count', 0, 'playlist_count', 0,
+      'fame', 0, 'hypes', v_hypes, 'hypes_of', v_hypes_of, 'song_count', 0, 'created_at', v_profile.created_at,
+      'is_site_owner', v_profile.is_site_owner, 'badge', v_profile.badge,
+      'listen_seconds', 0, 'following_count', v_profile.following_count, 'hide_hypes', false);
+  end if;
+
+  if not v_profile.is_public and not v_mine then
+    return jsonb_build_object(
+      'username', v_profile.username, 'is_public', false, 'is_banned', v_profile.is_banned,
+      'pfp_track', v_profile.pfp_track, 'display_name', v_profile.display_name,
+      'theme', v_profile.theme, 'theme_custom', v_profile.theme_custom,
+      'plays', 0, 'top_tracks', '[]'::jsonb, 'track_count', 0, 'playlist_count', 0,
+      'fame', 0, 'hypes', v_hypes, 'hypes_of', v_hypes_of, 'song_count', 0, 'created_at', v_profile.created_at,
+      'is_site_owner', v_profile.is_site_owner, 'badge', v_profile.badge,
+      'listen_seconds', 0, 'following_count', v_profile.following_count,
+      'hide_plays', true, 'hide_likes', true, 'hide_playlists', true, 'hide_fame', true, 'hide_songs', true,
+      'hide_hypes', false);
+  end if;
+
+  return jsonb_build_object(
+    'username', v_profile.username, 'display_name', v_profile.display_name,
+    'bio', v_profile.bio, 'is_public', v_profile.is_public, 'is_banned', v_profile.is_banned,
+    'pfp_track', v_profile.pfp_track, 'theme', v_profile.theme, 'theme_custom', v_profile.theme_custom,
+    'plays', case when v_profile.hide_plays and not v_mine then 0 else v_profile.plays end,
+    'top_tracks', case when v_profile.hide_plays and not v_mine then '[]'::jsonb else v_profile.top_tracks end,
+    'track_count', case when v_profile.hide_likes and not v_mine then 0
+                        else coalesce(jsonb_array_length(coalesce(v_library.payload->'likes', '[]'::jsonb)), 0) end,
+    'playlist_count', case when v_profile.hide_playlists and not v_mine then 0
+                           else coalesce(jsonb_array_length(coalesce(v_library.payload->'playlists', '[]'::jsonb)), 0) end,
+    'fame', case when v_profile.hide_fame and not v_mine then 0 else v_profile.fame end,
+    'hypes', v_hypes, 'hypes_of', v_hypes_of,
+    'is_site_owner', v_profile.is_site_owner, 'badge', v_profile.badge,
+    'listen_seconds', case when v_profile.hide_plays and not v_mine then 0 else v_profile.listen_seconds end,
+    'following_count', v_profile.following_count,
+    'song_count', case when v_profile.hide_songs and not v_mine then 0 else
+                    (select count(*) from public.jacos_uploads u where u.user_id = v_profile.user_id and u.status = 'approved') end,
+    'upload_count', (select count(*) from public.jacos_uploads u where u.user_id = v_profile.user_id and u.status = 'approved'),
+    'created_at', v_profile.created_at,
+    'hide_plays', v_profile.hide_plays and not v_mine,
+    'hide_likes', v_profile.hide_likes and not v_mine,
+    'hide_playlists', v_profile.hide_playlists and not v_mine,
+    'hide_fame', v_profile.hide_fame and not v_mine,
+    'hide_songs', v_profile.hide_songs and not v_mine,
+    'my_hide_plays', case when v_mine then v_profile.hide_plays else null end,
+    'my_hide_likes', case when v_mine then v_profile.hide_likes else null end,
+    'my_hide_playlists', case when v_mine then v_profile.hide_playlists else null end,
+    'my_hide_fame', case when v_mine then v_profile.hide_fame else null end,
+    'my_hide_songs', case when v_mine then v_profile.hide_songs else null end,
+    'hide_hypes', false);
+end;
+$fn$;
+grant execute on function public.jacos_public_profile(text) to anon, authenticated;

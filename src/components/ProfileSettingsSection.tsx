@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { currentUsername } from '../lib/account';
-import { getPublicProfile, setProfileTheme, updateProfile } from '../lib/supabase';
+import { getPublicProfile, notifyProfileChange, setProfileTheme, updateProfile } from '../lib/supabase';
 import { toast } from '../lib/toast';
 import { getLikedTracks } from '../lib/localLibrary';
 import { artwork } from '../lib/soundcloud';
@@ -57,12 +57,21 @@ export default function ProfileSettingsSection() {
         setBio(profile?.bio ?? '');
         setIsPublic(profile?.is_public ?? true);
         setPfp(profile?.pfp_track ? { title: profile.pfp_track.title, artwork_url: profile.pfp_track.artwork_url } : null);
+        /*
+         * `hide_*` is the visitor's answer and is always false for the owner, so
+         * reading it here made every switch spring back to ON after a reload.
+         * `my_hide_*` is the stored preference, sent only to the owner.
+         */
+        const hidden = (key: 'plays' | 'likes' | 'playlists' | 'fame' | 'songs') => {
+          const stored = profile ? profile[`my_hide_${key}` as keyof typeof profile] : undefined;
+          return typeof stored === 'boolean' ? stored : !!(profile ? profile[`hide_${key}` as keyof typeof profile] : false);
+        };
         setShows({
-          plays: !profile?.hide_plays,
-          likes: !profile?.hide_likes,
-          playlists: !profile?.hide_playlists,
-          fame: !profile?.hide_fame,
-          songs: !profile?.hide_songs,
+          plays: !hidden('plays'),
+          likes: !hidden('likes'),
+          playlists: !hidden('playlists'),
+          fame: !hidden('fame'),
+          songs: !hidden('songs'),
         });
         setTheme(isProfileTheme(profile?.theme) ? profile.theme : 'default');
         if (profile?.theme_custom) setCustomHex(profile.theme_custom);
@@ -113,7 +122,11 @@ export default function ProfileSettingsSection() {
   const setShowsOne = (key: keyof typeof shows, value: boolean) => {
     setShows((prev) => ({ ...prev, [key]: value }));
     void updateProfile({ [`hide_${key}`]: !value })
-      .then(() => toast(value ? `${LABELS[key]} shown.` : `${LABELS[key]} hidden — only you see it.`))
+      .then(() => {
+        toast(value ? `${LABELS[key]} shown.` : `${LABELS[key]} hidden — only you see it.`);
+        // the page behind this panel caches its payload: make it refetch
+        void notifyProfileChange();
+      })
       .catch(() => {
         setShows((prev) => ({ ...prev, [key]: !value }));
         toast('Could not save that. Try again.');

@@ -73,7 +73,14 @@ export default function UnblockRequestPage({ id }: { id: string }) {
   const done = request.status === 'fulfilled';
   const soundcloudUrl = request.link ?? request.sc_link ?? null;
 
-  /** What the "submit a file" button hands the upload form. */
+  /**
+   * What the "submit a file" button hands the upload form.
+   *
+   * Both channels on purpose: the id in the URL survives a reload and is what
+   * the upload writes into its row (so a denied copy reopens this request), and
+   * the sessionStorage copy carries the song's title and picture into the form
+   * so it arrives filled in.
+   */
   const startUpload = () => {
     try {
       sessionStorage.setItem(
@@ -84,12 +91,13 @@ export default function UnblockRequestPage({ id }: { id: string }) {
           artist: request.artist ?? '',
           link: soundcloudUrl ?? undefined,
           requestId: request.id,
+          artwork: (request as { artwork_url?: string | null }).artwork_url ?? null,
         }),
       );
     } catch {
       /* private mode — the form still opens, just without the song prefilled */
     }
-    window.location.assign('/upload?unblock=1');
+    window.location.assign(`/upload?unblock=1&request=${encodeURIComponent(request.id)}`);
   };
 
   return (
@@ -173,6 +181,19 @@ export default function UnblockRequestPage({ id }: { id: string }) {
                 'the songs page'
               )}
               .
+            </p>
+          ) : request.status === 'claimed' ? (
+            /*
+             * One copy at a time.
+             *
+             * Two people sending the same unblock raced each other into the
+             * review queue, and the loser's file was denied for no reason of
+             * their own. While a copy is waiting for the owner, the door is
+             * shut — and it reopens by itself if that copy is turned down.
+             */
+            <p className="request-note">
+              @{request.fulfilled_by ?? 'someone'} has already sent a copy, and it is waiting for review.
+              If it is turned down, this page opens again for anyone with the file.
             </p>
           ) : (
             <button className="btn btn-orange-solid" onClick={startUpload}>
