@@ -45,7 +45,7 @@ import NavRail from './components/NavRail';
 import TabBar from './components/TabBar';
 import { migrateLegacyLikes } from './lib/localLibrary';
 import AppErrorBoundary from './components/AppErrorBoundary';
-import { isProfileTheme, paintOwnTheme, setOwnTheme, themeOwner } from './lib/theme';
+import { holdCachedPaint, isProfileTheme, paintOwnTheme, setOwnTheme, themeOwner } from './lib/theme';
 import { getPublicProfile } from './lib/supabase';
 import { currentUsername, onAccountChange } from './lib/account';
 import { onLiveChange } from './lib/live';
@@ -75,12 +75,26 @@ function useReleaseAnnouncement(): void {
 function loadMine(): void {
   const me = currentUsername();
   if (!me) {
+    /*
+     * Nobody signed in: the tint this browser painted at boot belonged to an
+     * account that is gone, so it goes too. Otherwise the first-paint cache
+     * stays held — it is the only thing keeping a signed-in refresh from
+     * flashing the default for the moment before their profile is read.
+     */
+    holdCachedPaint(false);
     setOwnTheme(null);
     return;
   }
   void getPublicProfile(me).then((p) => {
+    /*
+     * Unreadable profile (offline, request failed): keep wearing the cached
+     * tint — it is that account's last known colour, and repainting the default
+     * because a fetch failed is a flash with nothing true behind it.
+     */
+    if (!p) return;
+    holdCachedPaint(false);
     // setOwnTheme repaints on its own when no profile is on screen
-    setOwnTheme(isProfileTheme(p?.theme) ? p.theme : null, p?.theme_custom ?? null);
+    setOwnTheme(isProfileTheme(p.theme) ? p.theme : null, p.theme_custom ?? null);
   });
 }
 

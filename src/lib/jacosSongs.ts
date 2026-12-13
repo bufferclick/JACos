@@ -660,6 +660,8 @@ export async function requestUnblock(track: {
   title: string;
   artist?: string | null;
   link?: string | null;
+  /** the blocked song's picture — the request tile wears it */
+  artwork_url?: string | null;
 }): Promise<{ ok: boolean; already?: boolean; error?: string }> {
   try {
     const res = await rpcCall<{ ok?: boolean; already?: boolean }>('jacos_request_unblock', {
@@ -668,6 +670,7 @@ export async function requestUnblock(track: {
         title: track.title,
         artist: track.artist ?? null,
         link: track.link ?? null,
+        artwork_url: track.artwork_url ?? null,
       },
     });
     announceSocialChange();
@@ -813,8 +816,14 @@ export interface UnblockRequestDetail {
   link: string | null;
   sc_link: string | null;
   sc_track_id: number | null;
+  /** the blocked song's picture, or the accepted copy's */
+  artwork_url?: string | null;
   status: 'open' | 'claimed' | 'fulfilled';
   fulfilled_by: string | null;
+  /** the accepted upload, and where to play it */
+  fulfilled_upload?: string | null;
+  fulfilled_slug?: string | null;
+  fulfilled_artwork?: string | null;
   at: string;
 }
 

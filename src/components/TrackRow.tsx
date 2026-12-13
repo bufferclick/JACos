@@ -111,7 +111,12 @@ export default function TrackRow({
     >
       {/* artwork */}
       <span className="track-art">
-        {reorder ? (
+        {/*
+         * Reordering used to replace the cover with the handle, so every row on
+         * the page became a name and nothing else — no way to see which song you
+         * were actually moving. The cover stays; the handle sits beside it.
+         */}
+        {reorder && (
           <button
             type="button"
             className="drag-handle"
@@ -126,9 +131,8 @@ export default function TrackRow({
               <circle cx="3" cy="12.6" r="1.25" /><circle cx="7" cy="12.6" r="1.25" />
             </svg>
           </button>
-        ) : (
-          <Artwork src={art} title={track.title} size={112} className="track-art-img" />
         )}
+        <Artwork src={art} title={track.title} size={112} className="track-art-img" />
       </span>
 
       {/* play button */}

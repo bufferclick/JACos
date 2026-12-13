@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/inter';
 import './styles.css';
 import App from './App';
-import { applyTheme, getThemePref, paintStoredProfileTheme, paintStoredTheme, revealApp, watchSystemTheme } from './lib/theme';
+import { applyTheme, getThemePref, holdCachedPaint, paintStoredProfileTheme, paintStoredTheme, revealApp, watchSystemTheme } from './lib/theme';
 
 // Legacy hash URLs (/#/likes) become real paths (/likes) once, silently, so
 // old shared links keep working — and nothing ever writes a `#` again.
@@ -11,6 +11,7 @@ import { installLinkInterceptor, installPointerFocusGuard } from './lib/router';
 import { registerServiceWorker } from './lib/pwa';
 import { startUpdateWatch } from './lib/updateWatch';
 import { initAccount } from './lib/account';
+import { loadStoredSession } from './lib/supabase';
 
 // A recovery reload from an older build went to `?fresh=<timestamp>`; that
 // query string is noise in the address bar and in shared links, so drop it.
@@ -45,21 +46,35 @@ if (window.location.hash.startsWith('#/')) {
 }
 
 /*
+ * Read the session *before* anything asks who is signed in.
+ *
+ * `initAccount()` does this too, but asynchronously and after the first render,
+ * so the very first pass through the app — the one that decides whose colours
+ * to wear — saw "nobody signed in" and painted the default orange over the tint
+ * this browser had stored. Restoring it here is the same localStorage read, on
+ * the same tick as the first paint. If the token turns out to be stale,
+ * `initAccount()` refreshes it or signs out, and the theme follows.
+ */
+loadStoredSession();
+
+/*
  * Theme first, paint second.
  *
- * The mode was always applied here, but the *tint* was not: it arrived with the
- * signed-in profile some hundreds of milliseconds later, so a refresh visibly
- * loaded the default colours and then changed. Two things fix that order —
- * the root is hidden until the theme exists (`data-booting`, removed on the
- * second frame), and the stored tint is repainted synchronously from the last
- * profile we saw, before anything is drawn.
+ * The mode was always applied here, and the *tint* was painted here too, but
+ * from the last visit's cache rather than from an account we have read — the
+ * session arrives a moment later. So:
+ *
+ *   1. the cache is painted synchronously, before the first frame;
+ *   2. the hold keeps it from being stripped while the account loads — it is
+ *      released by `loadMine()`, which is the first code that knows who is
+ *      signed in;
+ *   3. the root stays hidden until the paint is finished (`data-booting`,
+ *      removed on the second frame).
+ *
+ * Which tint: the profile in the address bar if it is one (a shared link opens
+ * in the owner's colours, not yours), otherwise your own.
  */
-applyTheme(getThemePref());
-/*
- * Which tint to start in: the profile in the address bar if it is one (a shared
- * link opens in the owner's colours, not yours), otherwise your own. Both are
- * cached locally, so this costs nothing and happens before the first frame.
- */
+holdCachedPaint(true);
 try {
   const first = (window.location.pathname.split('/').filter(Boolean)[0] ?? '').toLowerCase();
   const RESERVED = new Set([
@@ -74,6 +89,7 @@ try {
 } catch {
   paintStoredTheme();
 }
+applyTheme(getThemePref());
 watchSystemTheme();
 
 installLinkInterceptor();
@@ -81,6 +97,11 @@ installPointerFocusGuard();
 registerServiceWorker();
 // never leave a tab on an old bundle: /version.json decides
 startUpdateWatch();
+/*
+ * Who the tint belongs to is decided by the App, not here: `loadMine()` releases
+ * the hold when nobody is signed in (the cache is then a stranger's colour) and
+ * when the signed-in profile has actually been read. Nothing else releases it.
+ */
 void initAccount();
 
 const container = document.getElementById('root');

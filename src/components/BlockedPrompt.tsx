@@ -28,7 +28,10 @@ export default function BlockedPrompt({
   track,
   onClose,
 }: {
-  track: Pick<SCTrack, 'id' | 'title'> & { user?: { username?: string } | null };
+  track: Pick<SCTrack, 'id' | 'title'> & {
+    user?: { username?: string } | null;
+    artwork_url?: string | null;
+  };
   onClose: () => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -46,6 +49,8 @@ export default function BlockedPrompt({
     title: track.title,
     artist: track.user?.username ?? null,
     link,
+    // the request tile wears this; without it the hunt showed a blank square
+    artwork_url: track.artwork_url ?? null,
   };
 
   // what is already happening for this song

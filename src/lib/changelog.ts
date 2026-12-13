@@ -27,6 +27,21 @@ export interface ReleaseNote {
 
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '0.9.6',
+    date: '2026-12-12',
+    headline: 'No flash on load, an unblock hunt that knows when it is done, and artwork where it was missing',
+    items: [
+      'The unblock hunt is honest now. A request leaves the list the moment an accepted copy of that song exists — whether or not the request row itself was ever marked done. Harvey was accepted, playing, and still being asked for.',
+      'Reordering a playlist shows each song’s artwork. The cover is back beside the drag handle, so you can see what you are moving instead of a list of titles.',
+      'A request carries the blocked song’s picture, so the upload page, the request page and the hunt all have something to show for a song nobody has a cover for yet.',
+    ],
+    fixes: [
+      'Refreshing the app no longer flashes the default orange before your own colour appears. The colour was being read back correctly and then thrown away by a check that ran before the account had loaded.',
+      'The artwork tile on the unblock upload page is never an empty outlined square: if the blocked song has no picture stored, it is fetched by its SoundCloud id, and when there is still nothing it says so.',
+      'The “My songs” list is gone from the inbox. The review queue and the notifications are what that page is for; your uploads have their own page.',
+    ],
+  },
+  {
     version: '0.9.5',
     date: '2026-12-13',
     headline: 'Switches that stay switched, an unblock hunt that closes, and a playlist you can really drag',
