@@ -62,6 +62,8 @@ export default function PlayerBar() {
   } = usePlayer();
 
   const [queueOpen, setQueueOpen] = useState(false);
+  /** the phone "⋯" sheet: everything that does not fit in a phone bar */
+  const [moreOpen, setMoreOpen] = useState(false);
   const [clock, setClock] = useState({ at: 0, total: 0 });
   /** null = not scrubbing; otherwise the second under the finger */
   const [scrub, setScrub] = useState<number | null>(null);
@@ -301,8 +303,8 @@ export default function PlayerBar() {
             </svg>
             {upNext.length > 0 && <span className="pb-badge" aria-hidden="true">{upNext.length > 9 ? '9+' : upNext.length}</span>}
           </button>
-          <AddToPlaylistButton track={current} size="bar" />
-          <TrackMenu track={current} size="bar" align="right" />
+          <span className="pb-tools"><AddToPlaylistButton track={current} size="bar" /></span>
+          <span className="pb-tools"><TrackMenu track={current} size="bar" align="right" /></span>
           <SpeedControl
             speed={speed}
             setSpeed={setSpeed}
@@ -331,6 +333,72 @@ export default function PlayerBar() {
           </div>
         </div>
       </div>
+      {/* ---- phones: the controls that do not fit, one tap away ---- */}
+      <button
+        className="pb-icon pb-more"
+        onClick={() => setMoreOpen(true)}
+        aria-label="More player options"
+        title="More"
+      >
+        <svg viewBox="0 0 20 20" width="18" height="18" fill="currentColor" aria-hidden="true">
+          <circle cx="4" cy="10" r="1.7" /><circle cx="10" cy="10" r="1.7" /><circle cx="16" cy="10" r="1.7" />
+        </svg>
+      </button>
+      {moreOpen && (
+        <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && setMoreOpen(false)}>
+          <div className="modal modal-sm player-sheet" role="dialog" aria-modal="true" aria-label="Player options">
+            <div className="modal-head">
+              <h2 className="modal-title">Player</h2>
+              <button className="icon-btn" onClick={() => setMoreOpen(false)} aria-label="Close">
+                <svg width="16" height="16" viewBox="0 0 18 18" fill="none"><path d="M4 4l10 10M14 4L4 14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+              </button>
+            </div>
+            <div className="modal-body player-sheet-body">
+              <div className="sheet-row">
+                <span className="sheet-label">Volume</span>
+                <button className="icon-btn" onClick={toggleMute} aria-label={muted || volume === 0 ? 'Unmute' : 'Mute'}>
+                  <svg viewBox="0 0 20 20" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M3 7.5v5h3.5L11 16V4L6.5 7.5H3z" /></svg>
+                </button>
+                <input
+                  className="volume-slider sheet-volume"
+                  type="range" min={0} max={1} step={0.01}
+                  value={muted ? 0 : volume}
+                  onChange={(e) => setVolume(Number(e.target.value))}
+                  aria-label="Volume"
+                />
+              </div>
+              <div className="sheet-row">
+                <span className="sheet-label">Speed</span>
+                <SpeedControl
+                  speed={speed}
+                  setSpeed={setSpeed}
+                  presets={SPEED_PRESETS}
+                  pitchFollowsSpeed={pitchFollowsSpeed}
+                  setPitchFollowsSpeed={setPitchFollowsSpeed}
+                />
+              </div>
+              <div className="sheet-row">
+                <span className="sheet-label">Queue</span>
+                <button className="btn btn-outline btn-sm" onClick={() => { setMoreOpen(false); setQueueOpen(true); }}>
+                  Up next{upNext.length ? ` (${upNext.length})` : ''}
+                </button>
+              </div>
+              <div className="sheet-row">
+                <span className="sheet-label">Shuffle</span>
+                <button className={`btn btn-sm ${shuffle ? 'btn-orange-solid' : 'btn-outline'}`} onClick={toggleShuffle} aria-pressed={shuffle}>
+                  {shuffle ? 'On' : 'Off'}
+                </button>
+              </div>
+              <div className="sheet-row">
+                <span className="sheet-label">Repeat</span>
+                <button className="btn btn-outline btn-sm" onClick={cycleRepeat} aria-label={`Repeat: ${repeat}`}>
+                  {repeat === 'one' ? 'One song' : repeat === 'all' ? 'Everything' : 'Off'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
       <QueuePanel open={queueOpen} onClose={() => setQueueOpen(false)} />
     </div>
   );

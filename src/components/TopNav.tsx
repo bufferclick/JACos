@@ -150,7 +150,7 @@ export default function TopNav() {
                 <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="4.1" stroke="currentColor" strokeWidth="1.5"/><path d="M10 1.5v2.4M10 16.1v2.4M1.5 10h2.4M16.1 10h2.4M4 4l1.7 1.7M14.3 14.3 16 16M4 16l1.7-1.7M14.3 5.7 16 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>
               )}
             </button>
-            <a className="btn btn-github" href={GITHUB_URL} target="_blank" rel="noreferrer" title="View the source on GitHub">
+            <a className="btn btn-github topnav-github" href={GITHUB_URL} target="_blank" rel="noreferrer" title="View the source on GitHub">
               <GitHubMark size={17} />
               <span>View on GitHub</span>
             </a>
@@ -163,6 +163,30 @@ export default function TopNav() {
           </div>
         </div>
       </header>
+
+      {/*
+        A phone has no room for the search field in the header, and hiding it
+        outright left the app with no way to search except the tab bar. This is
+        the same submit path as the header field, sized for a thumb.
+      */}
+      <div className="mobile-search container">
+        <form role="search" onSubmit={(e) => void submit(e)}>
+          <svg className="search-icon" width="17" height="17" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <circle cx="7" cy="7" r="5.2" stroke="currentColor" strokeWidth="1.6" />
+            <path d="m11.2 11.2 3.4 3.4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          </svg>
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search tracks, playlists, people…"
+            aria-label="Search SoundCloud or paste a URL"
+            spellCheck={false}
+            autoComplete="off"
+            enterKeyHint="search"
+          />
+        </form>
+      </div>
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} initialSection={settingsSection ?? undefined} />
     </>
   );

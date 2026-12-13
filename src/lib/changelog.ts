@@ -27,6 +27,25 @@ export interface ReleaseNote {
 
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '0.5.1',
+    date: '2026-12-13',
+    headline: 'The song list works again, a play always starts at the beginning, and the phone layout is a phone layout.',
+    items: [
+      'A song always starts from 0:00. Nothing remembers where you were any more — the last session is still offered, it just begins at the beginning.',
+      'Most played is public: open anyone\'s profile, press the Plays number or the most-played link, and see their list. A private profile answers plainly that its listening stays private.',
+      'Fame on a profile is clickable and opens the full history: every award, the amount, the song, and the day it happened.',
+      'The header is the wordmark only — the drawn mark beside it is gone.',
+      'Phones get a real app layout: one header row with only what matters, a search field at the top, a player that stacks with its own full-width timeline, and the rarely used controls (speed, volume, queue, shuffle, repeat) in a bottom sheet behind a single button.',
+      'Bottom sheets instead of centred dialogs, 40px touch targets, and nothing clipped: long titles and meta lines wrap instead of running off the edge.',
+      'Song rows no longer print a play count next to the duration — it read "“3:05 · 0 playsunblock”". The unblock tag is a proper badge now.',
+      'Link previews got a new card and the page tags are fixed, so a JACo\'s link in Discord shows the artwork, title and description.',
+    ],
+    fixes: [
+      '/songs returned 404: the path was reserved in the router but never matched.',
+      'Open Graph tags were never actually replaced: an escaped regex in the preview function could not match a real meta tag.',
+    ],
+  },
+  {
     version: '0.5.0',
     date: '2026-12-13',
     headline: 'Every surface follows your colour, our own songs look like songs, and the app can tell you what changed.',

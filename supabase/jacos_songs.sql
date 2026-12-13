@@ -1092,3 +1092,38 @@ begin
 end;
 $fn$;
 grant execute on function public.jacos_announce_release(text, text) to anon, authenticated;
+
+/* ---------------------------------------------------------------- 0.5.1 --- */
+
+/*
+ * Someone's most played.
+ *
+ * Play counts are a listening history, so this is the one place that decides
+ * who may read it: the owner, and anyone when the profile is public. A private
+ * (or banned) profile answers `private: true` with no tracks, which the page
+ * turns into a sentence rather than an empty list.
+ */
+create or replace function public.jacos_most_played(p_username text)
+returns jsonb
+language plpgsql stable security definer set search_path = public
+as $fn$
+declare
+  v_profile public.jacos_profiles;
+  v_mine boolean;
+begin
+  select * into v_profile from public.jacos_profiles where username = lower(p_username);
+  if v_profile.user_id is null then return null; end if;
+  v_mine := auth.uid() is not distinct from v_profile.user_id;
+
+  if (not v_profile.is_public or coalesce(v_profile.is_banned, false)) and not v_mine then
+    return jsonb_build_object('username', v_profile.username, 'private', true, 'plays', 0, 'tracks', '[]'::jsonb);
+  end if;
+
+  return jsonb_build_object(
+    'username', v_profile.username,
+    'private', false,
+    'plays', v_profile.plays,
+    'tracks', coalesce(v_profile.top_tracks, '[]'::jsonb));
+end;
+$fn$;
+grant execute on function public.jacos_most_played(text) to anon, authenticated;
