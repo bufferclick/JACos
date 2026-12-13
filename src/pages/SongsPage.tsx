@@ -37,7 +37,11 @@ export default function SongsPage() {
   }, []);
 
   const shown = useMemo(
-    () => (songs ?? []).filter((s) => (filter === 'unblocks' ? s.is_unblock : true)),
+    () =>
+      (songs ?? []).filter(
+        (s) => !!s && typeof s.title === 'string' && typeof s.username === 'string' && typeof s.slug === 'string'
+          && (filter === 'unblocks' ? s.is_unblock : true),
+      ),
     [songs, filter],
   );
 
