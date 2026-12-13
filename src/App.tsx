@@ -10,6 +10,7 @@ import { appVersion, buildTitle } from './lib/buildInfo';
 import { mentionTarget } from './lib/query';
 import { navigate } from './lib/router';
 import { useEffect, useState } from 'react';
+import { checkForUpdate } from './lib/updateWatch';
 import Home from './pages/Home';
 import UserPage from './pages/UserPage';
 import PlaylistPage from './pages/PlaylistPage';
@@ -281,6 +282,17 @@ function BlockedWatcher() {
 export default function App() {
   useEffect(() => {
     void migrateLegacyLikes();
+  }, []);
+
+  /*
+   * Ask the server which build it is running, as soon as the app is mounted.
+   *
+   * A tab that is already open keeps its bundle until it reloads, so a deploy
+   * can be live for hours while the person looking at it sees last week's
+   * version. This is the first check — the watcher repeats it.
+   */
+  useEffect(() => {
+    void checkForUpdate();
   }, []);
 
   return (

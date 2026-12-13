@@ -364,19 +364,19 @@ export async function ownerWipeDatabase(confirm: string): Promise<Record<string,
   // in another tab used to come back as "only @buffer can wipe" while @buffer
   // was the one pressing the button.
   if (!session) {
-    throw new Error('This tab has no signed-in session, so the server cannot tell who is asking. Sign in again as @buffer, then wipe.');
+    throw new Error('This tab has no signed-in session, so the server cannot tell who is asking. Sign in as the owner again, then wipe.');
   }
   const fresh = await forceRefreshSession().catch(() => false);
   if (!fresh) {
-    throw new Error('Your sign-in expired. Sign in again as @buffer, then wipe — nothing was deleted.');
+    throw new Error('Your sign-in expired. Sign in as the owner again, then wipe — nothing was deleted.');
   }
   try {
     return await rpc<Record<string, number>>('jacos_owner_wipe', { p_confirm: confirm });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    if (/only @buffer can wipe/i.test(msg)) {
+    if (/only the site owner can wipe|only @buffer can wipe/i.test(msg)) {
       throw new Error(
-        `The server did not recognise this session as @buffer (signed in as ${session.user.username || session.user.email || 'unknown'}). ` +
+        `The server did not recognise this session as the site owner (signed in as ${session.user.username || session.user.email || 'unknown'}). ` +
           'Sign out, sign in as @buffer, and wipe again. Nothing was deleted.',
       );
     }

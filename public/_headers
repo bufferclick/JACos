@@ -1,0 +1,30 @@
+# Cloudflare Pages headers.
+#
+# These exist for one reason: a release has to reach a browser that already has
+# the app. Two files were being cached long enough to undo a deploy —
+#
+#   /sw.js         the worker itself. A cached worker keeps answering with the
+#                  old shell, so a new build is never even asked for.
+#   /index.html    the shell that names the hashed bundle. Cached, it points at
+#                  the bundle of last week for as long as the cache lives.
+#
+# Hashed assets under /assets/ are the opposite: their name changes with their
+# content, so they can be cached for a year.
+
+/sw.js
+  Cache-Control: no-cache, must-revalidate
+
+/version.json
+  Cache-Control: no-store
+
+/index.html
+  Cache-Control: no-cache, must-revalidate
+
+/
+  Cache-Control: no-cache, must-revalidate
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/manifest.webmanifest
+  Cache-Control: no-cache
