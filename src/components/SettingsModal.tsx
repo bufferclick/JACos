@@ -26,6 +26,7 @@ import {
 } from '../lib/audioCache';
 import { forgetSourceMemory, getDownloadApi, getSourceMemory, setDownloadApi, type SourceMemory } from '../lib/mediaSources';
 import { appVersion, buildLabel } from '../lib/buildInfo';
+import { checkForUpdate } from '../lib/updateWatch';
 import { runBridgeDiagnostics } from '../lib/soundcloud';
 import { currentUsername, isSignedIn, signOutAccount, onAccountChange } from '../lib/account';
 import { openSignIn } from '../lib/router';
@@ -54,6 +55,7 @@ export default function SettingsModal({
   /** jump straight to a section — the account menu opens "account" */
   initialSection?: 'account';
 }) {
+  const [updateNote, setUpdateNote] = useState<string | null>(null);
   const [clientId, setClientId] = useState('');
   const [source, setSource] = useState<string | null>(null);
   const [proxy, setProxy] = useState('');
@@ -399,7 +401,7 @@ export default function SettingsModal({
             </label>
 
             <label className="field-label" htmlFor="speed-select" style={{ marginTop: 18 }}>Playback speed</label>
-            <p className="modal-help">Also on the player bar on wide screens; here so phones can set it too.</p>
+            <p className="modal-help">Also on the player bar on wide screens; here so phones can set it too. 3× is the ceiling.</p>
             <select
               id="speed-select"
               className="text-input"
@@ -407,7 +409,7 @@ export default function SettingsModal({
               onChange={(e) => setSpeed(Number(e.target.value))}
               style={{ marginTop: 6, maxWidth: 140 }}
             >
-              {[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((v) => (
+              {[0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3].map((v) => (
                 <option key={v} value={v}>{v === 1 ? '1× (normal)' : `${v}×`}</option>
               ))}
             </select>
@@ -524,13 +526,28 @@ export default function SettingsModal({
               affiliated with SoundCloud AB.
             </p>
             <p className="modal-help" style={{ marginBottom: 12 }}>
-              The version and build time come from the build itself. If the site looks older than the change you
-              shipped, reload — a stale page is a stale deploy, not a missing commit.
+              The version and build time come from the build itself. The app checks the server for a newer build
+              every few minutes and offers a reload when there is one; <strong>Check for updates</strong> does the
+              same thing right now.
             </p>
+            {updateNote && (
+              <p className="modal-help" style={{ marginBottom: 12, color: 'var(--orange)' }}>{updateNote}</p>
+            )}
             <div className="field-row">
               <a className="btn btn-dark btn-sm" href={GITHUB_URL} target="_blank" rel="noreferrer">
                 <GitHubMark size={15} /> View on GitHub
               </a>
+              <button
+                className="btn btn-ghost btn-sm"
+                onClick={() => {
+                  setUpdateNote('Looking…');
+                  void checkForUpdate(true).then((found) => {
+                    setUpdateNote(found ? null : 'This tab is on the newest build. The Reload button is below if you want to be sure.');
+                  });
+                }}
+              >
+                Check for updates
+              </button>
               <button className="btn btn-ghost btn-sm" onClick={() => window.location.reload()}>
                 Reload page
               </button>

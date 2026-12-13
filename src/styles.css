@@ -8073,3 +8073,183 @@ html[data-booting] #root {
 @media (max-width: 640px) {
   .account-avatar.is-chosen { border-radius: 16px; }
 }
+
+/* ==========================================================================
+   0.8.1
+   Desktop and phone, the same feature, laid out twice
+   --------------------------------------------------------------------------
+   Every release gets a phone pass, not a shrunken desktop one. The v0.8.0
+   features below were built on the wide layout first: the leaderboard arrived
+   as a 340px column, the six stats as one row, JACo's ID as a three-part row
+   and the notification tabs as a single line with a button beside them. On a
+   390px screen each of those either overflowed or squeezed to nothing.
+   ========================================================================== */
+
+/* ---- Most played had four children in a three-column grid ---------------
+   rank · track · count · remove  ->  the × wrapped onto a line of its own
+   under every row. The column for it has to exist. */
+.most-played-row { grid-template-columns: 34px minmax(0, 1fr) auto auto; }
+
+@media (max-width: 640px) {
+  .most-played-row { grid-template-columns: 20px minmax(0, 1fr) auto auto; gap: 6px; }
+}
+
+@media (max-width: 760px) {
+  /* ---- JACo's ID: stacked, because three things never fit -------------- */
+  .jaco-id-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .jaco-id-row .btn { min-height: 40px; justify-content: center; width: 100%; }
+  .jaco-id-value { font-size: 20px; letter-spacing: 0.04em; }
+
+  /* the change-username row: the button goes under the field, thumb-wide */
+  .field-row { flex-wrap: wrap; }
+  .field-row > .text-input { flex: 1 1 100%; min-width: 0; }
+  .field-row > .btn { flex: 1 1 auto; }
+
+  /* ---- the leaderboard, full page -------------------------------------- */
+  .leaderboard-tabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .leaderboard-tab { flex: 1 0 auto; text-align: center; }
+  .leaderboard-row {
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    gap: 8px; padding: 8px 4px;
+  }
+  .leaderboard-person { gap: 10px; }
+  .leaderboard-person img, .leaderboard-mark { width: 34px; height: 34px; flex-basis: 34px; }
+  .leaderboard-name strong { font-size: 13.5px; }
+  .leaderboard-name small { font-size: 11px; }
+  .leaderboard-value { font-size: 12.5px; }
+  .leaderboard-head h2 { font-size: 16px; }
+
+  /* the home hero's leaderboard is a full-width block under the search box,
+     not a 420px card squeezed to the left with dead space beside it */
+  .hero { gap: 22px; }
+  .hero-side { max-width: none; width: 100%; }
+  .leaderboard.is-compact { border-top: 1px solid var(--border-soft); padding-top: 14px; }
+
+  /* ---- profile: the six stats ------------------------------------------ */
+  /* 3 × 2 tiles leaves "Following" hanging alone on the last row with two
+     empty cells beside it; 2 × 3 is balanced and gives each one room. */
+  .account-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .account-stats > div { padding: 9px 11px; }
+  .account-stats dt { font-size: 10px; }
+  .account-stats dd { font-size: 16px; }
+  .stat-hidden { font-size: 16px; }
+
+  /* the Site Owner badge: under the name, not squeezed beside it */
+  .account-name { gap: 6px; }
+  .account-name .owner-badge {
+    flex: 0 0 auto;
+    font-size: 9.5px;
+    padding: 2px 7px 2px 5px;
+  }
+  .account-handle { gap: 8px; }
+
+  /* the hyped / following lists open as a phone sheet, not a 46vh scroller */
+  .hype-people { max-height: min(56vh, 420px); }
+  .hype-people a { padding: 9px 6px; }
+  .hype-people img, .hype-person-mark { width: 36px; height: 36px; }
+  .hype-people strong { font-size: 14px; }
+  .hype-people small { font-size: 12px; }
+
+  /* ---- notifications: tabs on their own line --------------------------- */
+  .notif-h2-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .notif-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    width: 100%;
+  }
+  .notif-tab {
+    justify-content: center;
+    padding: 9px 10px;
+    font-size: 12.5px;
+    background: var(--panel);
+    border: 1px solid var(--border-soft);
+  }
+  .notif-tab.is-active { background: var(--panel-grey); border-color: var(--border); }
+  .tab-count { font-size: 10px; }
+  .notif-h2-row .btn { width: 100%; justify-content: center; }
+
+  /* a notification row: the open button and the dismiss sit under the text */
+  .notif-row { flex-wrap: wrap; gap: 8px; }
+  .notif-row .notif-body { flex: 1 1 60%; min-width: 0; }
+  .notif-row-actions { flex: 1 1 100%; justify-content: flex-end; gap: 6px; }
+  .notif-row-actions .btn { min-height: 34px; }
+
+  /* the owner's review queue: one button per line, full width, in order of
+     what the owner actually does (listen, accept) */
+  .review-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .review-actions > * { min-width: 0; }
+  .review-actions .review-note { grid-column: 1 / -1; }
+  .review-actions .btn { justify-content: center; min-height: 38px; }
+
+  /* ---- removing history ------------------------------------------------- */
+  /* the × sat on top of the like count on a phone: give it its own column
+     and make it a real target instead of a 28px ghost */
+  .recent-row { grid-template-columns: minmax(0, 1fr) 36px; gap: 2px; }
+  .recent-row-remove {
+    opacity: 1;
+    width: 36px; height: 36px;
+    background: var(--panel);
+    border: 1px solid var(--border-soft);
+  }
+  .recent-row-remove:active { background: var(--orange-tint); color: var(--orange); }
+  .most-played-row .recent-row-remove { width: 32px; height: 32px; }
+
+  /* ---- the top bar: the account button, with the picture --------------- */
+  /* v0.8.0 put the picture, the display name and the handle in the button.
+     A phone has room for the picture and the handle, nothing else, and the
+     Owner badge shrinks to its mark rather than pushing the name off. */
+  .topnav-account { max-width: 132px; padding: 0 7px 0 4px; gap: 6px; }
+  .topnav-id { min-width: 0; }
+  .topnav-username { display: none; }
+  .topnav-handle { display: block; font-size: 11px; font-weight: 700; color: var(--text); }
+  .topnav-avatar { width: 26px; height: 26px; font-size: 12px; }
+  .topnav-account .owner-badge { padding: 2px; gap: 0; font-size: 0; }
+  .topnav-account .owner-badge svg { width: 9px; height: 9px; }
+  .account-menu-head .topnav-avatar { width: 40px; height: 40px; }
+
+  /* Listen sits beside the reason field's row start, and the decisions below */
+  .review-actions .review-play { min-height: 38px; }
+
+  /* the account menu: full-width rows, and the badge on its own line */
+  .account-menu-head { flex-wrap: wrap; gap: 8px; }
+  .account-menu-who { flex: 1 1 120px; }
+  .account-menu-name .owner-badge { font-size: 9px; }
+
+  /* ---- the phone player, with the mini state --------------------------- */
+  /* 58px of tab bar is what the tabs are actually laid out on */
+  :root { --tabbar-h: 58px; }
+  .playerbar .pb-inner { max-height: var(--playerbar-h); }
+  .playerbar.is-mini { box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.12); }
+  /* the strip is a button, so it must not feel like a broken bar */
+  .playerbar.is-mini .pb-inner { cursor: pointer; }
+  .playerbar.is-mini .pb-timeline { visibility: hidden; }
+  .playerbar.is-mini .pb-play { flex: 0 0 auto; }
+  .pb-seek-thumb { touch-action: none; }
+
+  /* ---- search: the same syntax as the desktop box, a shorter placeholder */
+  .mobile-search input { font-size: 16px; } /* 16px stops iOS zooming on focus */
+}
+
+/* a hairline separator above the hero's leaderboard on tablets too, where the
+   column has already stacked */
+@media (max-width: 1023px) {
+  .hero-side { max-width: none; }
+}
+
+/* the phone tab bar sits on the home-indicator strip on an iPhone; the tabs
+   are laid out at 58px and the safe area is added underneath, so the player
+   must clear both */
+@media (max-width: 760px) {
+  .tabbar { height: auto; padding-bottom: env(safe-area-inset-bottom); }
+  .playerbar { bottom: calc(58px + env(safe-area-inset-bottom)); }
+  .playerbar.is-mini { bottom: calc(58px + env(safe-area-inset-bottom)); }
+}

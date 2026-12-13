@@ -10,9 +10,14 @@
  *     worker must not intercept those requests or it would fight the player.
  *
  * Never cache /api/sc: an api-v2 answer is short-lived by design.
+ *
+ * The shell cache name carries a version (`jacos-v4-shell`). Bumping it on a
+ * release is what actually evicts the previous app on activation: without the
+ * bump, a browser that already had the app kept serving the HTML it cached the
+ * first time and a deploy looked like it had not happened at all.
  */
 
-const VERSION = 'jacos-v3';
+const VERSION = 'jacos-v4';
 const SHELL = `${VERSION}-shell`;
 const SHELL_ASSETS = ['/', '/index.html', '/favicon.svg', '/favicon-192.png', '/apple-touch-icon.png', '/manifest.webmanifest'];
 
@@ -27,7 +32,13 @@ self.addEventListener('activate', (event) => {
     caches
       .keys()
       .then((keys) => Promise.all(keys.filter((k) => k.startsWith('jacos-v') && k !== SHELL).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim()),
+      .then(() => self.clients.claim())
+      .then(async () => {
+        // tell every open page that the app it is holding is now out of date,
+        // so it can offer a reload instead of quietly serving yesterday's code
+        const clients = await self.clients.matchAll({ type: 'window' });
+        for (const client of clients) client.postMessage('jacos:updated');
+      }),
   );
 });
 

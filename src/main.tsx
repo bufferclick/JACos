@@ -9,6 +9,7 @@ import { applyTheme, getThemePref, paintStoredProfileTheme, paintStoredTheme, re
 // old shared links keep working — and nothing ever writes a `#` again.
 import { installLinkInterceptor, installPointerFocusGuard } from './lib/router';
 import { registerServiceWorker } from './lib/pwa';
+import { startUpdateWatch } from './lib/updateWatch';
 import { initAccount } from './lib/account';
 
 // A recovery reload from an older build went to `?fresh=<timestamp>`; that
@@ -78,6 +79,8 @@ watchSystemTheme();
 installLinkInterceptor();
 installPointerFocusGuard();
 registerServiceWorker();
+// never leave a tab on an old bundle: /version.json decides
+startUpdateWatch();
 void initAccount();
 
 const container = document.getElementById('root');

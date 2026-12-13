@@ -27,6 +27,28 @@ export interface ReleaseNote {
 
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '0.8.1',
+    date: '2026-12-13',
+    headline: 'An update that reaches the tab you already have open, and a real phone pass on everything v0.8.0 added.',
+    items: [
+      'The app now checks whether the server is running a newer build than this tab — every few minutes, and whenever you come back to the tab. If it is, a Reload button appears; nothing reloads under you mid-song.',
+      'The service worker\'s shell cache is versioned again, so a release actually replaces the old app instead of being answered from cache. That is why v0.8.0 could be live while your browser kept showing 0.7.',
+      'The build writes version.json, so "which version is deployed" is a question with a file for an answer.',
+    ],
+    fixes: [
+      'Phone: Most played had four things in a three-column grid, so the remove button dropped onto a line of its own under every row.',
+      'Phone: the profile stats are 2 × 3 tiles instead of 3 × 2, so Following no longer hangs alone beside two empty cells.',
+      'Phone: JACo\'s ID stacks — the number and a full-width Copy JACo\'s ID.',
+      'Phone: the notification tabs are two even buttons on their own line, and Mark all as read is full width.',
+      'Phone: the leaderboard gets full-width rows, bigger faces and full-width tabs; the home page\'s version is a full-width block instead of a narrow card with dead space beside it.',
+      'Phone: the account button keeps the picture and the handle, and the Site Owner badge shrinks to its mark instead of pushing the name off.',
+      'Phone: the remove-history × is a real 36px target, no longer overlapping the like count.',
+      'Phone: the owner\'s review buttons lay out two per line with the reason field across the full width.',
+      'App settings offered speed presets only up to 2× although playback allows 3×.',
+      'Upload review copy said @buffer; it says the site owner, which is what actually decides it now.',
+    ],
+  },
+  {
     version: '0.8.0',
     date: '2026-12-13',
     headline: 'A leaderboard, prime IDs, hype you can click, and a phone player that steps aside.',

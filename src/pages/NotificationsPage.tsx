@@ -202,7 +202,7 @@ export default function NotificationsPage() {
                       ? `Live at /${session.user.username}/${song.slug}`
                       : song.status === 'denied'
                         ? song.review_note || 'No reason given.'
-                        : 'Waiting for @buffer to review it.'}
+                        : 'Waiting for the site owner to review it.'}
                   </small>
                 </span>
               </li>
