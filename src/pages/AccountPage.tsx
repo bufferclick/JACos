@@ -8,6 +8,7 @@ import { toast } from '../lib/toast';
 import { fmtFullCount } from '../lib/format';
 import { artwork, type SCTrack } from '../lib/soundcloud';
 import TrackRow from '../components/TrackRow';
+import OwnerBadge from '../components/OwnerBadge';
 import { usePlayer } from '../state/PlayerContext';
 import { playlistSlug, type LocalPlaylist } from '../lib/localLibrary';
 import { useUnblockCount } from '../hooks/useUnblockCount';
@@ -23,8 +24,10 @@ import {
   toggleSongLike,
   getMySongLikes,
   unhypeProfile,
+  getHypedPeopleOf,
   type FameEntry,
   type HypeRow,
+  type HypedProfile,
   type JacosSong,
 } from '../lib/jacosSongs';
 import { onLiveChange } from '../lib/live';
@@ -54,6 +57,14 @@ export default function AccountPage({ username }: { username: string }) {
   const [fameRows, setFameRows] = useState<FameEntry[] | null>(null);
   const [hypesOpen, setHypesOpen] = useState(false);
   const [hypePeople, setHypePeople] = useState<HypeRow[] | null>(null);
+  /**
+   * The other half of the pair: who *this* profile hypes.
+   *
+   * Roblox shows Followers and Following; this is the same pair under the names
+   * the app already uses. Hypes is who hyped them, Following is who they hype.
+   */
+  const [followingOpen, setFollowingOpen] = useState(false);
+  const [followedPeople, setFollowedPeople] = useState<HypedProfile[] | null>(null);
   const [hypeBusy, setHypeBusy] = useState(false);
   const { playQueue } = usePlayer();
   const [editing, setEditing] = useState(false);
@@ -172,6 +183,18 @@ export default function AccountPage({ username }: { username: string }) {
       alive = false;
     };
   }, [hypesOpen, profile?.username, liveTick]);
+
+  useEffect(() => {
+    if (!followingOpen || !profile) return;
+    let alive = true;
+    setFollowedPeople(null);
+    void getHypedPeopleOf(profile.username).then((rows) => {
+      if (alive) setFollowedPeople(rows);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [followingOpen, profile?.username, liveTick]);
 
   /** Fame is a history, not a mystery number: open it and read every award. */
   useEffect(() => {
@@ -361,6 +384,11 @@ export default function AccountPage({ username }: { username: string }) {
         {/* A chosen song is the picture; otherwise 1 fully-listened track fills
             the circle, 2 halves it, 3 thirds it, 4 quarters it. */}
         {profile.pfp_track?.artwork_url ? (
+          /*
+           * One rounded square holding the chosen picture, not a circle with a
+           * single flat colour inside it. A 132px round crop of a cover shows a
+           * patch of sky; a square shows the cover.
+           */
           <div
             className="account-avatar is-chosen"
             title={`Artwork from ${profile.pfp_track.title}`}
@@ -384,10 +412,13 @@ export default function AccountPage({ username }: { username: string }) {
         )}
 
         <div className="account-info">
-          <h1 className="account-name">{title}</h1>
+          <h1 className="account-name">
+            {title}
+            {profile.is_site_owner && <OwnerBadge />}
+          </h1>
           <p className="account-handle">
-            /{profile.username}
-            {!profile.is_public && <span className="account-private"> · private</span>}
+            <span>@{profile.username}</span>
+            {!profile.is_public && <span className="account-private">private</span>}
           </p>
           {profile.bio && <p className="account-bio">{profile.bio}</p>}
           {/* each stat is a link to the page that shows that thing — Plays →
@@ -459,6 +490,19 @@ export default function AccountPage({ username }: { username: string }) {
                 </button>
               </dd>
             </div>
+            <div>
+              <dt>Following</dt>
+              <dd>
+                <button
+                  type="button"
+                  className="stat-link"
+                  onClick={() => setFollowingOpen(true)}
+                  title="Everyone this profile hyped"
+                >
+                  {profile.hypes_of != null ? fmtFullCount(profile.hypes_of) : '—'}
+                </button>
+              </dd>
+            </div>
           </dl>
           <p className="fame-hint">
             Fame comes from uploading songs to JACo’s: <strong>+1</strong> per accepted song, <strong>+10</strong> if it
@@ -488,9 +532,20 @@ export default function AccountPage({ username }: { username: string }) {
                         toast(!isSignedIn() ? 'Sign in to hype a profile.' : res.error || 'Could not hype that profile.');
                         return;
                       }
+                      /*
+                       * The number moves on the press, not on a round trip.
+                       *
+                       * It used to bump `liveTick`, and `liveTick` cannot refetch
+                       * sooner than 1.5s — so a hype looked like it had done
+                       * nothing right up until you doubted it. The count is
+                       * adjusted here, and the refetch that follows is only there
+                       * to correct it if the server disagrees.
+                       */
                       setHyped(!hyped);
-                      // the server just told us the new total — show it now, not
-                      // after a reload
+                      setProfile((p) =>
+                        p ? { ...p, hypes: Math.max(0, (p.hypes ?? 0) + (hyped ? -1 : 1)) } : p,
+                      );
+                      setHypePeople(null);
                       setLiveTick((t) => t + 1);
                       toast(hyped ? 'Hype removed.' : `Hyped ${profile.username} — you will hear about their next upload.`);
                     });
@@ -791,6 +846,55 @@ export default function AccountPage({ username }: { username: string }) {
                           <img src={h.avatar_url} alt="" width={32} height={32} loading="lazy" />
                         ) : (
                           <span className="hype-person-mark" aria-hidden="true" />
+                        )}
+                        <span>
+                          <strong>{h.name?.trim() || h.username}</strong>
+                          <small>@{h.username}</small>
+                        </span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+      {followingOpen && (
+        <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && setFollowingOpen(false)}>
+          <div className="modal modal-sm" role="dialog" aria-modal="true" aria-label={`People ${profile.username} hyped`}>
+            <div className="modal-body">
+              <div className="dl-head">
+                <div>
+                  <h2 className="dl-title">Following</h2>
+                  <p className="dl-copy">
+                    Everyone {isMe ? 'you have' : `${title} has`} hyped — they hear about each of those profiles&rsquo;
+                    next uploads.
+                  </p>
+                </div>
+                <button className="icon-btn" onClick={() => setFollowingOpen(false)} aria-label="Close">
+                  <svg width="16" height="16" viewBox="0 0 18 18" fill="none">
+                    <path d="M4 4l10 10M14 4L4 14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                  </svg>
+                </button>
+              </div>
+              {followedPeople === null ? (
+                <p className="unblocked-note">Looking…</p>
+              ) : followedPeople.length === 0 ? (
+                <p className="unblocked-note">
+                  Nobody yet. Pressing Hype on a profile is what puts someone here.
+                </p>
+              ) : (
+                <ul className="hype-people">
+                  {followedPeople.map((h) => (
+                    <li key={`${h.username}-${h.at}`}>
+                      <a href={`/${encodeURIComponent(h.username)}`} onClick={() => setFollowingOpen(false)}>
+                        {h.avatar_url ? (
+                          <img src={h.avatar_url} alt="" width={32} height={32} loading="lazy" />
+                        ) : (
+                          <span className="hype-person-mark" aria-hidden="true">
+                            {h.username.slice(0, 1).toUpperCase()}
+                          </span>
                         )}
                         <span>
                           <strong>{h.name?.trim() || h.username}</strong>

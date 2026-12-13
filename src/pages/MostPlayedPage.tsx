@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { getMostPlayed, onLocalLibraryChange, totalQualifiedPlays } from '../lib/localLibrary';
+import { forgetPlayCount, getMostPlayed, onLocalLibraryChange, totalQualifiedPlays } from '../lib/localLibrary';
+import { toast } from '../lib/toast';
 import { usePlayer } from '../state/PlayerContext';
 import { navigate, useDocumentTitle } from '../lib/router';
 import { currentUsername } from '../lib/account';
@@ -14,8 +15,8 @@ import TrackRow from '../components/TrackRow';
  * history; that is gone. A profile shows the four tracks it plays most and
  * nothing deeper.
  *
- * Why the play counts live in this browser: a play is real listening (half the
- * track, not a drag of the timeline), and counting it here means it counts
+ * Why the play counts live in this browser: a play is real listening (three
+ * quarters of the track, not a drag of the timeline), and counting it here means it counts
  * without a network round trip. Signed-in accounts mirror their counts to the
  * server, and a private profile keeps them out of everyone else's reach.
  */
@@ -69,7 +70,7 @@ export default function MostPlayedPage({ username }: { username?: string }) {
           <h1 className="page-title">Most played</h1>
           <p className="page-sub">
             {rows.length === 0
-              ? 'Nothing counted yet — a play only counts once you have heard half of a track.'
+              ? 'Nothing counted yet — a play only counts once you have heard three quarters of a track.'
               : `${fmtFullCount(rows.length)} track${rows.length === 1 ? '' : 's'} · ${fmtFullCount(total)} play${total === 1 ? '' : 's'} counted`}
           </p>
         </div>
@@ -89,7 +90,7 @@ export default function MostPlayedPage({ username }: { username?: string }) {
         <div className="empty-panel">
           <h2>No plays counted yet</h2>
           <p>
-            Listen to at least half of a track and it appears here. Skipping around with the timeline does
+            Listen to at least three quarters of a track and it appears here. Skipping around with the timeline does
             not count — this list is meant to be real listening.
           </p>
         </div>
@@ -109,6 +110,19 @@ export default function MostPlayedPage({ username }: { username?: string }) {
               <span className="most-played-count" title={`${row.count} play${row.count === 1 ? '' : 's'}`}>
                 {fmtFullCount(row.count)}×
               </span>
+              <button
+                className="recent-row-remove"
+                aria-label={`Remove ${row.track.title} from most played`}
+                title="Forget these plays"
+                onClick={() => {
+                  forgetPlayCount(row.track.id);
+                  toast('Removed — it comes back if you listen to it again.');
+                }}
+              >
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+                  <path d="M4 4l8 8M12 4l-8 8" />
+                </svg>
+              </button>
             </div>
           ))}
         </div>

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { getNotifications, getPendingUploads, markNotificationsRead, type JacosNotification } from '../lib/jacosSongs';
 import { currentUsername, onAccountChange } from '../lib/account';
 import { onLiveChange } from '../lib/live';
+import { isSiteOwner } from '../lib/owner';
 import { onSocialChange } from '../lib/jacosSongs';
 
 /**
@@ -22,7 +23,10 @@ export default function NotificationsBell() {
     if (!me) return;
     const load = () => {
       void getNotifications().then((rows) => alive && setItems(rows.slice(0, 6)));
-      if (me === 'buffer') void getPendingUploads().then((rows) => alive && setPending(rows.length));
+      void isSiteOwner().then((owner) => {
+        if (!owner) return;
+        void getPendingUploads().then((rows) => alive && setPending(rows.length));
+      });
     };
     load();
     // Someone hyped you / an upload was accepted / a song is waiting: refresh

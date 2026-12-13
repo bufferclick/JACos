@@ -62,13 +62,44 @@ export default function PlayerBar() {
   } = usePlayer();
 
   const [queueOpen, setQueueOpen] = useState(false);
+  /**
+   * The bar gets out of the way on a phone.
+   *
+   * It is fixed to the bottom, so anything it covers is unreachable — a menu
+   * opened near the bottom had its last rows under the player. Scrolling or
+   * tapping the page now collapses it to one thin row (cover, title, play) and
+   * it comes back when you touch it. Tapping the title still opens the track,
+   * so nothing in it is a trap.
+   */
+  const [minimised, setMinimised] = useState(false);
+  const barRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 640px)');
+    const collapse = (e: Event) => {
+      if (!mq.matches) return;
+      const target = e.target as HTMLElement | null;
+      // touching the bar itself must not hide it
+      if (target && barRef.current?.contains(target)) return;
+      setMinimised(true);
+    };
+    const onScroll = () => collapse({ target: null } as unknown as Event);
+    window.addEventListener('pointerdown', collapse, { passive: true });
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', collapse);
+      window.removeEventListener('scroll', onScroll);
+    };
+  }, []);
   /** the phone "⋯" sheet: everything that does not fit in a phone bar */
   const [moreOpen, setMoreOpen] = useState(false);
   const [clock, setClock] = useState({ at: 0, total: 0 });
   /** null = not scrubbing; otherwise the second under the finger */
   const [scrub, setScrub] = useState<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
-  const SPEED_PRESETS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
+  // 3× is the ceiling: beyond that the audio is artefact soup, and the play
+  // counter cannot tell whether you listened to the song at all.
+  const SPEED_PRESETS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
   const hasCurrent = !!current;
 
   // body class accounts for the fixed bar when laying out page + footer
@@ -164,7 +195,13 @@ export default function PlayerBar() {
   };
 
   return (
-    <div className="playerbar" role="region" aria-label="Now playing">
+    <div
+      ref={barRef}
+      className={`playerbar${minimised ? ' is-mini' : ''}`}
+      role="region"
+      aria-label="Now playing"
+      onPointerDown={() => setMinimised(false)}
+    >
       <div className="pb-inner">
         {/* ---- transport ---- */}
         <div className="pb-controls">

@@ -54,3 +54,33 @@ end;
 $$;
 
 grant execute on function public.jacos_owner_wipe(text) to authenticated;
+
+/*
+ * 0.8.0: the wipe belongs to the owner's *flag*, not to the handle @buffer.
+ * The old body refused a renamed owner and, worse, would have accepted a
+ * stranger who took the freed name.
+ */
+create or replace function public.jacos_owner_wipe(p_confirm text)
+returns jsonb language plpgsql security definer set search_path = public, auth
+as $fn$
+declare
+  v_uid uuid;
+  v_libs integer := 0;
+  v_profiles integer := 0;
+begin
+  v_uid := nullif(current_setting('request.jwt.claim.sub', true), '')::uuid;
+
+  if not exists (select 1 from public.jacos_profiles where user_id = v_uid and is_site_owner) then
+    raise exception 'Only the site owner can wipe JACo''s database data.' using errcode = '42501';
+  end if;
+  if p_confirm is distinct from 'WIPE JACOS' then
+    raise exception 'Type WIPE JACOS to confirm.' using errcode = '22023';
+  end if;
+
+  delete from public.jacos_libraries; get diagnostics v_libs = row_count;
+  delete from public.jacos_profiles;  get diagnostics v_profiles = row_count;
+
+  return jsonb_build_object('libraries', v_libs, 'profiles', v_profiles);
+end;
+$fn$;
+grant execute on function public.jacos_owner_wipe(text) to authenticated;

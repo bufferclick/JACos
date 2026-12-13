@@ -7890,3 +7890,186 @@ html[data-booting] #root {
   color: var(--text-faint); text-transform: uppercase;
   padding: 4px 8px; border-radius: 999px; background: var(--panel-grey);
 }
+
+/* ==========================================================================
+   0.8.0
+   ========================================================================== */
+
+/* ---- the account button: picture, name, handle ------------------------- */
+.topnav-avatar-img { object-fit: cover; background: var(--panel-grey); }
+.topnav-id { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
+.topnav-username { font-size: 12px; font-weight: 800; }
+.topnav-handle { font-size: 10px; font-weight: 600; color: var(--text-faint); }
+.topnav-account { gap: 8px; max-width: 220px; }
+.account-menu-who { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.account-menu-name { display: flex; align-items: center; gap: 6px; }
+.account-menu-head .topnav-avatar { width: 40px; height: 40px; font-size: 17px; }
+
+/* ---- Site Owner -------------------------------------------------------- */
+.owner-badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 7px 2px 5px; border-radius: 999px;
+  background: linear-gradient(100deg, #ff5500, #ff3e8c 45%, #9660ff);
+  color: #fff; font-size: 10px; font-weight: 800; letter-spacing: 0.01em;
+  text-transform: none; white-space: nowrap; vertical-align: middle;
+}
+.owner-badge.is-compact { padding: 3px; gap: 0; }
+.owner-badge svg { display: block; }
+
+/* ---- JACo's ID in App settings ---------------------------------------- */
+.jaco-id-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 12px; border-radius: var(--radius); background: var(--panel-grey);
+  margin-top: 4px;
+}
+.jaco-id-label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.jaco-id-label strong { font-size: 12.5px; font-weight: 800; }
+.jaco-id-label small { font-size: 11px; color: var(--text-secondary); }
+.jaco-id-value {
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 14px; font-weight: 800; letter-spacing: 0.02em;
+}
+
+/* ---- the hero's other half: the leaderboard ---------------------------- */
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 40px;
+  align-items: start;
+}
+.hero-copy-col { max-width: 860px; min-width: 0; }
+.hero-side { min-width: 0; }
+
+.leaderboard { min-width: 0; }
+.leaderboard-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 0 0 10px; }
+.leaderboard-head h2 { margin: 0; font-size: 15px; font-weight: 800; letter-spacing: -0.01em; }
+.leaderboard-tabs { display: flex; gap: 4px; margin-bottom: 10px; }
+.leaderboard-tab {
+  border: 0; background: transparent; cursor: pointer;
+  padding: 5px 10px; border-radius: 999px;
+  font: inherit; font-size: 11.5px; font-weight: 700; color: var(--text-secondary);
+}
+.leaderboard-tab:hover { color: var(--orange); background: var(--orange-tint); }
+.leaderboard-tab.is-active { background: var(--panel-grey); color: var(--text); }
+.leaderboard-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; counter-reset: board; }
+.leaderboard-row {
+  display: grid; grid-template-columns: 26px minmax(0, 1fr) auto;
+  align-items: center; gap: 8px;
+  padding: 6px 6px; border-radius: 8px;
+}
+.leaderboard-row:hover { background: var(--panel); }
+.leaderboard-rank { font-size: 11.5px; font-weight: 800; color: var(--text-faint); text-align: right; }
+.leaderboard-rank.is-top { color: var(--orange); }
+.leaderboard-person { display: flex; align-items: center; gap: 9px; min-width: 0; text-decoration: none; color: var(--text); }
+.leaderboard-person img { border-radius: 50%; object-fit: cover; flex: 0 0 auto; }
+.leaderboard-mark {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; flex: 0 0 28px; border-radius: 50%;
+  background: var(--orange-tint); color: var(--orange); font-weight: 800; font-size: 12px;
+}
+.leaderboard-name { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.leaderboard-name strong { font-size: 12.5px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.leaderboard-name small { font-size: 10.5px; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.leaderboard-person:hover strong { color: var(--orange); }
+.leaderboard-value { font-size: 12px; font-weight: 800; color: var(--text-secondary); white-space: nowrap; }
+.leaderboard.is-compact .leaderboard-name strong { font-size: 12px; }
+
+@media (max-width: 1023px) {
+  .hero { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  .hero-side { max-width: 420px; }
+}
+
+/* ---- removing a row from history or most played ------------------------ */
+.recent-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; }
+.recent-row-remove {
+  width: 28px; height: 28px; border: 0; border-radius: 50%;
+  background: transparent; color: var(--text-faint);
+  display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer; opacity: 0; transition: opacity .12s, color .12s, background-color .12s;
+}
+.recent-row:hover .recent-row-remove,
+.recent-row-remove:focus-visible,
+.most-played-row:hover .recent-row-remove { opacity: 1; }
+.recent-row-remove:hover { color: var(--orange); background: var(--orange-tint); }
+/* touch screens have no hover: the control has to be there already */
+@media (hover: none) {
+  .recent-row-remove { opacity: .7; }
+}
+
+/* ---- notification tabs: inbox and the unblock hunt --------------------- */
+.notif-tabs { display: flex; gap: 4px; }
+.notif-tab {
+  border: 0; background: transparent; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 11px; border-radius: 999px;
+  font: inherit; font-size: 12px; font-weight: 800; color: var(--text-secondary);
+}
+.notif-tab:hover { color: var(--orange); background: var(--orange-tint); }
+.notif-tab.is-active { background: var(--panel-grey); color: var(--text); }
+.notif-h2-row { flex-wrap: wrap; gap: 8px; }
+
+/* --------------------------------------------------------------------------
+   The phone player, smaller and out of the way.
+
+   It was 84px and always there. It is 60px now, and collapses to a 38px strip
+   as soon as you touch the page, so nothing underneath it — a menu's last row,
+   a button near the bottom — is ever unreachable. Touching the strip brings the
+   full bar back.
+   -------------------------------------------------------------------------- */
+@media (max-width: 640px) {
+  :root { --playerbar-h: 60px; }
+
+  .pb-inner {
+    padding: 4px 10px 4px;
+    gap: 1px 8px;
+    grid-template-areas:
+      'art track ctrl'
+      'seek seek seek';
+  }
+  .pb-art-btn img, .pb-art { width: 30px !important; height: 30px !important; border-radius: 5px; }
+  .pb-title { font-size: 12px; }
+  .pb-artist { font-size: 10px; }
+  .pb-controls { gap: 2px; }
+  .pb-controls .pb-icon { width: 28px; height: 28px; }
+  .pb-play { width: 30px; height: 30px; }
+  .pb-play svg { width: 12px; height: 12px; }
+  .pb-clock { font-size: 8.5px; }
+  .pb-seek { height: 12px; }
+  .pb-seek-thumb { width: 9px; height: 9px; margin-left: -4.5px; }
+  .pb-more { right: 6px; bottom: 14px; width: 24px; height: 24px; }
+  .pb-like-slot .pb-icon { width: 28px; height: 28px; }
+
+  /* the collapsed state: one row, 38px, still tells you what is playing */
+  .playerbar.is-mini { --playerbar-h: 38px; }
+  .playerbar.is-mini .pb-inner {
+    grid-template-areas: 'art track ctrl';
+    padding: 3px 10px;
+    height: 38px;
+  }
+  .playerbar.is-mini .pb-timeline,
+  .playerbar.is-mini .pb-like-slot,
+  .playerbar.is-mini .pb-more,
+  .playerbar.is-mini .pb-error { display: none; }
+  .playerbar.is-mini .pb-art-btn img, .playerbar.is-mini .pb-art {
+    width: 24px !important; height: 24px !important;
+  }
+  .playerbar.is-mini .pb-title { font-size: 11.5px; }
+  .playerbar.is-mini .pb-artist { display: none; }
+  .playerbar.is-mini .pb-play { width: 26px; height: 26px; }
+
+  body.has-player .page { padding-bottom: calc(var(--playerbar-h) + var(--tabbar-h) + 20px); }
+  body.has-player .footer { padding-bottom: calc(var(--playerbar-h) + var(--tabbar-h) + 14px); }
+}
+
+/* ---- the profile picture is a picture, and the name has room ------------- */
+.account-avatar.is-chosen { border-radius: 18px; }
+.account-avatar.is-chosen .account-avatar-cell img { object-fit: cover; }
+.account-name { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.account-handle { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.account-private {
+  font-size: 10.5px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase;
+  padding: 2px 7px; border-radius: 999px; background: var(--panel-grey); color: var(--text-faint);
+}
+@media (max-width: 640px) {
+  .account-avatar.is-chosen { border-radius: 16px; }
+}

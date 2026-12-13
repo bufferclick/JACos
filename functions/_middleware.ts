@@ -48,7 +48,7 @@ const UA =
 const RESERVED = new Set([
   'search', 'library', 'likes', 'playlists', 'playlist', 'recent', 'recently-played',
   'most-played', 'mostplayed', 'account', 'signin', 'public', 'api', 'assets', 'static',
-  'settings', 'raw', 'songs', 'upload', 'notifications', 'mod', 'changelog', 'whats-new', 'request', 'hyped',
+  'settings', 'raw', 'songs', 'upload', 'notifications', 'mod', 'changelog', 'whats-new', 'request', 'hyped', 'leaderboard',
   'soundcloud', 'user', 'u', 'resolve', 'sw', 'workers', 'index', 'help', 'about',
 ]);
 

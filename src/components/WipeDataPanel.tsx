@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { currentUsername } from '../lib/account';
+import { useEffect, useState } from 'react';
+import { isSiteOwner } from '../lib/owner';
 import { ownerWipeDatabase } from '../lib/supabase';
 import { emptyJacosAudioBucket } from '../lib/jacosSongs';
 import { toast } from '../lib/toast';
@@ -13,12 +13,11 @@ import { toast } from '../lib/toast';
  * Two confirmations are required (a typed word, then a final press), because a
  * single mis-click here destroys every account and every library.
  */
-const OWNER = 'buffer';
-
 type Scope = 'device' | 'database' | 'both';
 
 export default function WipeDataPanel() {
-  const me = currentUsername();
+  const [owner, setOwner] = useState(false);
+  const [ownerChecked, setOwnerChecked] = useState(false);
   const [step, setStep] = useState<0 | 1 | 2 | 3>(0);
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
@@ -27,7 +26,14 @@ export default function WipeDataPanel() {
   const [report, setReport] = useState<Record<string, number> | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
 
-  if (me !== OWNER) return null;
+  useEffect(() => {
+    void isSiteOwner().then((isOwner) => {
+      setOwner(isOwner);
+      setOwnerChecked(true);
+    });
+  }, []);
+
+  if (!ownerChecked || !owner) return null;
 
   const wipe = async () => {
     setBusy(true);
@@ -118,7 +124,7 @@ export default function WipeDataPanel() {
     <section className="modal-section wipe-panel">
       <h3>Owner tools</h3>
       <p className="modal-help">
-        This account (<code>@{OWNER}</code>) can wipe JACo&rsquo;s data. Choose what goes — it cannot be undone.
+        This account runs JACo&rsquo;s, so it can wipe the data. Choose what goes — it cannot be undone.
       </p>
       <div className="wipe-scope" role="radiogroup" aria-label="What to wipe">
         {([

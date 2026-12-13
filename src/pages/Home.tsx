@@ -11,6 +11,7 @@ import { toast } from '../lib/toast';
 import { readJSON } from '../lib/storage';
 import GitHubMark from '../components/GitHubMark';
 import { GITHUB_URL } from '../components/TopNav';
+import Leaderboard from '../components/Leaderboard';
 
 interface RecentUser {
   permalink: string;
@@ -177,6 +178,11 @@ export default function Home() {
           )}
         </div>
 
+        {/* The right half of the hero was empty. It is the leaderboard now:
+            who has the most plays, fame and hypes, right where you land. */}
+        <aside className="hero-side">
+          <Leaderboard compact limit={5} />
+        </aside>
       </section>
 
       {/* -------------------------------------------------- new from follows */}

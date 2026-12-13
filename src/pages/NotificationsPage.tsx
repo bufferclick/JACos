@@ -17,6 +17,7 @@ import {
 } from '../lib/jacosSongs';
 import { soundOf } from '../lib/jacosAudio';
 import { onLiveChange } from '../lib/live';
+import { isSiteOwner } from '../lib/owner';
 
 /**
  * Notifications — everyone's inbox, plus the owner's review queue.
@@ -33,6 +34,8 @@ export default function NotificationsPage() {
   const [myUploads, setMyUploads] = useState<JacosSong[]>([]);
   const [requests, setRequests] = useState<UnblockRequest[]>([]);
   const [markingRead, setMarkingRead] = useState(false);
+  /** the unblock hunt is a separate list from the inbox */
+  const [huntOnly, setHuntOnly] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
   const [loading, setLoading] = useState(true);
   const [note, setNote] = useState<Record<string, string>>({});
@@ -43,11 +46,10 @@ export default function NotificationsPage() {
     setItems(notifs);
     setMyUploads(mine);
     setRequests(asks);
-    const username = session.user.username;
-    if (username === 'buffer') {
-      setIsOwner(true);
-      setPending(await getPendingUploads());
-    }
+    // ownership is a flag on the account, not a handle: it survives a rename
+    const owner = await isSiteOwner();
+    setIsOwner(owner);
+    if (owner) setPending(await getPendingUploads());
     setLoading(false);
     /*
      * The load used to mark everything read on arrival, which made the unread
@@ -251,7 +253,31 @@ export default function NotificationsPage() {
 
       <section aria-label="Inbox">
         <div className="notif-h2-row">
-          <h2 className="notif-h2">Inbox</h2>
+          {/*
+           * Two lists, not one.
+           *
+           * Unblock traffic buried everything else: "deja vu was unblocked"
+           * arrives a dozen times a week and pushed real notifications off the
+           * end of the page. The hits are on their own tab.
+           */}
+          <div className="notif-tabs" role="tablist" aria-label="Notification lists">
+            <button
+              role="tab"
+              aria-selected={!huntOnly}
+              className={`notif-tab${huntOnly ? '' : ' is-active'}`}
+              onClick={() => setHuntOnly(false)}
+            >
+              Inbox <span className="tab-count">{items.filter((n) => !HUNT_KINDS.has(n.kind)).length}</span>
+            </button>
+            <button
+              role="tab"
+              aria-selected={huntOnly}
+              className={`notif-tab${huntOnly ? ' is-active' : ''}`}
+              onClick={() => setHuntOnly(true)}
+            >
+              Unblock hunt <span className="tab-count">{items.filter((n) => HUNT_KINDS.has(n.kind)).length}</span>
+            </button>
+          </div>
           {items.some((n) => !n.read) && (
             <button
               className="btn btn-sm btn-outline"
@@ -268,13 +294,15 @@ export default function NotificationsPage() {
         </div>
         {loading ? (
           <p className="unblocked-note">Loading…</p>
-        ) : items.length === 0 ? (
+        ) : items.filter((n) => HUNT_KINDS.has(n.kind) === huntOnly).length === 0 ? (
           <p className="unblocked-note">
-            Nothing yet. Accept a song, get hyped, or have an upload reviewed — it shows up here.
+            {huntOnly
+              ? 'No unblock news. When a song you asked for is unblocked, it lands here.'
+              : 'Nothing yet. Accept a song, get hyped, or have an upload reviewed — it shows up here.'}
           </p>
         ) : (
           <ul className="notif-list">
-            {items.map((n) => (
+            {(huntOnly ? items.filter((n) => HUNT_KINDS.has(n.kind)) : items.filter((n) => !HUNT_KINDS.has(n.kind))).map((n) => (
               <li
                 key={n.id}
                 className={`notif-row${n.read ? '' : ' is-unread'}`}
@@ -326,6 +354,9 @@ export default function NotificationsPage() {
     </div>
   );
 }
+
+/** Notifications that belong to the unblock hunt rather than the inbox. */
+const HUNT_KINDS = new Set(['unblock_fulfilled', 'unblock_taken', 'unblock_request', 'unblock_cleared']);
 
 /** Listen to a pending upload before deciding. */
 function ReviewPlayer({ song }: { song: JacosSong }) {

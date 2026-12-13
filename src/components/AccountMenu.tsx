@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { currentUsername, isSignedIn, onAccountChange, signOutAccount } from '../lib/account';
 import { navigate, openSignIn, openProfileSettings, openSettings } from '../lib/router';
 import { toast } from '../lib/toast';
+import { fetchMe, type MeRow } from '../lib/supabase';
+import { avatarOf, nameOf, usePublicProfile } from '../lib/publicProfile';
+import OwnerBadge from './OwnerBadge';
 
 /**
  * Top-right name button → menu. Exactly what a profile button should do:
@@ -11,7 +14,29 @@ import { toast } from '../lib/toast';
 export default function AccountMenu() {
   const [name, setName] = useState<string | null>(() => currentUsername());
   const [open, setOpen] = useState(false);
+  const [me, setMe] = useState<MeRow | null>(null);
   const wrap = useRef<HTMLDivElement | null>(null);
+  /*
+   * The button used to be the first letter of the handle, twice: once in the
+   * circle and again beside it. It shows the picture the account picked, the
+   * display name, and the handle underneath — with a space, and with the owner
+   * badge if this is the site owner.
+   */
+  const profile = usePublicProfile(name);
+  const avatar = avatarOf(profile);
+  const displayName = nameOf(profile, name ?? '');
+
+  useEffect(() => {
+    if (!name || !isSignedIn()) {
+      setMe(null);
+      return;
+    }
+    let alive = true;
+    void fetchMe().then((row) => alive && setMe(row));
+    return () => {
+      alive = false;
+    };
+  }, [name]);
 
   useEffect(
     () =>
@@ -37,6 +62,15 @@ export default function AccountMenu() {
   }, [open]);
 
   if (!name || !isSignedIn()) return null;
+  const owner = !!me?.is_site_owner;
+
+  /** the circle: the chosen picture, or the first letter */
+  const portrait = (px: number) =>
+    avatar ? (
+      <img className="topnav-avatar topnav-avatar-img" src={avatar} alt="" width={px} height={px} />
+    ) : (
+      <span className="topnav-avatar" aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>
+    );
 
   const go = (fn: () => void) => () => {
     setOpen(false);
@@ -52,8 +86,12 @@ export default function AccountMenu() {
         onClick={() => setOpen((v) => !v)}
         title="Your account"
       >
-        <span className="topnav-avatar" aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>
-        <span className="topnav-username">@{name}</span>
+        {portrait(24)}
+        <span className="topnav-id">
+          <span className="topnav-username">{displayName}</span>
+          <span className="topnav-handle">@{name}</span>
+        </span>
+        {owner && <OwnerBadge compact />}
         <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true" className="topnav-caret">
           <path d="M2 4l3 3 3-3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
@@ -62,9 +100,12 @@ export default function AccountMenu() {
       {open && (
         <div className="account-menu" role="menu">
           <div className="account-menu-head">
-            <span className="topnav-avatar" aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>
-            <span>
-              <span className="account-menu-name">{name}</span>
+            {portrait(40)}
+            <span className="account-menu-who">
+              <span className="account-menu-name">
+                {displayName}
+                {owner && <OwnerBadge />}
+              </span>
               <span className="account-menu-handle">@{name}</span>
             </span>
           </div>

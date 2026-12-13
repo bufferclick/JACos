@@ -12,7 +12,7 @@
  *   /<username>/<song>              one JACo's song   (SoundCloud is /soundcloud/...)
  *   /<username>/songs               someone's uploads
  *   /upload                         the upload form
- *   /buffer/notifications           the owner's review queue + inbox
+ *   /notifications                  the inbox, and the owner's review queue
  */
 
 import type { SCTrack } from './soundcloud';
@@ -814,6 +814,19 @@ export interface HypedProfile {
   at: string;
 }
 
+/** Everyone this profile hypes — their "Following", from either side. */
+export async function getHypedPeopleOf(username: string): Promise<HypedProfile[]> {
+  try {
+    const rows = await rpcCall<HypedProfile[]>('jacos_hype_people_of', {
+      p_username: username.toLowerCase(),
+      p_limit: 200,
+    });
+    return Array.isArray(rows) ? rows.filter((r) => r && typeof r === 'object') : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function getMyHypedPeople(): Promise<HypedProfile[]> {
   try {
     const rows = await rpcCall<HypedProfile[]>('jacos_my_hype_people', { p_limit: 200 });
@@ -846,5 +859,37 @@ export async function getMySongLikes(
     };
   } catch {
     return { likes: {}, liked: [] };
+  }
+}
+
+/* ----------------------------------------------------------- leaderboard */
+
+export interface LeaderRow {
+  username: string;
+  display_name: string | null;
+  avatar_url: string | null;
+  /** plays, fame or hypes, depending on the board */
+  value: number;
+}
+
+export interface LeaderBoardData {
+  plays: LeaderRow[];
+  fame: LeaderRow[];
+  hypes: LeaderRow[];
+}
+
+/**
+ * The three boards in one call. Private profiles are left out by the server:
+ * somebody who hid their numbers should not be ranked by them.
+ */
+export async function getLeaderboard(limit = 20): Promise<LeaderBoardData | null> {
+  try {
+    const res = await rpcCall<Partial<LeaderBoardData>>('jacos_leaderboard', { p_limit: limit });
+    if (!res) return null;
+    const clean = (rows: unknown): LeaderRow[] =>
+      Array.isArray(rows) ? (rows.filter((r) => r && typeof r === 'object') as LeaderRow[]) : [];
+    return { plays: clean(res.plays), fame: clean(res.fame), hypes: clean(res.hypes) };
+  } catch {
+    return null;
   }
 }

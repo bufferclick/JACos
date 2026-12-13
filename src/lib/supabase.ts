@@ -154,24 +154,41 @@ export function sanitizeUsername(raw: string): string {
     .normalize('NFKD')
     .replace(/[^a-z0-9_]+/g, '_')
     .replace(/_{2,}/g, '_')
-    .slice(0, 24);
+    .slice(0, 20);
 }
 
 /** Letters, digits and `_` only — no dots, dashes, question or exclamation marks. */
-const USERNAME_RE = /^[a-z0-9][a-z0-9_]{1,23}$/;
+const USERNAME_RE = /^[a-z0-9][a-z0-9_]{1,19}$/;
+
+/**
+ * A two-character username, but only when asked for in a way nobody stumbles
+ * into: `%%hi%%`.
+ *
+ * The ordinary rule is three to twenty characters. That rule is not written
+ * anywhere in the interface; the wrapped form is the only way through it, and it
+ * produces the bare two-character name (`hi`, not `%%hi%%`).
+ */
+export function unwrapShortUsername(raw: string): { username: string; short: boolean } {
+  const m = /^%%([a-z0-9_]{2})%%$/i.exec(raw.trim());
+  if (m) return { username: m[1].toLowerCase(), short: true };
+  return { username: normalizeUsername(raw), short: false };
+}
 
 export function usernameProblem(raw: string): string | null {
-  const u = normalizeUsername(raw);
-  if (u.length < 2) return 'Usernames need at least 2 characters.';
-  if (u.length > 24) return 'Usernames can be at most 24 characters.';
+  const { username: u, short } = unwrapShortUsername(raw);
+  if (short) return null;
+  if (u.length < 3) return 'That username is too short — try another.';
+  if (u.length > 20) return 'Usernames can be at most 20 characters.';
   if (/\s/.test(u)) return 'Usernames can’t contain spaces.';
   if (!USERNAME_RE.test(u)) return 'Use lowercase letters, digits and _ only (no dots, dashes or symbols).';
   return null;
 }
 
 export async function signUp(username: string, password: string): Promise<Session | null> {
-  const u = normalizeUsername(username);
-  const problem = usernameProblem(u);
+  // `%%hi%%` is the one way through the three-character rule, and it signs up
+  // as plain `hi` — the wrapper never becomes part of the name
+  const { username: u } = unwrapShortUsername(username);
+  const problem = usernameProblem(username);
   if (problem) throw new Error(problem);
   if (password.length < 6) throw new Error('Passwords need at least 6 characters.');
 
@@ -218,7 +235,7 @@ export async function signUp(username: string, password: string): Promise<Sessio
 }
 
 export async function signIn(username: string, password: string): Promise<Session> {
-  const u = normalizeUsername(username);
+  const { username: u } = unwrapShortUsername(username);
   const email = `${u}@users.jacos.local`;
   const data = await authFetch('/token?grant_type=password', { email, password });
   const next = toSession(data);
@@ -310,6 +327,10 @@ export interface RemoteProfile {
   fame?: number;
   /** how many people asked to hear this account's next upload */
   hypes?: number;
+  /** how many people this account hypes — the other half of the pair */
+  hypes_of?: number;
+  /** this account runs the site; the badge is the only thing the client uses */
+  is_site_owner?: boolean;
   /** approved JACo's uploads */
   song_count?: number;
   /** the owner hid these from everybody else; the server already zeroed them */
@@ -423,8 +444,8 @@ async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
  * and its own name is offered as free. Errors propagate.
  */
 export async function claimUsername(username: string): Promise<void> {
-  const u = normalizeUsername(username);
-  const problem = usernameProblem(u);
+  const { username: u } = unwrapShortUsername(username);
+  const problem = usernameProblem(username);
   if (problem) throw new Error(problem);
   await rpc('jacos_claim_username', { p_username: u });
 }
@@ -467,6 +488,46 @@ export async function updateProfile(patch: {
     p_hide_playlists: patch.hide_playlists ?? null,
     p_hide_fame: patch.hide_fame ?? null,
   });
+}
+
+/**
+ * Your own row, as the server sees it: the JACo's ID, whether this account is
+ * the site owner, and how long until the username can change again.
+ */
+export interface MeRow {
+  username: string;
+  display_name: string | null;
+  jaco_id: number | null;
+  is_site_owner: boolean;
+  username_changed_at: string | null;
+  can_change_username_in: number;
+}
+
+export async function fetchMe(): Promise<MeRow | null> {
+  try {
+    return await rpc<MeRow | null>('jacos_me', {});
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Rename the account. One change every ten minutes, and the old name becomes
+ * available to anyone the moment it is released.
+ */
+export function updateSessionUsername(next: string): void {
+  if (!session) return;
+  persist({ ...session, user: { ...session.user, username: next } });
+}
+
+export async function changeUsername(next: string): Promise<{ username: string; previous: string }> {
+  const { username: u } = unwrapShortUsername(next);
+  const problem = usernameProblem(next);
+  if (problem) throw new Error(problem);
+  const res = await rpc<{ ok: boolean; username: string; previous: string }>('jacos_change_username', {
+    p_username: u,
+  });
+  return { username: res.username, previous: res.previous };
 }
 
 /** Pull the account's whole library (likes, playlists, plays, top tracks). */

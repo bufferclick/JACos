@@ -106,8 +106,8 @@ export default function TopNav() {
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search tracks, playlists, people — or paste a URL…"
-              aria-label="Search SoundCloud or paste a URL"
+              placeholder="Search, paste a URL, or type @name · @@artist"
+              aria-label="Search SoundCloud, paste a URL, or type @name for a JACo's profile and @@artist for a SoundCloud artist"
               spellCheck={false}
               autoComplete="off"
               enterKeyHint="go"
@@ -179,8 +179,8 @@ export default function TopNav() {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search tracks, playlists, people…"
-            aria-label="Search SoundCloud or paste a URL"
+            placeholder="Search, or type @name · @@artist"
+            aria-label="Search SoundCloud, or type @name for a JACo's profile and @@artist for a SoundCloud artist"
             spellCheck={false}
             autoComplete="off"
             enterKeyHint="search"

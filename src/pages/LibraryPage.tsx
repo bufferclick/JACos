@@ -65,6 +65,13 @@ export default function LibraryPage() {
           <span className="lib-shortcut-count">{recent.length}</span>
           <ChevronRightIcon className="lib-shortcut-chevron" />
         </a>
+        <a className="lib-shortcut" href="/leaderboard">
+          <span className="lib-shortcut-icon" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M3 17V9M10 17V3M17 17v-6" /></svg>
+          </span>
+          <span className="lib-shortcut-label">Leaderboard</span>
+          <ChevronRightIcon className="lib-shortcut-chevron" />
+        </a>
         <a className="lib-shortcut" href="/hyped">
           <span className="lib-shortcut-icon" aria-hidden="true">
             <svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M10 2.8 12.2 7.4l5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L2.8 8.1l5-.7z" /></svg>

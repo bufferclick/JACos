@@ -40,6 +40,7 @@ import { toast } from '../lib/toast';
 import GitHubMark from './GitHubMark';
 import ProfileSettingsSection from './ProfileSettingsSection';
 import WipeDataPanel from './WipeDataPanel';
+import IdentityPanel from './IdentityPanel';
 
 const GITHUB_URL = 'https://github.com/bufferclick/JACos';
 
@@ -490,6 +491,9 @@ export default function SettingsModal({
             </div>
             {mirrorStatus && <p className="modal-status" role="status">{mirrorStatus}</p>}
           </section>
+
+          {/* ---- Identity: the JACo's ID and the username clock ---- */}
+          <IdentityPanel />
 
           {/* ---- Appearance ---- */}
           <section className="modal-section">
