@@ -27,6 +27,25 @@ export interface ReleaseNote {
 
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '0.9.1',
+    date: '2026-12-12',
+    headline: 'Listening time on the leaderboard, a Hyped count with receipts, and a wipe that really wipes.',
+    items: [
+      'The leaderboard now ranks total listening time instead of play counts — seconds, then minutes, then hours, then days. The old plays board is still there as the second tab, beside Fame and Hypes.',
+      'Your profile has a Listening stat next to Plays, counted from the audio you actually hear: it adds up in the background every 30 seconds and again when you pause or leave the page.',
+      'Hypes and Hyped are now a real pair on every profile: Hypes is who hyped them, Hyped is who they hyped, each one opening the list of people behind the number.',
+      'Following is published too, so the count on a profile means something to everyone and not just to the browser that did the following.',
+      'Reset data now clears fame and hype along with the libraries, and the panel tells you how much fame and listening time it threw away instead of claiming there was nothing there.',
+      'Hypes and Hyped cannot be hidden, and the settings say so in plain words instead of leaving a gap where a switch should be.',
+    ],
+    fixes: [
+      'The owner badge was cut off in the account menu: “Buffer’s Personal Account” now wraps instead of being clipped, and @pc carries exactly one badge.',
+      'One press on a song in a playlist starts it. Before, a first press on the row could land before the list had settled and looked like it did nothing.',
+      'A song no longer jumps back to the beginning mid-listen. If a stream dies the player moves to the next source — or to the cached copy — and picks up at the same second instead of restarting from 0:00.',
+      'The hero leaderboard and its tabs fit at every width, and the stat row on a profile keeps its numbers aligned.',
+    ],
+  },
+  {
     version: '0.9.0',
     date: '2026-12-13',
     headline: 'Choose what your profile shows, a second account with the owner powers, and a removal that really removes.',

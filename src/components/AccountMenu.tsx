@@ -106,8 +106,10 @@ export default function AccountMenu() {
             <span className="account-menu-who">
               <span className="account-menu-name">
                 {displayName}
+                {/* one label, never two: a named badge *is* the badge, and an
+                    account with a name like "Buffer's Personal Account" does
+                    not also need to be told it is the site owner */}
                 {owner && <OwnerBadge label={badge} />}
-                {owner && badge && <span className="account-menu-owner">Site Owner</span>}
               </span>
               <span className="account-menu-handle">@{name}</span>
             </span>

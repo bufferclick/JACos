@@ -375,6 +375,10 @@ export interface RemoteProfile {
   badge?: string | null;
   /** approved uploads, whether or not the song shelf is hidden */
   upload_count?: number;
+  /** how many artists this account follows (upload follows, not hypes) */
+  following_count?: number;
+  /** total seconds of audio actually played on this account */
+  listen_seconds?: number;
   /** the song shelf is hidden from everybody else */
   hide_songs?: boolean;
   /** approved JACo's uploads */
@@ -404,6 +408,58 @@ export interface RemoteProfile {
  * and every other account). The server checks that the caller really is @buffer
  * from the JWT, so this cannot be triggered by anyone else even with the URL.
  */
+/**
+ * Publish how many artists this account follows.
+ *
+ * The number lived only in this browser before, so a profile showed "Following
+ * 0" to everyone else no matter how many uploads you had followed. The count is
+ * clamped and validated by `jacos_set_following_count`; the list itself stays
+ * local, which is what the site promises.
+ */
+export async function setFollowingCount(count: number): Promise<number | null> {
+  if (!session) return null;
+  try {
+    return await rpc<number>('jacos_set_following_count', { p_count: Math.max(0, Math.round(count)) });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Local listening time, kept next to the server's number so the profile can add
+ * the two: the server holds what was flushed, the browser holds "since".
+ */
+const LOCAL_LISTEN_KEY = 'jacos:listen_seconds';
+
+export function getLocalListenSeconds(): number {
+  try {
+    return Number(localStorage.getItem(LOCAL_LISTEN_KEY) ?? 0) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** Add locally — every second counts, even offline and even if a flush fails. */
+export function addLocalListenSeconds(seconds: number): number {
+  const next = getLocalListenSeconds() + Math.max(0, Math.round(seconds));
+  try {
+    localStorage.setItem(LOCAL_LISTEN_KEY, String(next));
+  } catch {
+    /* private mode */
+  }
+  return next;
+}
+
+/**
+ * A signed-in account's own listening time is real regardless of what the
+ * server has acknowledged, so the profile shows at least the local number when
+ * it is looking at itself.
+ */
+export function mergeLocalListenSeconds(remote: number | undefined): number {
+  if (!session) return remote ?? 0;
+  return Math.max(remote ?? 0, getLocalListenSeconds());
+}
+
 export async function ownerWipeDatabase(confirm: string): Promise<Record<string, number>> {
   // A wipe is the one call that must not be made with an almost-expired token:
   // the server identifies the owner from the JWT, and a token minted an hour ago
@@ -612,6 +668,26 @@ export async function pushLibrary(payload: Record<string, unknown>): Promise<boo
   }
 }
 
+/**
+ * Add listened seconds to the account — the number the leaderboard ranks.
+ *
+ * Called every half minute while audio is actually playing, and once more on
+ * pause / tab hide / unload, so time listened is never lost by closing the tab.
+ * Returns the new total (or null when signed out / offline).
+ */
+export async function addListenTime(seconds: number): Promise<number | null> {
+  if (!session || seconds <= 0) return null;
+  try {
+    return await rpc<number>('jacos_add_listen_time', {
+      p_seconds: Math.round(seconds),
+      p_track_id: null,
+      p_track: null,
+    });
+  } catch {
+    return null;
+  }
+}
+
 /** Count one play on the account's public counter. */
 export async function recordRemotePlay(track: {
   id: number;
@@ -621,10 +697,10 @@ export async function recordRemotePlay(track: {
   permalink_url?: string;
   /** a JACo's upload: the card links to /<username>/<jacos_slug> */
   jacos_slug?: string | null;
-}): Promise<void> {
+}, seconds = 0): Promise<void> {
   if (!session) return;
   try {
-    await rpc('jacos_record_play', { p_track: track });
+    await rpc('jacos_record_play', { p_track: track, p_seconds: Math.round(seconds) });
   } catch {
     /* offline / logged out — the local history already has it */
   }

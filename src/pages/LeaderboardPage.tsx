@@ -10,8 +10,9 @@ export default function LeaderboardPage() {
           <p className="page-eyebrow">Who is doing what</p>
           <h1 className="page-title">Leaderboard</h1>
           <p className="page-sub">
-            Listening, fame and hype, counted across the site. Private profiles are not ranked — hiding your
-            numbers means they are not yours to compare.
+            Time spent listening, then songs played, fame and hype. <strong>Listening</strong> is the clock: every
+            second of audio that actually played is counted, so a long favourite beats forty skips. Private
+            profiles are not ranked — hiding your numbers means they are not yours to compare.
           </p>
         </div>
       </header>

@@ -28,6 +28,8 @@ import {
 import { getMirrorUrl, soundCloudHasStream } from '../lib/mirrors';
 import { isSignedIn, recordPlayForAccount } from '../lib/account';
 import { getCachedAudio, putCachedAudio, removeCachedAudio } from '../lib/audioCache';
+import { addListenTime, addLocalListenSeconds } from '../lib/supabase';
+import { announceSocialChange } from '../lib/jacosSongs';
 import { getUnblockedVersions, songToTrack } from '../lib/jacosSongs';
 import { buildAudioChain, cacheTrackAudio, forgetTrackSource, rememberSourceResult, type AudioSource } from '../lib/mediaSources';
 
@@ -146,6 +148,20 @@ function resumeFromSeconds(audio: HTMLAudioElement): number | null {
   if (!Number.isFinite(at) || at < 1) return null;
   if (audio.ended) return null;
   return at;
+}
+
+/**
+ * Would pressing this list's row actually start the song the listener meant?
+ *
+ * Rows hand the whole list to `playQueue` and play ONE of them. Depending on
+ * where the list came from (a cache hit, a restored session, a queue that
+ * already had the track), that first press could land on "already current →
+ * treat as a toggle" and come out as a pause or a no-op — the press-tice that
+ * made people tap twice. A press on a row is always meant as "play this, from
+ * the start", unless this exact track is the one already playing.
+ */
+function sameTrack(a: SCTrack | null | undefined, b: SCTrack | null | undefined): boolean {
+  return !!a && !!b && a.id === b.id;
 }
 
 /** A stalled stream gets this long to resume before we switch sources. */
@@ -415,7 +431,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
                 switched = true;
                 const nextSkip = new Set(skip);
                 nextSkip.add(sourceKey);
-                void loadRef.current(track, { skip: nextSkip, attempt: attempt + 1 });
+                // an HLS stream dying at 2:31 must not send you back to 0:00
+                const at = audio.currentTime;
+                void loadRef.current(track, {
+                  skip: nextSkip,
+                  attempt: attempt + 1,
+                  startAt: Number.isFinite(at) && at > 2 ? at : undefined,
+                });
               };
               const parsed = () => {
                 if (settled) return;
@@ -802,7 +824,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             // keep what we just downloaded
             void putCachedAudio(track.id, blob, { title: track.title, source: source.key });
             attemptingRef.current = false;
-            if (await play(typeof resumeAt === 'number' ? { startAt: resumeAt } : undefined)) {
+            /* this path is a *recovery*: always come back to where the failure
+               happened, not to the top of the file */
+            if (await play({ startAt: resumeAt ?? (audio.currentTime > 1 ? audio.currentTime : undefined) })) {
               if (await ensurePlaying()) return;
             }
             releaseSource();
@@ -941,9 +965,27 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       // a new list replaces whatever was queued by hand from the old one
       setUpNextState([]);
       persistUpNext([]);
-      void loadAndPlay(playable[clamped]);
+      const wanted = playable[clamped];
+      const already = currentTrackRef.current;
+      /*
+       * Pressing a song in a list plays it. If it is already the current track
+       * and paused, resume instead of reloading (that keeps your place); if it
+       * is the current track and *playing*, leave it alone — the toggle lives on
+       * the row's own button and in the player bar, not in the list press.
+       */
+      if (sameTrack(already, wanted) && status !== 'error') {
+        // already the current song: never reload it. Playing means "leave it
+        // alone", paused means "carry on from where it was".
+        if (audio.paused && status !== 'loading') {
+          void audio.play().catch(() => {
+            /* the next press is the gesture */
+          });
+        }
+        return;
+      }
+      void loadAndPlay(wanted);
     },
-    [loadAndPlay],
+    [audio, loadAndPlay, status],
   );
 
   const next = useCallback(() => {
@@ -1008,6 +1050,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
    * because dragging the timeline to the end would otherwise register a play
    * without a single second of listening.
    */
+  /** seconds listened since the last flush to the account */
+  const spentRef = useRef(0);
   const listenedRef = useRef<{ trackId: number; seconds: number; counted: boolean; last: number }>({
     trackId: 0,
     seconds: 0,
@@ -1039,6 +1083,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       state.last = now;
       if (audio.paused || audio.ended || audio.readyState < 2) return;
       state.seconds += delta;
+      // Listening time is *all* the time sound is coming out, not only the
+      // songs that reach 75%: a track you stopped halfway still had your ears.
+      spentRef.current += delta;
 
       const total =
         Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : (track.duration || 0) / 1000;
@@ -1057,15 +1104,58 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (!state.counted && total > 0 && state.seconds >= enough) {
         state.counted = true;
         recordQualifiedPlay(track);
+        // the play itself adds nothing to listening time — the clock above
+        // already counted these seconds, and counting them twice is how a
+        // leaderboard stops meaning anything
+        recordPlayForAccount(track, 0);
         // JACo's songs count as *your* plays too — same as a SoundCloud one,
         // instead of waiting for the very end of the file.
-        void recordPlayForAccount(track);
       }
     };
 
     const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
   }, [audio, current]);
+
+  /* ---------------- listening time ---------------- */
+
+  /**
+   * Seconds actually listened, sent to the account.
+   *
+   * The leaderboard ranks *time spent listening*, which is not the same as the
+   * number of songs started: a four-minute song listened to twice is eight
+   * minutes, two one-minute songs are two minutes. This accumulates real
+   * elapsed playback (the same clock the play counter uses, so a stalled or
+   * paused stream adds nothing) and flushes it every half minute while
+   * playing, plus once on pause, on a hidden tab and on unload.
+   */
+  useEffect(() => {
+    const flush = () => {
+      const seconds = Math.floor(spentRef.current);
+      if (seconds < 5) return;
+      spentRef.current -= seconds;
+      // count it here first: a failed flush must not lose the time
+      addLocalListenSeconds(seconds);
+      void addListenTime(seconds).then((total: number | null) => {
+        if (total !== null) announceSocialChange();
+      });
+    };
+    const timer = window.setInterval(() => {
+      if (!audio.paused && !audio.ended) flush();
+    }, 30_000);
+    const onHide = () => flush();
+    audio.addEventListener('pause', onHide);
+    window.addEventListener('pagehide', onHide);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flush();
+    });
+    return () => {
+      window.clearInterval(timer);
+      audio.removeEventListener('pause', onHide);
+      window.removeEventListener('pagehide', onHide);
+      flush();
+    };
+  }, [audio]);
 
   /* ---------------- continue where you left off ---------------- */
 
@@ -1217,6 +1307,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const toggle = useCallback(() => {
     if (!current) return;
+    // a press while the track is still being fetched is not a pause: pausing a
+    // load is what made the first press "do nothing" and the second one work
+    if (status === 'loading') return;
     // pressing play on a failed track retries the whole source chain
     if (status === 'error') {
       void loadAndPlay(current);
@@ -1505,13 +1598,27 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       // mid-probe or tearing the element down (empty src) — not a real failure
       if (attemptingRef.current || !t) return;
 
-      // a source that dies mid-playback: walk to the next one, then to the cache
+      /*
+       * A source that dies mid-playback walks to the next one — and keeps the
+       * position it died at.
+       *
+       * Without this the fallback reloaded the song from the top, which felt
+       * exactly like the track "jumping back to the beginning" for no reason: the
+       * audio had not stopped, it had changed pipes. The next source (or the
+       * cached copy) picks up at the same second, so the seam is a half-second
+       * gap instead of a restart.
+       */
+      const resumeAt = audio.currentTime;
       const key = activeKeyRef.current;
       if (fallbackDepthRef.current < MAX_FALLBACKS) {
         const nextSkip = new Set(skipRef.current);
         if (key) nextSkip.add(key);
         fallbackDepthRef.current += 1;
-        void loadRef.current(t, { skip: nextSkip, attempt: fallbackDepthRef.current });
+        void loadRef.current(t, {
+          skip: nextSkip,
+          attempt: fallbackDepthRef.current,
+          startAt: Number.isFinite(resumeAt) && resumeAt > 2 ? resumeAt : undefined,
+        });
         return;
       }
 
@@ -1566,6 +1673,27 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('keydown', resume, { capture: true });
     };
   }, [blocked, audio, setBlocked]);
+
+  /*
+   * Warm the cache for the next song while this one plays.
+   *
+   * A song that only becomes "cached" once you press it is not cached when you
+   * need it: the press still waits on SoundCloud, and the browser can still
+   * decide to re-fetch mid-song. Downloading the *next* track in the background
+   * means the press is local, and so is the whole playback — the sequence is one
+   * file per song, fetched when there is time to spare, never while you listen.
+   */
+  useEffect(() => {
+    if (status !== 'playing' || !current) return;
+    const q = queueRef.current;
+    const nextTrack = q[indexRef.current + 1] ?? upNextRef.current[0] ?? null;
+    if (!nextTrack || nextTrack.id === current.id) return;
+    const timer = window.setTimeout(() => {
+      // best-effort: a failed prefetch is not a failed play
+      void cacheTrackAudio(nextTrack).catch(() => null);
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [status, current]);
 
   // Media Session API — lock-screen / OS-media-key integration
   useEffect(() => {

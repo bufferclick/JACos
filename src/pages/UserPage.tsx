@@ -19,6 +19,8 @@ import { UserHeaderSkeleton, CardGridSkeleton } from '../components/Skeleton';
 import { toast } from '../lib/toast';
 import { describeFailure } from '../lib/failures';
 import { getFollowedArtists, isFollowingArtist, toggleFollowArtist } from '../lib/localLibrary';
+import { setFollowingCount } from '../lib/supabase';
+import { announceSocialChange } from '../lib/jacosSongs';
 import type { PlaySource } from '../state/PlayerContext';
 
 const EMPTY_TRACKS: SCTrack[] = [];
@@ -142,6 +144,10 @@ export default function UserPage({ permalink }: { permalink: string }) {
   const onToggleFollow = () => {
     const now = toggleFollowArtist({ id: user.id, permalink: user.permalink, username: user.username, avatar_url: user.avatar_url });
     setFollowing(now);
+    // keep the public count honest — the list is local, the number is not
+    const total = getFollowedArtists().length;
+    void setFollowingCount(total);
+    announceSocialChange();
     toast(
       now
         ? `Following ${user.username} — their new uploads show up on Home.`

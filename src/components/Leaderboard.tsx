@@ -2,13 +2,39 @@ import { useEffect, useMemo, useState } from 'react';
 import { getLeaderboard, type LeaderRow } from '../lib/jacosSongs';
 import { onSocialChange } from '../lib/jacosSongs';
 
-type Board = 'plays' | 'fame' | 'hypes';
+type Board = 'listening' | 'plays' | 'fame' | 'hypes';
 
+/**
+ * The boards, best first.
+ *
+ * "Plays" counts songs started; listening time is how long the site has actually
+ * had your ears, and it is the one worth ranking. Plays stays, as a second
+ * opinion, because a two-minute song and a nine-minute one should not be
+ * compared only by the clock.
+ */
 const BOARDS: { id: Board; label: string; unit: string }[] = [
+  { id: 'listening', label: 'Listening', unit: 'listened' },
   { id: 'plays', label: 'Plays', unit: 'plays' },
   { id: 'fame', label: 'Fame', unit: 'fame' },
   { id: 'hypes', label: 'Hypes', unit: 'hypes' },
 ];
+
+/**
+ * Seconds into something a person would say out loud: "3h 12m", "4d 6h", "12s".
+ * The leaderboard ranks time, so it has to *read* as time.
+ */
+export function fmtListening(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  const mm = m % 60;
+  if (h < 24) return mm ? `${h}h ${mm}m` : `${h}h`;
+  const d = Math.floor(h / 24);
+  const hh = h % 24;
+  return hh ? `${d}d ${hh}h` : `${d}d`;
+}
 
 /**
  * The three boards, in one component.
@@ -23,7 +49,7 @@ export default function Leaderboard({
   compact?: boolean;
   limit?: number;
 }) {
-  const [board, setBoard] = useState<Board>('plays');
+  const [board, setBoard] = useState<Board>('listening');
   const [data, setData] = useState<Record<Board, LeaderRow[]> | null>(null);
 
   useEffect(() => {
@@ -83,8 +109,15 @@ export default function Leaderboard({
                   <small>@{row.username}</small>
                 </span>
               </a>
-              <span className="leaderboard-value" title={`${row.value} ${unit}`}>
-                {row.value.toLocaleString()}
+              <span
+                className="leaderboard-value"
+                title={
+                  board === 'listening'
+                    ? `${row.value.toLocaleString()} seconds spent listening`
+                    : `${row.value.toLocaleString()} ${unit}`
+                }
+              >
+                {board === 'listening' ? fmtListening(row.value) : row.value.toLocaleString()}
               </span>
             </li>
           ))}
