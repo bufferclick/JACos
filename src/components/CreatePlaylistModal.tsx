@@ -231,7 +231,7 @@ export default function CreatePlaylistModal({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && void submit()}
-                placeholder={visibility === 'paste' ? 'Optional — use the pasted name' : 'Late night drive'}
+                placeholder={visibility === 'paste' ? 'Optional — use the pasted name' : 'Playlist name'}
                 maxLength={80}
                 spellCheck={false}
                 autoComplete="off"

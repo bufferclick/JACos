@@ -272,6 +272,31 @@ export function addTrackToLocalPlaylist(id: string, track: SCTrack): 'added' | '
  * Move a track inside a playlist. Indices are clamped to the list; returns
  * false when nothing changed or the playlist is gone. Public snapshots follow.
  */
+/**
+ * Set a playlist's order to an explicit list of track ids.
+ *
+ * Dragging used to be "move index `from` to index `to`, write, re-read", so
+ * every pointermove that changed the target rewrote localStorage and re-ran
+ * the whole library-change fan-out — the row under your finger jumped while
+ * the list was being saved. The drag now keeps its own working copy and this
+ * writes the final order once, on release.
+ */
+export function setLocalPlaylistOrder(id: string, trackIds: number[]): boolean {
+  const list = getLocalPlaylists();
+  const target = list.find((p) => p.id === id);
+  if (!target) return false;
+  const byId = new Map(target.tracks.map((t) => [t.id, t]));
+  const next = trackIds.map((tid) => byId.get(tid)).filter((t): t is SCTrack => !!t);
+  // a partial order would silently drop tracks: refuse rather than lose them
+  if (next.length !== target.tracks.length) return false;
+  if (next.every((t, i) => t.id === target.tracks[i].id)) return false;
+  target.tracks = next;
+  target.updatedAt = Date.now();
+  const ok = savePlaylists(list);
+  if (ok) schedulePublicSync(target);
+  return ok;
+}
+
 export function moveTrackInLocalPlaylist(id: string, from: number, to: number): boolean {
   if (!Number.isInteger(from) || !Number.isInteger(to)) return false;
   const list = getLocalPlaylists();

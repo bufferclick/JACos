@@ -32,7 +32,7 @@ export type Route =
   /** an old /playlist/<x> link: try the local playlist, then the public one */
   | { name: 'anyplaylist'; id: string }
   | { name: 'publicplaylist'; slug: string }
-  | { name: 'account'; username: string }
+  | { name: 'account'; username: string; preview?: boolean }
   /** a single track page: /<user>/<track> */
   | { name: 'track'; permalink: string; track: string }
   /** one JACo's song: /<username>/<song> (SoundCloud lives under /soundcloud) */
@@ -52,7 +52,7 @@ export type Route =
   /** one unblock request, as its own page with the whole story on it */
   | { name: 'unblockrequest'; id: string }
   /** the owner's review queue / anyone's inbox */
-  | { name: 'notifications'; username?: string }
+  | { name: 'notifications'; username?: string; tab?: 'inbox' | 'unblock'; requestId?: string }
   /** the moderation panel: /<username>/mod */
   | { name: 'mod'; username: string }
   | { name: 'signin' }
@@ -105,7 +105,17 @@ export function parsePath(pathname: string): Route {
   if (lower === 'upload') return { name: 'upload' };
   // /request/<id> — the page an "unblock request" notification opens
   if (lower === 'request' && rest[0]) return { name: 'unblockrequest', id: rest[0] };
-  if (lower === 'notifications') return { name: 'notifications' };
+  /*
+   * `/notifications` — and the two lists it holds, as real addresses:
+   * `/notifications/inbox` and `/notifications/unblock`. A tab that only
+   * existed in component state could not be linked to, so "open the hunt" and
+   * "this one notification is about a request" both need a path.
+   */
+  if (lower === 'notifications') {
+    const tab = rest[0] === 'inbox' || rest[0] === 'unblock' ? (rest[0] as 'inbox' | 'unblock') : undefined;
+    const requestId = rest[1] === undefined ? undefined : decodeSafe(rest[1]);
+    return { name: 'notifications', tab, requestId };
+  }
   // SoundCloud playlists: /playlist/<soundcloud id>
   // JACos playlists:     /playlist/<local id>   (ids that aren't numbers are local)
   if (lower === 'playlist' && rest[0]) {
@@ -146,6 +156,23 @@ export function parsePath(pathname: string): Route {
   // /<username>/notifications — the inbox / review queue
   if (segs.length === 2 && rest[0] === 'notifications' && USERNAME_PATH_RE.test(head)) {
     return { name: 'notifications', username: lower };
+  }
+  // /<username>/notifications/(inbox|unblock) — the same lists, under your name
+  if (segs.length >= 3 && rest[0] === 'notifications' && USERNAME_PATH_RE.test(head)) {
+    const tab = rest[1] === 'inbox' || rest[1] === 'unblock' ? (rest[1] as 'inbox' | 'unblock') : undefined;
+    return { name: 'notifications', username: lower, tab, requestId: rest[2] ? decodeSafe(rest[2]) : undefined };
+  }
+
+  /*
+   * /<username>/preview — your own profile as a visitor sees it.
+   *
+   * The privacy switches are invisible from the inside: they zero stats for
+   * everybody *except* you, so a profile with Likes off looks exactly the same
+   * to the person who owns it. This is the same page, fetched the way a
+   * stranger's request is fetched.
+   */
+  if (segs.length === 2 && rest[0] === 'preview' && USERNAME_PATH_RE.test(head)) {
+    return { name: 'account', username: lower, preview: true };
   }
 
   // /<username>/most-played — someone's most played list

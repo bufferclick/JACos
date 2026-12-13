@@ -62,6 +62,8 @@ export interface JacosUploadDraft {
   artwork_url: string | null;
   /** read from the file before it is sent */
   durationMs?: number;
+  /** the unblock request this upload answers, so a denied copy reopens it */
+  requestId?: string | null;
 }
 
 /**
@@ -237,6 +239,7 @@ export async function uploadSong(
         audio_bytes: file.size,
         duration_ms: draft.durationMs ?? 0,
         mime: file.type || 'audio/mpeg',
+        unblock_request_id: draft.requestId ?? null,
       },
       p_unblocks: unblocks,
     });
@@ -417,15 +420,33 @@ export async function getNotifications(): Promise<JacosNotification[]> {
 }
 
 /**
- * Mark notifications read — one of them, or all of them.
+ * Mark notifications read.
  *
- * `id` is the numeric notification id; leaving it out marks everything. The
- * argument is always sent explicitly (null for "all") so the call never lands
- * on an ambiguous overload.
+ * Three shapes, one call:
+ *   markNotificationsRead()             everything
+ *   markNotificationsRead(42)           that one
+ *   markNotificationsRead('inbox'|'unblock')  one list only
+ *
+ * The list form is what a page needs: opening the unblock hunt must not clear
+ * the dots on an inbox you have not looked at. `p_id` is always sent explicitly
+ * so the call never lands on an ambiguous overload.
  */
-export async function markNotificationsRead(id?: number | string): Promise<void> {
-  const p_id = id === undefined || id === null || id === '' ? null : Number(id);
+export async function markNotificationsRead(target?: number | string): Promise<void> {
+  const list = target === 'inbox' || target === 'unblock' ? target : null;
+  const p_id =
+    typeof target === 'number' || (typeof target === 'string' && target !== '' && list === null)
+      ? Number(target)
+      : null;
   try {
+    // the list-specific function is newer than the database; fall back quietly
+    if (list) {
+      try {
+        await rpcCall('jacos_mark_notifications_read_kind', { p_scope: list });
+        return;
+      } catch {
+        /* not deployed yet — read the lot instead of nothing */
+      }
+    }
     await rpcCall('jacos_mark_notifications_read', { p_id });
   } catch {
     /* a read marker is never worth an error */
@@ -616,6 +637,8 @@ export interface UnblockRequest {
   link: string | null;
   status: 'open' | 'claimed' | 'fulfilled';
   fulfilled_by: string | null;
+  /** the upload that answered it — playable as soon as it is accepted */
+  fulfilled_upload?: string | null;
   at: string;
 }
 

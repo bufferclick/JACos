@@ -1763,3 +1763,332 @@ begin
 end;
 $fn$;
 grant execute on function public.jacos_hype(text) to authenticated;
+
+/* ==========================================================================
+   0.9.5
+   -------------------------------------------------------------------------- */
+
+/*
+ * The unblock hunt, made honest.
+ *
+ *   1. A request that has been fulfilled is finished, so it leaves the list.
+ *      It used to stay for a fortnight next to the one genuinely open ask,
+ *      which made the hunt look like a pile of done work.
+ *   2. The list now names the upload that answered a request, so the client can
+ *      play it and link it instead of guessing.
+ *   3. A review that turns a claimed unblock DOWN hands the request back: the
+ *      uploader was denied (not banned), so somebody else may have a go. Only a
+ *      fulfilled request is ever closed, and only an accepted upload closes it.
+ *   4. `/upload?request=<id>` lets the request page hand over the request id
+ *      without a sessionStorage round trip, and the upload remembers it, so a
+ *      denied upload releases exactly the request it claimed.
+ */
+alter table public.jacos_uploads add column if not exists unblock_request_id uuid
+  references public.jacos_unblock_requests(id) on delete set null;
+
+create or replace function public.jacos_unblock_requests()
+returns jsonb language sql stable security definer set search_path = public
+as $fn$
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', r.id, 'requester', r.requester_name, 'title', r.title, 'artist', r.artist,
+           'link', r.link, 'status', r.status, 'fulfilled_by', r.fulfilled_by,
+           'fulfilled_upload', r.fulfilled_upload, 'at', r.created_at)
+         order by r.created_at desc), '[]'::jsonb)
+    from public.jacos_unblock_requests r
+   where r.status in ('open', 'claimed')
+$fn$;
+grant execute on function public.jacos_unblock_requests() to anon, authenticated;
+
+/* The open/claimed list is what the hunt is for; fulfilled ones are gone. */
+create index if not exists jacos_unblock_requests_open_idx
+  on public.jacos_unblock_requests (status, created_at desc);
+
+/* ---------------------------------------------------------------------------
+   Submitting an unblock: claim the request the page names, refuse to stack a
+   second submission on the same request while one is still claimed.
+   --------------------------------------------------------------------------- */
+create or replace function public.jacos_submit_upload(p_upload jsonb, p_unblocks jsonb)
+returns jsonb
+language plpgsql security definer
+set search_path = public
+as $fn$
+declare
+  v_uid uuid := auth.uid();
+  v_name text;
+  v_owner uuid;
+  v_id uuid;
+  v_item jsonb;
+  v_link text;
+  v_req  public.jacos_unblock_requests;
+  v_key  text;
+  v_given uuid := nullif(p_upload->>'unblock_request_id', '')::uuid;
+  v_claimed uuid;
+begin
+  if v_uid is null then raise exception 'not signed in' using errcode = '42501'; end if;
+  select username into v_name from public.jacos_profiles where user_id = v_uid;
+  if v_name is null then raise exception 'no profile'; end if;
+  if jsonb_array_length(coalesce(p_unblocks, '[]'::jsonb)) > 3 then
+    raise exception 'An upload can unblock at most three songs.';
+  end if;
+
+  /* one upload may answer one named request */
+  if v_given is not null then
+    select * into v_req from public.jacos_unblock_requests where id = v_given;
+    if v_req.id is null then
+      raise exception 'That unblock request no longer exists.';
+    end if;
+    if v_req.status = 'fulfilled' then
+      raise exception 'That song has already been unblocked.';
+    end if;
+    if v_req.fulfilled_by is not null and v_req.fulfilled_by <> v_name then
+      /* somebody else is waiting on review: do not let two copies race */
+      v_claimed := v_req.fulfilled_upload;
+      if v_claimed is not null then
+        raise exception 'Somebody has already sent a copy of “%” — it is waiting for review. If it is turned down, the request opens again.', v_req.title;
+      end if;
+    end if;
+  end if;
+
+  /* the review queue belongs to whoever holds the owner flag, not to @buffer */
+  select user_id into v_owner from public.jacos_profiles where is_site_owner order by created_at limit 1;
+
+  insert into public.jacos_uploads (
+    user_id, username, title, slug, description, audio_path, audio_bytes,
+    duration_ms, mime, artwork_url, unblock_request_id
+  ) values (
+    v_uid, v_name,
+    left(coalesce(p_upload->>'title', ''), 120),
+    lower(p_upload->>'slug'),
+    left(coalesce(p_upload->>'description', ''), 600),
+    p_upload->>'audio_path',
+    coalesce((p_upload->>'audio_bytes')::bigint, 0),
+    coalesce((p_upload->>'duration_ms')::bigint, 0),
+    p_upload->>'mime',
+    p_upload->>'artwork_url',
+    v_given
+  ) returning id into v_id;
+
+  for v_item in select * from jsonb_array_elements(coalesce(p_unblocks, '[]'::jsonb))
+  loop
+    v_key := public.jacos_match_key(v_item->>'title', v_item->>'artist');
+    v_link := nullif(v_item->>'link', '');
+    if v_link is null then
+      v_link := '/soundcloud/' || coalesce(nullif(v_item->>'artist', ''), 'unknown') || '/' ||
+                regexp_replace(lower(coalesce(v_item->>'title', '')), '[^a-z0-9]+', '-', 'g');
+    end if;
+
+    insert into public.jacos_unblocks (upload_id, sc_track_id, sc_title, sc_artist, match_key, sc_link)
+    values (v_id,
+            nullif(v_item->>'sc_track_id', '')::bigint,
+            coalesce(v_item->>'title', ''),
+            v_item->>'artist',
+            v_key,
+            v_link);
+
+    if v_key is not null then
+      /* the named request wins; otherwise the oldest open one that matches */
+      v_req := null;
+      if v_given is not null then
+        select * into v_req from public.jacos_unblock_requests where id = v_given;
+      end if;
+      if v_req.id is null then
+        select r.* into v_req from public.jacos_unblock_requests r
+         where r.status = 'open'
+           and (r.link = v_link
+                or public.jacos_match_key(r.title, coalesce(r.artist, '')) = v_key)
+         order by r.created_at asc limit 1;
+      end if;
+      if v_req.id is not null then
+        update public.jacos_unblock_requests
+           set status = 'claimed', fulfilled_by = v_name, fulfilled_upload = v_id
+         where id = v_req.id;
+        update public.jacos_uploads set unblock_request_id = v_req.id where id = v_id;
+        perform public.jacos_notify(
+          v_req.requester, 'unblock_claimed',
+          'Someone is already on it',
+          v_name || ' sent an unblock of “' || v_req.title || '” — it goes live once the site owner accepts it.',
+          null, '/notifications/unblock?id=' || v_req.id::text, v_name);
+        perform public.jacos_ping('unblock_requests', jsonb_build_object('claimed', v_req.id));
+      elsif exists (
+        select 1 from public.jacos_unblock_requests r
+         where r.status in ('claimed', 'fulfilled')
+           and (r.link = v_link
+                or public.jacos_match_key(r.title, coalesce(r.artist, '')) = v_key)
+      ) then
+        perform public.jacos_notify(
+          v_uid, 'unblock_taken',
+          'Request already fulfilled',
+          'Somebody already sent an unblock for “' || coalesce(v_item->>'title', '') || '”. Yours will still be reviewed.',
+          null, '/songs', null);
+      end if;
+    end if;
+  end loop;
+
+  if v_owner is not null then
+    perform public.jacos_notify(
+      v_owner,
+      'mod', 'New song waiting for review',
+      v_name || ' uploaded “' || (p_upload->>'title') || '”'
+        || case when jsonb_array_length(coalesce(p_unblocks, '[]'::jsonb)) > 0
+                then ' as an unblock' else '' end,
+      p_upload->>'artwork_url', '/notifications/inbox', v_name);
+  end if;
+
+  perform public.jacos_ping('uploads', jsonb_build_object('id', v_id));
+  return jsonb_build_object('id', v_id, 'status', 'pending');
+end;
+$fn$;
+grant execute on function public.jacos_submit_upload(jsonb, jsonb) to authenticated;
+
+/* ---------------------------------------------------------------------------
+   Reviewing it: an accepted unblock completes the request; a denied one gives
+   it back, so somebody else can answer it.
+   --------------------------------------------------------------------------- */
+create or replace function public.jacos_review_upload(p_id uuid, p_accept boolean, p_note text default null)
+returns jsonb
+language plpgsql security definer
+set search_path = public
+as $fn$
+declare
+  v_actor  text;
+  v_upload public.jacos_uploads;
+  v_fame   integer;
+  v_unblocks integer;
+  v_owner  uuid;
+  v_req    public.jacos_unblock_requests;
+  v_link   text;
+begin
+  select username into v_actor from public.jacos_profiles where user_id = auth.uid();
+  if v_actor is null or not public.jacos_is_owner() then
+    raise exception 'not allowed' using errcode = '42501';
+  end if;
+
+  select * into v_upload from public.jacos_uploads where id = p_id;
+  if v_upload.id is null then raise exception 'no such upload'; end if;
+  select count(*) into v_unblocks from public.jacos_unblocks where upload_id = p_id;
+
+  update public.jacos_uploads
+     set status = case when p_accept then 'approved' else 'denied' end,
+         review_note = p_note, reviewed_by = v_actor, reviewed_at = now()
+   where id = p_id;
+
+  /* the copy that lands is the page the request points at */
+  select x.sc_link into v_link from public.jacos_unblocks x where x.upload_id = p_id limit 1;
+
+  v_req := null;
+  if v_upload.unblock_request_id is not null then
+    select * into v_req from public.jacos_unblock_requests where id = v_upload.unblock_request_id;
+  elsif v_link is not null then
+    select * into v_req from public.jacos_unblock_requests r
+     where r.status = 'claimed' and r.fulfilled_upload = p_id
+     limit 1;
+  end if;
+
+  if p_accept then
+    v_fame := 1 + case when v_unblocks > 0 then 10 else 0 end;
+    update public.jacos_profiles set fame = fame + v_fame, updated_at = now()
+     where user_id = v_upload.user_id;
+
+    perform public.jacos_notify(
+      v_upload.user_id, 'upload_accepted',
+      'Your song was accepted',
+      v_upload.title || ' is live at /' || v_upload.username || '/' || v_upload.slug
+        || ' - +' || v_fame || ' fame'
+        || case when v_unblocks > 0 then ' (unblock bonus)' else '' end,
+      v_upload.artwork_url,
+      '/' || v_upload.username || '/' || v_upload.slug,
+      v_actor);
+
+    insert into public.jacos_notifications (user_id, kind, title, body, icon_url, link, actor)
+    select h.from_id, 'new_song',
+           v_upload.username || ' uploaded a new song',
+           v_upload.title, v_upload.artwork_url,
+           '/' || v_upload.username || '/' || v_upload.slug, v_upload.username
+      from public.jacos_hypes h where h.to_id = v_upload.user_id;
+
+    /* the request is answered: it leaves the hunt, and everyone who asked
+       about it hears that it is playable */
+    if v_req.id is not null and v_req.status <> 'fulfilled' then
+      update public.jacos_unblock_requests
+         set status = 'fulfilled', fulfilled_by = v_upload.username, fulfilled_upload = p_id
+       where id = v_req.id;
+
+      insert into public.jacos_notifications (user_id, kind, title, body, icon_url, link, actor)
+      select w.user_id, 'unblock_fulfilled',
+             'Unblocked: ' || v_req.title,
+             'Playable now at /' || v_upload.username || '/' || v_upload.slug
+               || ' — @' || v_upload.username || ' gets the hype.',
+             v_upload.artwork_url,
+             '/' || v_upload.username || '/' || v_upload.slug, v_upload.username
+        from public.jacos_unblock_watches w
+       where w.request_id = v_req.id;
+
+      /* the asker is always told, even if they never said they were watching */
+      if not exists (
+        select 1 from public.jacos_unblock_watches w
+         where w.request_id = v_req.id and w.user_id = v_req.requester
+      ) then
+        perform public.jacos_notify(
+          v_req.requester, 'unblock_fulfilled',
+          'Unblocked: ' || v_req.title,
+          'Playable now at /' || v_upload.username || '/' || v_upload.slug,
+          v_upload.artwork_url,
+          '/' || v_upload.username || '/' || v_upload.slug, v_upload.username);
+      end if;
+
+      perform public.jacos_ping('unblock_requests', jsonb_build_object('fulfilled', v_req.id));
+    end if;
+  else
+    perform public.jacos_notify(
+      v_upload.user_id, 'upload_denied',
+      'Your song was not accepted',
+      coalesce(p_note, 'No reason given.') || ' - ' || v_upload.title,
+      v_upload.artwork_url, null, v_actor);
+
+    /* denied is not banned: the request opens again for somebody else */
+    if v_req.id is not null and v_req.status = 'claimed' and v_req.fulfilled_upload = p_id then
+      update public.jacos_unblock_requests
+         set status = 'open', fulfilled_by = null, fulfilled_upload = null
+       where id = v_req.id;
+      perform public.jacos_notify(
+        v_req.requester, 'unblock_cleared',
+        'The unblock fell through',
+        'The copy of “' || v_req.title || '” that was sent was not accepted, so it is open again — anyone with the file can answer it.',
+        null, '/notifications/unblock?id=' || v_req.id::text, v_actor);
+      perform public.jacos_ping('unblock_requests', jsonb_build_object('reopened', v_req.id));
+    end if;
+  end if;
+
+  insert into public.jacos_mod_actions (actor, target, action, detail)
+  values (v_actor, v_upload.username, case when p_accept then 'accept' else 'deny' end,
+          v_upload.title || coalesce(' - ' || p_note, ''));
+
+  return jsonb_build_object('ok', true);
+end;
+$fn$;
+grant execute on function public.jacos_review_upload(uuid, boolean, text) to authenticated;
+
+/* Reading one list without reading the other: the hunt and the inbox are two
+   pages now, so opening one must not clear the dots on the other. */
+create or replace function public.jacos_mark_notifications_read_kind(p_scope text)
+returns void
+language plpgsql security definer
+set search_path = public
+as $fn$
+begin
+  if auth.uid() is null then return; end if;
+  if p_scope = 'unblock' then
+    update public.jacos_notifications set read = true
+     where user_id = auth.uid() and read = false
+       and kind in ('unblock_fulfilled', 'unblock_taken', 'unblock_request', 'unblock_cleared', 'unblock_claimed');
+  elsif p_scope = 'inbox' then
+    update public.jacos_notifications set read = true
+     where user_id = auth.uid() and read = false
+       and kind not in ('unblock_fulfilled', 'unblock_taken', 'unblock_request', 'unblock_cleared', 'unblock_claimed');
+  else
+    update public.jacos_notifications set read = true
+     where user_id = auth.uid() and read = false;
+  end if;
+end;
+$fn$;
+grant execute on function public.jacos_mark_notifications_read_kind(text) to authenticated;

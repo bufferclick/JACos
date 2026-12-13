@@ -399,6 +399,18 @@ export interface RemoteProfile {
   hide_likes?: boolean;
   hide_playlists?: boolean;
   hide_fame?: boolean;
+  /**
+   * The stored preference, sent only to the owner.
+   *
+   * `hide_*` above is "hidden from *you*", which is false for the owner by
+   * design. The two editors need the saved value, or every switch reads as ON
+   * after a reload — the bug where a section you switched off came back.
+   */
+  my_hide_plays?: boolean | null;
+  my_hide_likes?: boolean | null;
+  my_hide_playlists?: boolean | null;
+  my_hide_fame?: boolean | null;
+  my_hide_songs?: boolean | null;
   is_banned?: boolean;
   /** the profile's own accent colour, shown only while someone is on /<user> */
   theme?: string | null;
@@ -579,6 +591,27 @@ export async function getPublicProfile(username: string): Promise<RemoteProfile 
   }
 }
 
+/**
+ * Your own profile, fetched the way a stranger's request fetches it.
+ *
+ * `/jacos_public_profile` deliberately shows an owner everything (`not v_mine`
+ * is false for them), so the privacy switches are invisible from the inside.
+ * This asks the server for the visitor's view instead: same switches, forced
+ * on, guarded by a key only this account can read.
+ */
+export async function getPreviewProfile(username: string): Promise<RemoteProfile | null> {
+  try {
+    const key = await rpc<string | null>('jacos_preview_key', {});
+    if (!key) return null;
+    return await rpc<RemoteProfile | null>('jacos_preview_profile', {
+      p_username: normalizeUsername(username),
+      p_key: key,
+    });
+  } catch {
+    return null;
+  }
+}
+
 /** Save this account's profile accent (see lib/theme.ts). */
 export async function setProfileTheme(theme: string, custom?: string | null): Promise<void> {
   await rpc('jacos_set_profile_theme', { p_theme: theme, p_custom: custom ?? null });
@@ -617,8 +650,14 @@ export async function updateProfile(patch: {
   void notifyProfileChange();
 }
 
-/** Deferred import: publicProfile imports this file. */
-async function notifyProfileChange(): Promise<void> {
+/**
+ * Tell every profile-derived surface that something changed.
+ *
+ * Deferred import: publicProfile imports this file. Exported because the
+ * settings panel writes a switch and the page behind it has already fetched its
+ * payload — without this the page keeps showing the old values until a reload.
+ */
+export async function notifyProfileChange(): Promise<void> {
   try {
     const { announceProfileChange } = await import('./publicProfile');
     announceProfileChange();

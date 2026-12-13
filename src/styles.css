@@ -8779,3 +8779,149 @@ html[data-booting] #root {
 /* the menu's install row: the rail has it, so the phone menu does too */
 .mobile-menu-install { margin-top: 2px; }
 .mobile-menu-install .btn { width: 100%; justify-content: center; }
+
+/* ==========================================================================
+   0.9.5
+
+   Reordering, the unblock hunt, and a profile you can look at as a visitor.
+   ========================================================================== */
+
+/* ---- reordering a playlist -------------------------------------------- */
+
+/*
+ * While "Reorder tracks" is on, a row is a handle and a name — nothing else.
+ *
+ * The play button, the like count, the waveform, the ··· menu and the remove
+ * cross were all still there and all still live, so the gesture that was
+ * supposed to mean "move this" could hit "play this" instead. They are hidden
+ * (not disabled): the row becomes a plain, tall, draggable band, and nothing in
+ * it competes with the drag.
+ */
+.track-row.is-reorderable .track-play,
+.track-row.is-reorderable .track-wave,
+.track-row.is-reorderable .track-actions,
+.track-row.is-reorderable .track-marks,
+.track-row.is-reorderable .track-date,
+.track-row.is-reorderable .track-artist {
+  display: none !important;
+}
+
+/* the band itself: one line, full width, easy to hit with a thumb.
+   The row is a two-column grid (handle, title) — `track-main` is left out of
+   the grid on purpose, because the row's columns are otherwise laid out for
+   seven cells and the title would be squeezed into a 34px track. */
+.track-row.is-reorderable {
+  /* the named areas must go too, or `main` keeps its own column and the title
+     lands at the far right of the row */
+  grid-template-columns: 34px minmax(0, 1fr);
+  grid-template-areas: 'art main';
+  gap: 12px;
+  padding-top: 12px;
+  padding-bottom: 12px;
+  cursor: grab;
+  touch-action: none;
+  border-bottom-color: var(--border-soft);
+}
+.track-row.is-reorderable .track-main {
+  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+}
+.track-row.is-reorderable .track-top,
+.track-row.is-reorderable .track-who { display: none; }
+/* the handle is pinned to the left of the row, whatever the row's own layout */
+.track-row.is-reorderable .track-art { display: contents; }
+.track-row.is-reorderable .drag-handle { grid-column: 1; grid-row: 1; justify-self: start; }
+.track-row.is-reorderable .track-art { display: flex; align-items: center; justify-content: center; }
+.track-row.is-reorderable .track-title { font-size: 14.5px; }
+.track-row.is-reorderable .drag-handle {
+  width: 32px; height: 32px;
+  color: var(--text-secondary);
+  background: var(--panel-grey);
+}
+.track-row.is-reorderable .drag-handle:hover { color: var(--orange); background: var(--orange-tint); }
+
+/* the track you are carrying: lifted, not faded away */
+.track-row.is-dragging {
+  opacity: 1;
+  z-index: 3;
+  position: relative;
+  background: var(--panel);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, .28), 0 0 0 1px var(--orange);
+  border-radius: 10px;
+  transform: scale(1.01);
+  cursor: grabbing;
+}
+
+/* where it will land: a line, not a whole highlighted row */
+.track-row.is-drop-target {
+  background: transparent;
+  box-shadow: inset 0 2px 0 var(--orange);
+}
+body.is-reordering { user-select: none; -webkit-user-select: none; cursor: grabbing; }
+body.is-reordering * { cursor: grabbing !important; }
+
+@media (max-width: 760px) {
+  .track-row.is-reorderable { grid-template-columns: 40px minmax(0, 1fr) 40px; padding: 14px 8px; }
+  .track-row.is-reorderable .drag-handle { width: 36px; height: 36px; }
+  .track-row.is-reorderable .track-title { font-size: 15px; }
+}
+
+/* ---- the notification lists ------------------------------------------- */
+
+.notif-tab { text-decoration: none; }
+.notif-row.is-actionable { cursor: pointer; }
+.notif-row.is-actionable:hover { background: var(--panel); }
+.notif-row.is-actionable:focus-visible { outline: 2px solid var(--orange); outline-offset: -2px; }
+.notif-row-open {
+  font-size: 10.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase;
+  color: var(--text-faint);
+}
+.notif-row:hover .notif-row-open { color: var(--orange); }
+.notif-listen { display: inline-flex; align-items: center; gap: 5px; }
+
+/* the hunt's request rows: name on the left, the two buttons on the right, and
+   a real gap between the title and the artist (they used to touch) */
+.unblock-request-list { list-style: none; margin: 0 0 22px; padding: 0; display: grid; gap: 8px; }
+.unblock-request {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 12px; border-radius: 10px;
+  border: 1px solid var(--border-soft); background: var(--panel);
+}
+.unblock-request-main { display: block; }
+.unblock-request-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 4px; min-width: 0; }
+.unblock-request-text strong { font-size: 13.5px; }
+.unblock-request-artist::before { content: '\00b7  '; color: var(--text-faint); }
+.unblock-request-text small { flex: 1 0 100%; font-size: 11.5px; color: var(--text-secondary); }
+@media (max-width: 760px) {
+  .unblock-request { flex-direction: column; align-items: stretch; gap: 8px; }
+  .unblock-request-side .btn { flex: 1 1 0; justify-content: center; }
+}
+
+/* a request that a notification pointed at, lit up for a moment */
+.unblock-request.is-highlit {
+  animation: request-flash 2.4s ease-out;
+}
+@keyframes request-flash {
+  0%, 55% { background: var(--orange-tint); box-shadow: 0 0 0 2px var(--orange) inset; }
+  100% { background: transparent; box-shadow: none; }
+}
+
+/* ---- previewing your own profile as a visitor -------------------------- */
+
+.preview-banner {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin: 0 0 16px; padding: 10px 14px;
+  border: 1px solid var(--orange); border-radius: 10px;
+  background: var(--orange-tint);
+  font-size: 12.5px; font-weight: 700; color: var(--text);
+}
+.preview-banner strong { font-weight: 800; }
+.preview-banner .btn { margin-left: auto; }
+
+@media (max-width: 760px) {
+  .preview-banner { font-size: 12px; padding: 9px 12px; }
+  .preview-banner .btn { margin-left: 0; width: 100%; justify-content: center; }
+}

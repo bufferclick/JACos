@@ -100,7 +100,7 @@ export default function NotificationsBell() {
                     {markingAll ? 'Marking…' : 'Mark all as read'}
                   </button>
                 )}
-                <a href={`/${encodeURIComponent(me ?? '')}/notifications`} onClick={() => setOpen(false)}>
+                <a href="/notifications/inbox" onClick={() => setOpen(false)}>
                   Open all
                 </a>
               </span>
@@ -108,7 +108,7 @@ export default function NotificationsBell() {
             {pending > 0 && (
               <a
                 className="notif-bell-row is-queue"
-                href={`/${encodeURIComponent(me ?? '')}/notifications#review-queue`}
+                href="/notifications/inbox#review-queue"
                 onClick={() => setOpen(false)}
               >
                 <span className="notif-bell-dot" aria-hidden="true" />
@@ -126,12 +126,17 @@ export default function NotificationsBell() {
                   key={n.id}
                   // a fulfilled unblock has no page left to open
                   href={
-                    n.kind === 'unblock_cleared'
-                      ? `/${encodeURIComponent(me ?? '')}/notifications`
-                      : n.kind === 'hype' && n.actor
-                        ? /* "someone hyped you" opens *them* */
-                          `/${encodeURIComponent(n.actor)}`
-                        : n.link ?? `/${encodeURIComponent(me ?? '')}/notifications`
+                    n.kind === 'hype' && n.actor
+                      ? /* "someone hyped you" opens *them* */
+                        `/${encodeURIComponent(n.actor)}`
+                      : /* a request link opens the hunt with that request lit up */
+                        /^\/?request\//.test(n.link ?? '') && /[0-9a-f-]{36}/i.test(n.link ?? '')
+                        ? `/notifications/unblock?id=${/[0-9a-f-]{36}/i.exec(n.link as string)![0]}`
+                        : n.kind === 'unblock_cleared'
+                          ? '/notifications/unblock'
+                          : n.kind.startsWith('unblock_') || n.kind === 'release'
+                            ? n.link ?? '/notifications/unblock'
+                            : n.link ?? '/notifications/inbox'
                   }
                   className={`notif-bell-row${n.read ? '' : ' is-unread'}`}
                   onClick={() => {

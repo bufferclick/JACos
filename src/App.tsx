@@ -198,7 +198,7 @@ function RouteSwitch({ route }: { route: ReturnType<typeof useRoute> }) {
     case 'mostplayed':
       return <MostPlayedPage key={route.username ?? 'me'} username={route.username} />;
     case 'account':
-      return <AccountPage key={route.username} username={route.username} />;
+      return <AccountPage key={`${route.username}${route.preview ? ':preview' : ''}`} username={route.username} preview={route.preview} />;
     case 'track':
       return <TrackPage key={`${route.permalink}/${route.track}`} permalink={route.permalink} trackSlug={route.track} />;
     case 'jacosSong':
@@ -208,7 +208,7 @@ function RouteSwitch({ route }: { route: ReturnType<typeof useRoute> }) {
     case 'unblockrequest':
       return <UnblockRequestPage key={route.id} id={route.id} />;
     case 'notifications':
-      return <NotificationsPage key={route.username ?? 'me'} />;
+      return <NotificationsPage key={route.username ?? 'me'} tab={route.tab} requestId={route.requestId} />;
     case 'mod':
       return <ModPanelPage key={route.username} username={route.username} />;
     case 'jacosSongs': {

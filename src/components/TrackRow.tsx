@@ -100,7 +100,7 @@ export default function TrackRow({
 
   return (
     <div
-      className={`track-row${active ? ' is-active' : ''}${reorder?.dragging ? ' is-dragging' : ''}${reorder?.dropTarget ? ' is-drop-target' : ''}`}
+      className={`track-row${active ? ' is-active' : ''}${reorder ? ' is-reorderable' : ''}${reorder?.dragging ? ' is-dragging' : ''}${reorder?.dropTarget ? ' is-drop-target' : ''}`}
       data-track-id={track.id}
       data-reorder-index={reorder ? index : undefined}
       onClick={(e) => {
