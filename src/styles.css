@@ -299,6 +299,12 @@ body.has-player .footer { margin-bottom: 64px; }
   display: flex; align-items: center; justify-content: center; font-weight: 800; letter-spacing: 0.04em;
   aspect-ratio: 1 / 1; border-radius: inherit;
 }
+/* nothing to show: the mark, in plain ink, on the neutral tile */
+.artwork-fallback.is-bare {
+  background: var(--panel-grey); color: var(--text);
+  border: 1px solid var(--border-soft);
+}
+.artwork-brand { display: block; opacity: .85; }
 
 /* ------------------------------------------------------------
    Track list rows
@@ -2428,25 +2434,15 @@ body:not(.has-player) .page { padding-bottom: calc(var(--tabbar-h) + 40px); }
 
 /* ---- track-row marks (a song with its own speed / fx) ---- */
 .track-marks { display: inline-flex; gap: 6px; align-items: center; margin: 4px 0 0; }
-.track-speed-pill, .track-fx-pill {
+.track-speed-pill {
   font-size: 10.5px; font-weight: 800; letter-spacing: .02em;
   padding: 1px 7px; border-radius: 999px;
   background: rgba(255, 85, 0, .14); color: var(--orange);
   border: 1px solid rgba(255, 85, 0, .3);
   font-variant-numeric: tabular-nums;
 }
-.track-fx-pill { background: rgba(255,255,255,.06); color: var(--text-secondary); border-color: var(--border); }
 
 /* ---- speed popover: sound block ---- */
-.pb-speed-fx { font-size: 8px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; margin-left: 3px; opacity: .85; }
-.fx-block { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
-.fx-title { display: flex; align-items: center; justify-content: space-between; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; color: var(--text-faint); }
-.fx-reset { font-size: 11px; }
-.fx-knob { display: block; margin-top: 10px; }
-.fx-label { display: flex; align-items: baseline; justify-content: space-between; font-size: 12px; color: var(--ink-2); }
-.fx-label strong { color: var(--orange); font-variant-numeric: tabular-nums; }
-.fx-knob input[type="range"] { width: 100%; margin-top: 4px; accent-color: var(--orange); }
-.fx-hint { font-size: 11px; color: var(--text-faint); margin-top: 10px; line-height: 1.45; }
 
 /* ---- JACo's song page ---- */
 .artist-badge {
@@ -3365,22 +3361,6 @@ body.has-player .footer { padding-bottom: calc(var(--playerbar-h) + var(--tabbar
 .wipe-report-list li { display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px; color: var(--text-secondary); }
 .wipe-report-list strong { color: var(--text); font-variant-numeric: tabular-nums; }
 
-/* ---- effect knob: slider + an exact number ---- */
-.fx-knob { display: flex; flex-direction: column; gap: 4px; }
-.fx-label { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.fx-number { display: inline-flex; align-items: center; gap: 3px; font-size: 11.5px; color: var(--text-faint); }
-.fx-input {
-  width: 62px; padding: 3px 6px; border-radius: 6px; text-align: right;
-  border: 1px solid var(--border); background: var(--field); color: var(--text);
-  font: inherit; font-size: 12px; font-variant-numeric: tabular-nums;
-}
-.fx-input:focus { border-color: var(--orange); outline: none; }
-.fx-scale {
-  display: flex; justify-content: space-between;
-  font-size: 9.5px; color: var(--text-faint); font-variant-numeric: tabular-nums;
-  margin-top: -2px;
-}
-
 /* ---- crash detail, collapsible ---- */
 .crash-trace { margin: 0 0 14px; font-size: 12px; color: var(--text-secondary); }
 .crash-trace summary { cursor: pointer; color: var(--text-secondary); padding: 4px 0; }
@@ -3441,3 +3421,19 @@ body.has-player .footer { padding-bottom: calc(var(--playerbar-h) + var(--tabbar
   .playlist-front .playlist-cta { flex-direction: column; }
   .playlist-front .playlist-cta .btn { width: 100%; }
 }
+
+/* ---- who hyped you ---- */
+.hype-people { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 46vh; overflow-y: auto; }
+.hype-people a {
+  display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 8px;
+  color: var(--text); text-decoration: none;
+}
+.hype-people a:hover { background: var(--panel-grey); }
+.hype-people img, .hype-person-mark {
+  width: 32px; height: 32px; border-radius: 50%; object-fit: cover; flex: 0 0 auto;
+}
+.hype-person-mark { background: var(--panel-grey); border: 1px solid var(--border); }
+.hype-people strong { display: block; font-size: 13.5px; font-weight: 700; }
+.hype-people small { display: block; font-size: 11.5px; color: var(--text-secondary); }
+.stat-link { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.stat-link:hover { color: var(--orange); }

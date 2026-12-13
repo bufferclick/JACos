@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import { usePlayer } from '../state/PlayerContext';
 import { toast } from '../lib/toast';
 import { downloadTrack, saveTrackOffline, removeTrackOffline } from '../lib/download';
-import { isNeutral } from '../lib/audioEffects';
 import UnblockedVersions from './UnblockedVersions';
 import { useUnblockCount } from '../hooks/useUnblockCount';
 import { navigate } from '../lib/router';
@@ -31,12 +30,10 @@ export default function TrackMenu({
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
-  const { playNext, addToQueue, playQueue, current, speed, effects } = usePlayer();
+  const { playNext, addToQueue, playQueue, current, speed } = usePlayer();
   const isJacos = !!(track as SCTrack & { jacos?: boolean }).jacos;
   const rawUnblockCount = useUnblockCount(isJacos ? null : track);
   const unblockCount = Number.isFinite(rawUnblockCount) ? rawUnblockCount : 0;
-  // only the *playing* song's effects can be rendered; another row is untouched
-  const hasEffects = current?.id === track.id && !isNeutral(effects);
   /** null = dialog closed; otherwise the choice being made */
   const [askSpeed, setAskSpeed] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
@@ -73,25 +70,24 @@ export default function TrackMenu({
    * up version" are different files.
    */
   const save = async () => {
-    // Anything non-standard about *this* song — a speed other than 1× or a
-    // bass/reverb of its own — makes "download" ambiguous, so ask which file.
-    if (speed !== 1 || hasEffects) {
+    // A speed other than 1× makes "download" ambiguous, so ask which file.
+    if (speed !== 1) {
       setAskSpeed(true);
       return;
     }
     setOpen(false);
-    void runSave(1, false);
+    void runSave(1);
   };
 
-  const runSave = async (atSpeed: number, withEffects: boolean) => {
+  const runSave = async (atSpeed: number) => {
     setAskSpeed(false);
     setOpen(false);
-    setSaving(withEffects ? 'Rendering your custom version…' : atSpeed === 1 ? 'Starting…' : `Rendering at ${atSpeed}×…`);
+    setSaving(atSpeed === 1 ? 'Starting…' : `Rendering at ${atSpeed}×…`);
     try {
       const result = await downloadTrack(
         track,
         (label) => setSaving(`Fetching via ${label}…`),
-        { speed: atSpeed, effects: withEffects ? effects : null },
+        { speed: atSpeed },
       );
       if (result.ok) {
         if (result.speed && result.speed !== 1) {
@@ -276,26 +272,24 @@ export default function TrackMenu({
                     <span className="dl-speed-pill">{speed}× set</span>
                   </div>
                   <p className="dl-copy">
-                    This song plays at <strong>{speed}×</strong>
-                    {hasEffects ? ' with its own bass/reverb' : ''}. Download that version, or the untouched recording?
+                    This song plays at <strong>{speed}×</strong>. Download that version, or the untouched recording?
                   </p>
                   <div className="dl-choices">
-                    {(speed !== 1 || hasEffects) && (
-                      <button className="dl-choice is-on" onClick={() => void runSave(speed, true)}>
+                    {speed !== 1 && (
+                      <button className="dl-choice is-on" onClick={() => void runSave(speed)}>
                         <span>
-                          Custom download
+                          At {speed}×
                           <small>
-                            {speed}×{(effects.bass ?? 0) > 0 ? `, bass ${Math.round(effects.bass ?? 0)} %` : ''}
-                            {(effects.reverb ?? 0) > 0 ? `, reverb ${Math.round(effects.reverb ?? 0)}%` : ''} — the
-                            version you are hearing, rendered in your browser. Saved as WAV.
+                            The version you are hearing, at this rate and with the pitch to match, rendered in your
+                            browser. Saved as WAV.
                           </small>
                         </span>
                       </button>
                     )}
-                    <button className={`dl-choice${speed === 1 && !hasEffects ? ' is-on' : ''}`} onClick={() => void runSave(1, false)}>
+                    <button className={`dl-choice${speed === 1 ? ' is-on' : ''}`} onClick={() => void runSave(1)}>
                       <span>
                         Original (1×, untouched)
-                        <small>The file exactly as it streams — no speed, no bass, no reverb.</small>
+                        <small>The file exactly as it streams — no speed change.</small>
                       </span>
                     </button>
                   </div>

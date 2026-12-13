@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { createLocalPlaylist, markPlaylistPublic, type LocalPlaylist } from '../lib/localLibrary';
+import { createLocalPlaylist, hydrateLocalPlaylist, markPlaylistPublic, type LocalPlaylist } from '../lib/localLibrary';
 import {
   checkSlugAvailable,
   publishError,
@@ -8,7 +8,8 @@ import {
   slugProblem,
 } from '../lib/publicPlaylists';
 import { toast } from '../lib/toast';
-import { parseRaw, rawToSCTrack } from '../lib/rawPlaylist';
+import { parseRaw, resolveRawTracks } from '../lib/rawPlaylist';
+import { resolveUrl } from '../lib/soundcloud';
 
 /**
  * New playlist — a plain, flat list.
@@ -127,11 +128,21 @@ export default function CreatePlaylistModal({
 
       if (visibility === 'paste' && parsed) {
         const title = (name.trim() || parsed.name || 'Pasted playlist').slice(0, 80);
-        const pl = createLocalPlaylist(title, { tracks: parsed.tracks.map(rawToSCTrack) });
+        // Resolve pasted permalinks first: a list of soundcloud.com links should
+        // end up with icons, working artist links and durations, exactly as if
+        // each song had been added from a row.
+        const resolved = await resolveRawTracks(parsed.tracks, async (url) => {
+          const r = await resolveUrl(url).catch(() => null);
+          return r && r.kind === 'track' ? r.track : null;
+        });
+        const pl = createLocalPlaylist(title, { tracks: resolved });
         if (!pl) {
           toast('Could not create it — storage is full.');
           return;
         }
+        // Fill in artwork, artist links and durations in the background so the
+        // pasted list behaves exactly like one built by hand.
+        void hydrateLocalPlaylist(pl.id);
         toast(`Rebuilt “${pl.name}” — ${pl.tracks.length} track${pl.tracks.length === 1 ? '' : 's'}.`);
         onCreated?.(pl);
         onClose();

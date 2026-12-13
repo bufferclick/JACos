@@ -220,6 +220,8 @@ export async function uploadSong(
       },
       p_unblocks: unblocks,
     });
+    // tell the notification bell / review queue that a song just landed
+    announceSocialChange();
     return {
       ok: true,
       song: {
@@ -265,6 +267,7 @@ export async function getPendingUploads(): Promise<JacosSong[]> {
 export async function reviewUpload(id: string, accept: boolean, note?: string): Promise<boolean> {
   try {
     await rpcCall('jacos_review_upload', { p_id: id, p_accept: accept, p_note: note ?? null });
+    announceSocialChange();
     return true;
   } catch {
     return false;
@@ -298,21 +301,68 @@ export async function modUnban(username: string, kind: 'account' | 'ip' = 'accou
 
 /* ---------------------------------------------------------------- hype/notifs */
 
-export async function hypeProfile(username: string): Promise<boolean> {
-  try {
-    await rpcCall('jacos_hype', { p_username: username });
-    return true;
-  } catch {
-    return false;
+/**
+ * A tiny bus for "something on the server changed".
+ *
+ * Every surface that shows a number (a profile's hype count, the bell, a
+ * pending-upload count) used to fetch once on mount and then never again, so a
+ * hype you just gave only appeared after a full reload. Actions announce
+ * themselves here and the surfaces listen.
+ */
+type ChangeListener = () => void;
+const changeListeners = new Set<ChangeListener>();
+
+export function onSocialChange(fn: ChangeListener): () => void {
+  changeListeners.add(fn);
+  return () => {
+    changeListeners.delete(fn);
+  };
+}
+
+export function announceSocialChange(): void {
+  for (const fn of [...changeListeners]) {
+    try {
+      fn();
+    } catch {
+      /* a listener must never break the action that announced it */
+    }
   }
 }
 
-export async function unhypeProfile(username: string): Promise<boolean> {
+export async function hypeProfile(username: string): Promise<{ ok: boolean; error?: string }> {
   try {
-    await rpcCall('jacos_unhype', { p_username: username });
-    return true;
+    await rpcCall<{ hypes?: number } | null>('jacos_hype', { p_username: username });
+    announceSocialChange();
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Could not hype that profile.' };
+  }
+}
+
+export async function unhypeProfile(username: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    await rpcCall<{ hypes?: number } | null>('jacos_unhype', { p_username: username });
+    announceSocialChange();
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Could not remove the hype.' };
+  }
+}
+
+export interface HypeRow {
+  username: string;
+  name: string | null;
+  avatar_url: string | null;
+  at: string;
+}
+
+/** Everyone who has hyped this profile, newest first. */
+export async function getHypes(username: string): Promise<HypeRow[]> {
+  try {
+    const rows = await rpcCall<HypeRow[]>('jacos_hypes_of', { p_username: username.toLowerCase() });
+    return Array.isArray(rows) ? rows.filter((r) => r && typeof r === 'object') : [];
   } catch {
-    return false;
+    return [];
   }
 }
 

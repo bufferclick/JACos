@@ -12,7 +12,19 @@ import { usePlayer } from '../state/PlayerContext';
 import { playlistSlug, type LocalPlaylist } from '../lib/localLibrary';
 import { useUnblockCount } from '../hooks/useUnblockCount';
 import UnblockedSheet from '../components/UnblockedSheet';
-import { deleteMySong, getSongsBy, hypeProfile, unhypeProfile, getMyHypes, songToTrack, type JacosSong } from '../lib/jacosSongs';
+import {
+  deleteMySong,
+  getHypes,
+  getMyHypes,
+  getSongsBy,
+  hypeProfile,
+  onSocialChange,
+  songToTrack,
+  unhypeProfile,
+  type HypeRow,
+  type JacosSong,
+} from '../lib/jacosSongs';
+import { onLiveChange } from '../lib/live';
 import { fmtDuration } from '../lib/format';
 
 /**
@@ -34,6 +46,8 @@ export default function AccountPage({ username }: { username: string }) {
   const [tab, setTab] = useState<'likes' | 'playlists' | 'songs'>('songs');
   const [songs, setSongs] = useState<JacosSong[]>([]);
   const [hyped, setHyped] = useState(false);
+  const [hypesOpen, setHypesOpen] = useState(false);
+  const [hypePeople, setHypePeople] = useState<HypeRow[] | null>(null);
   const [hypeBusy, setHypeBusy] = useState(false);
   const { playQueue } = usePlayer();
   const [editing, setEditing] = useState(false);
@@ -44,6 +58,8 @@ export default function AccountPage({ username }: { username: string }) {
   const [sameName, setSameName] = useState<{ kind: 'local' | 'public'; slug: string } | null>(null);
   useDocumentTitle(username);
 
+  /** bumped by a live ping, so one effect owns every refetch */
+  const [liveTick, setLiveTick] = useState(0);
   const me = currentUsername();
   const isMe = !!me && me === username.toLowerCase();
   const { current, status } = usePlayer();
@@ -83,7 +99,19 @@ export default function AccountPage({ username }: { username: string }) {
     return () => {
       cancelled = true;
     };
-  }, [username, isMe]);
+  }, [username, isMe, liveTick]);
+
+  // Someone hyped, uploaded, was reviewed — the numbers on this page changed.
+  // Without this the hype you just gave only appeared after a reload.
+  useEffect(() => {
+    const bump = () => setLiveTick((t) => t + 1);
+    const offLive = onLiveChange(bump);
+    const offLocal = onSocialChange(bump);
+    return () => {
+      offLive();
+      offLocal();
+    };
+  }, []);
 
   // JACo's uploads: public, shown on every profile (this is what makes a profile
   // a place to listen, not just a stats card)
@@ -95,7 +123,7 @@ export default function AccountPage({ username }: { username: string }) {
     return () => {
       cancelled = true;
     };
-  }, [username]);
+  }, [username, liveTick]);
 
   useEffect(() => {
     if (isMe || !isSignedIn()) {
@@ -103,7 +131,20 @@ export default function AccountPage({ username }: { username: string }) {
       return;
     }
     void getMyHypes().then((names) => setHyped(names.includes(username.toLowerCase())));
-  }, [username, isMe]);
+  }, [username, isMe, liveTick]);
+
+  // the list behind the Hypes number: who, not just how many
+  useEffect(() => {
+    if (!hypesOpen || !profile) return;
+    let alive = true;
+    setHypePeople(null);
+    void getHypes(profile.username).then((rows) => {
+      if (alive) setHypePeople(rows);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [hypesOpen, profile?.username, liveTick]);
 
   const topTracks = useMemo(() => (profile?.top_tracks ?? []).slice(0, 4), [profile]);
   const plays = profile?.plays ?? 0;
@@ -242,20 +283,28 @@ export default function AccountPage({ username }: { username: string }) {
             </div>
             <div>
               <dt>Fame</dt>
-              <dd>
-                <a
-                  className="stat-link"
-                  href="#fame"
-                  onClick={(e) => { e.preventDefault(); scrollToSection('account-songs'); }}
-                  title="Fame comes from uploading songs — +1 per accepted song, +10 for an accepted unblock"
-                >
-                  {fmtFullCount(profile.fame ?? 0)}
-                </a>
+              {/*
+                Fame used to be a link that scrolled to the songs section — a
+                number that looked clickable and then dropped you into the
+                middle of the page for no reason. It is just a number now; the
+                one line under the stats explains where it comes from.
+              */}
+              <dd title="Fame comes from uploading songs — +1 per accepted song, +10 for an accepted unblock">
+                {fmtFullCount(profile.fame ?? 0)}
               </dd>
             </div>
             <div>
               <dt>Hypes</dt>
-              <dd title="People who want to hear your next upload">{fmtFullCount(profile.hypes ?? 0)}</dd>
+              <dd>
+                <button
+                  type="button"
+                  className="stat-link"
+                  onClick={() => setHypesOpen(true)}
+                  title="Everyone who hyped this profile"
+                >
+                  {fmtFullCount(profile.hypes ?? 0)}
+                </button>
+              </dd>
             </div>
           </dl>
           <p className="fame-hint">
@@ -280,13 +329,16 @@ export default function AccountPage({ username }: { username: string }) {
                   disabled={hypeBusy}
                   onClick={() => {
                     setHypeBusy(true);
-                    void (hyped ? unhypeProfile(profile.username) : hypeProfile(profile.username)).then((ok) => {
+                    void (hyped ? unhypeProfile(profile.username) : hypeProfile(profile.username)).then((res) => {
                       setHypeBusy(false);
-                      if (!ok) {
-                        toast(isSignedIn() ? 'Could not hype that profile.' : 'Sign in to hype a profile.');
+                      if (!res.ok) {
+                        toast(!isSignedIn() ? 'Sign in to hype a profile.' : res.error || 'Could not hype that profile.');
                         return;
                       }
                       setHyped(!hyped);
+                      // the server just told us the new total — show it now, not
+                      // after a reload
+                      setLiveTick((t) => t + 1);
                       toast(hyped ? 'Hype removed.' : `Hyped ${profile.username} — you will hear about their next upload.`);
                     });
                   }}
@@ -463,6 +515,52 @@ export default function AccountPage({ username }: { username: string }) {
 
       {current && status === 'playing' && (
         <p className="list-note">Now playing: {current.title}</p>
+      )}
+
+      {hypesOpen && (
+        <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && setHypesOpen(false)}>
+          <div className="modal modal-sm" role="dialog" aria-modal="true" aria-label={`People who hyped ${profile.username}`}>
+            <div className="modal-body">
+              <div className="dl-head">
+                <div>
+                  <h2 className="dl-title">Hyped by</h2>
+                  <p className="dl-copy">
+                    {fmtFullCount(profile.hypes ?? 0)} {profile.hypes === 1 ? 'person wants' : 'people want'} to hear
+                    {' '}{isMe ? 'your' : `${title}’s`} next upload.
+                  </p>
+                </div>
+                <button className="icon-btn" onClick={() => setHypesOpen(false)} aria-label="Close">
+                  <svg width="16" height="16" viewBox="0 0 18 18" fill="none">
+                    <path d="M4 4l10 10M14 4L4 14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                  </svg>
+                </button>
+              </div>
+              {hypePeople === null ? (
+                <p className="unblocked-note">Looking…</p>
+              ) : hypePeople.length === 0 ? (
+                <p className="unblocked-note">Nobody yet. The Hype button tells you about someone&rsquo;s next upload.</p>
+              ) : (
+                <ul className="hype-people">
+                  {hypePeople.map((h) => (
+                    <li key={`${h.username}-${h.at}`}>
+                      <a href={`/${encodeURIComponent(h.username)}`} onClick={() => setHypesOpen(false)}>
+                        {h.avatar_url ? (
+                          <img src={h.avatar_url} alt="" width={32} height={32} loading="lazy" />
+                        ) : (
+                          <span className="hype-person-mark" aria-hidden="true" />
+                        )}
+                        <span>
+                          <strong>{h.name?.trim() || h.username}</strong>
+                          <small>@{h.username}</small>
+                        </span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

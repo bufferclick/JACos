@@ -422,6 +422,9 @@ const SNAPSHOT_KEYS = [
   'play_counts',
   'track_speeds',
   'track_effects',
+  // removed: bass/reverb were dropped in 0.4.6. Still listed so a stored value
+  // from an older build is cleaned up rather than silently kept.
+  'unblock_switched',
   'speed',
   'offline',          // pinned Offline Play entries
 ];

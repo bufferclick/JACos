@@ -6,7 +6,7 @@
  */
 
 import { readJSON, readString, removeKey, writeJSON, writeJSONStrict } from './storage';
-import { getTracksByIds, type SCTrack } from './soundcloud';
+import { getTrackById, getTracksByIds, resolveUrl, type SCTrack } from './soundcloud';
 import { updatePublicPlaylist, deletePublicPlaylist } from './publicPlaylists';
 
 const PLAYLISTS_KEY = 'local_playlists';
@@ -314,6 +314,55 @@ export function appendTrackToLocalPlaylist(id: string, track: SCTrack): boolean 
   const ok = savePlaylists(list);
   if (ok) schedulePublicSync(target);
   return ok;
+}
+
+/**
+ * Make a playlist's tracks look exactly like ones added by hand.
+ *
+ * A pasted raw list only carries an id, a title and (often) no artwork, no
+ * artist page and no permalink — so its rows had no icon, the artist name did
+ * not go anywhere and the song title was plain text. Anything short of a real
+ * track is looked up in one batch and merged in, keeping the pasted order.
+ * Fire-and-forget: the playlist is usable immediately and improves in place.
+ */
+export async function hydrateLocalPlaylist(id: string): Promise<void> {
+  const list = getLocalPlaylists();
+  const target = list.find((p) => p.id === id);
+  if (!target || target.tracks.length === 0) return;
+  const thin = target.tracks.filter((t) => !t.artwork_url || !t.user?.permalink);
+  if (thin.length === 0) return;
+  const ids = thin.map((t) => t.id).filter((n) => Number.isFinite(n) && n > 0);
+  const fetched = ids.length ? await getTracksByIds(ids).catch(() => []) : [];
+  const byId = new Map(fetched.map((t) => [t.id, t]));
+  // a pasted permalink has no id yet: resolve it, exactly like a paste does
+  for (const t of thin) {
+    if (t.id > 0 || !t.permalink_url) continue;
+    const resolved = await resolveUrl(t.permalink_url).catch(() => null);
+    if (resolved && resolved.kind === 'track') byId.set(t.id, resolved.track);
+  }
+  if (byId.size === 0) return;
+  // re-read: another edit may have landed while the fetch was in flight
+  const fresh = getLocalPlaylists();
+  const pl = fresh.find((p) => p.id === id);
+  if (!pl) return;
+  let changed = false;
+  pl.tracks = pl.tracks.map((track) => {
+    const better = byId.get(track.id);
+    if (!better) return track;
+    changed = true;
+    return {
+      ...better,
+      // the pasted order and real labels win where they were actual data
+      title: track.title && !/^Track \d+$/i.test(track.title) ? track.title : better.title,
+      duration: track.duration > 0 ? track.duration : better.duration,
+    };
+  });
+  if (!changed) return;
+  pl.updatedAt = Date.now();
+  if (savePlaylists(fresh)) {
+    emitChange();
+    schedulePublicSync(pl);
+  }
 }
 
 export function localPlaylistDuration(p: LocalPlaylist): number {

@@ -57,7 +57,7 @@ function ensureTap(audio: HTMLAudioElement): Tap | null {
   if (tap) return tap;
   if (tapFailed) return null;
 
-  // The player routes the element through one shared graph (bass/reverb). That
+  // The player routes the element through one shared graph. That
   // graph cannot be re-created — a second `createMediaElementSource` on the
   // same element throws — so the analysers are borrowed from it instead.
   const shared = effectAnalysers();
