@@ -27,6 +27,19 @@ export interface ReleaseNote {
 
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '0.9.4',
+    date: '2026-12-13',
+    headline: 'A phone gets one column, and the player keeps its ···',
+    items: [
+      'The home page on a phone is a single column again: the wordmark, the tagline, the search box and the leaderboard stack under each other, full width, nothing underneath anything else.',
+      'The player\u2019s ··· button is on a phone again \u2014 it opens the sheet with volume, speed, shuffle, repeat and the queue.',
+    ],
+    fixes: [
+      'Fixed: a desktop layout rule was being applied to phones and winning. The hero was told to be two columns (one of them 300px fixed) at every width, so on a phone the text was squeezed into about 110px and the leaderboard was painted across the wordmark. The rule now only applies from tablet width up.',
+      'Fixed: the ··· button was hidden by an older rule that outranked the one meant to show it.',
+    ],
+  },
+  {
     version: '0.9.3',
     date: '2026-12-12',
     headline: 'The phone player, the phone menu, and profile switches that mean what they say',

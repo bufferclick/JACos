@@ -7283,7 +7283,10 @@ body.has-player .footer { padding-bottom: calc(var(--playerbar-h) + var(--tabbar
   .pb-shuffle, .pb-repeat { display: none; }
   /* like lives beside the title; the rest of .pb-right goes to the sheet */
   .pb-right { display: contents; }
-  .pb-right > *:not(.pb-like-slot) { display: none !important; }
+  /* the ··· sheet opener is part of the phone bar too — it used to be hidden
+     here and re-shown later, which lost to `!important` at equal specificity */
+  .pb-right > *:not(.pb-like-slot):not(.pb-more) { display: none !important; }
+  .pb-more { display: inline-flex !important; }
   .pb-like-slot { display: inline-flex !important; grid-area: like; }
   /* position: fixed, because its parent (.pb-right) is dissolved */
   .pb-more {
@@ -8526,8 +8529,13 @@ html[data-booting] #root {
   .rail { padding-left: 8px; padding-right: 8px; }
 }
 
-/* the hero's two columns: the board column is fixed, the copy takes the rest */
-.hero { grid-template-columns: minmax(0, 1fr) clamp(300px, 24vw, 380px); }
+/* the hero's two columns: the board column is fixed, the copy takes the rest.
+   This MUST stay behind a min-width. Unqualified it came after the phone rule
+   and out-specified it, so a 412px screen got `112px | 300px` — the copy in a
+   sliver and the leaderboard painted over the wordmark. */
+@media (min-width: 1024px) {
+  .hero { grid-template-columns: minmax(0, 1fr) clamp(300px, 24vw, 380px); }
+}
 
 /* a laptop that is short rather than narrow: the rail scrolls, the bar stays */
 @media (max-height: 720px) and (min-width: 1025px) {
@@ -8767,3 +8775,7 @@ html[data-booting] #root {
   .privacy-switch .switch-thumb { width: 20px; height: 20px; top: 3px; left: 3px; }
   .privacy-switch input:checked + .switch-track .switch-thumb { transform: translateX(20px); }
 }
+
+/* the menu's install row: the rail has it, so the phone menu does too */
+.mobile-menu-install { margin-top: 2px; }
+.mobile-menu-install .btn { width: 100%; justify-content: center; }
