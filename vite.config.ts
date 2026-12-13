@@ -27,6 +27,25 @@ function versionFile(stamp: string): Plugin {
   };
 }
 
+/**
+ * The version, written into the HTML by the build.
+ *
+ * `index.html` used to carry `JACos v0.7.0` as plain text, so it stopped being
+ * true the moment `package.json` moved and quietly disagreed with the app for a
+ * whole release. Anything a static file says about the version is now stamped
+ * from one place.
+ */
+function versionHtml(): Plugin {
+  return {
+    name: 'jacos-version-html',
+    transformIndexHtml(html) {
+      return html
+        .replace(/JACos v\d+\.\d+\.\d+/g, `JACos v${pkg.version}`)
+        .replace('</head>', `  <meta name="jacos-version" content="${pkg.version}" />\n  </head>`);
+    },
+  };
+}
+
 export default defineConfig(({ command }) => {
   const stamp = command === 'build' ? new Date().toISOString() : '';
 
@@ -35,6 +54,7 @@ export default defineConfig(({ command }) => {
     // stands in for the Pages Function (same contract, same fallbacks).
     plugins: [
       react(),
+      versionHtml(),
       ...(command === 'build' ? [versionFile(stamp)] : [soundcloudDevBridge()]),
     ],
     // Build stamp, surfaced in the footer / Settings → About so a stale deploy
