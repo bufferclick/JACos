@@ -1001,7 +1001,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   /* ---------------- honest play counting ---------------- */
   /*
-   * A play counts only when at least half the track has actually been *heard*.
+   * A play counts only when at least three quarters of the track have been
+   * actually *heard*.
    * We accumulate real elapsed playback time (wall clock while playing, capped
    * so a stalled stream doesn't count) instead of looking at `currentTime`,
    * because dragging the timeline to the end would otherwise register a play
@@ -1042,15 +1043,17 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const total =
         Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : (track.duration || 0) / 1000;
       /*
-       * What counts as "played".
+       * What counts as "played": three quarters of the song, actually heard.
        *
-       * It used to be half the song, which meant a JACo's upload only registered
-       * after you had sat through the whole thing (its length is often guessed
-       * from the file, and the play count is the thing people watch). Now it is
-       * whichever comes first: 20 seconds of real listening, or a third of a
-       * short song. Full-length listens still count once, on `ended`.
+       * It has been 50%, then a third, then 20 seconds — each one a different
+       * way of saying "almost anything counts". The number people care about is
+       * how much of a song you sat through, so it is 75% now, and it is measured
+       * in listened seconds: skipping past the middle does not count, because the
+       * seconds either side are what add up. Playback speed does not change it —
+       * the counter watches the clock, not the playhead, so a 3× listen still has
+       * to last three quarters of the track's length.
        */
-      const enough = total > 0 ? Math.min(20, total * 0.34) : 20;
+      const enough = total > 0 ? total * 0.75 : Infinity;
       if (!state.counted && total > 0 && state.seconds >= enough) {
         state.counted = true;
         recordQualifiedPlay(track);
@@ -1282,13 +1285,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, []);
 
   /**
-   * Set the rate for the track that is playing (0.1×–10×, 0.05 steps). Other
+   * Set the rate for the track that is playing (0.25×–3×, 0.05 steps). Other
    * tracks keep their own rate, and new ones start at 1×.
    */
   const setSpeed = useCallback(
     (v: number) => {
       if (!Number.isFinite(v)) return;
-      const clamped = Math.round(Math.max(0.1, Math.min(10, v)) * 20) / 20;
+      const clamped = Math.round(Math.max(0.25, Math.min(3, v)) * 20) / 20;
       setSpeedState(clamped);
       setTrackSpeeds((prev) => {
         const next = { ...prev };
@@ -1378,7 +1381,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // A new track brings its own rate: 1× unless it was changed before.
   useEffect(() => {
     if (!current) return;
-    const own = trackSpeeds[String(current.id)] ?? trackSpeeds.global ?? 1;
+    // an account that saved 8× before the ceiling existed comes back at 3×
+    const own = Math.min(3, Math.max(0.25, trackSpeeds[String(current.id)] ?? trackSpeeds.global ?? 1));
     setSpeedState(own);
     applyEffects();
     // deliberately only when the track changes — editing the map for the
@@ -1472,7 +1476,23 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     };
     const onEnded = () => {
       const finished = currentTrackRef.current;
-      if (finished) recordPlayForAccount(finished);
+      /*
+       * The tick already counted a finished song. If it could not (a background
+       * tab throttles timers to once a minute), the playhead is the evidence of
+       * what was heard — and it still has to be three quarters of the track, so
+       * a drag to the end does not earn a play either way.
+       */
+      if (
+        finished &&
+        !listenedRef.current.counted &&
+        Number.isFinite(audio.duration) &&
+        audio.duration > 0 &&
+        audio.currentTime >= audio.duration * 0.75
+      ) {
+        listenedRef.current.counted = true;
+        recordQualifiedPlay(finished);
+        recordPlayForAccount(finished);
+      }
       if (repeatRef.current === 'one') {
         audio.currentTime = 0;
         void audio.play();

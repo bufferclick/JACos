@@ -45,6 +45,8 @@ export type Route =
   | { name: 'changelog' }
   /** everyone you have hyped: /hyped */
   | { name: 'hyped' }
+  /** who leads in plays, fame and hypes: /leaderboard */
+  | { name: 'leaderboard' }
   /** the upload form */
   | { name: 'upload' }
   /** one unblock request, as its own page with the whole story on it */
@@ -62,7 +64,7 @@ export const RESERVED_FIRST = new Set([
   'recent', 'recently-played', 'most-played', 'mostplayed', 'account', 'signin', 'public', 'api', 'assets', 'static', 'settings', 'raw',
   'download', 'offline', 'sitemap', 'robots', 'favicon', 'og', 'manifest',
   'index', 'help', 'about', '_redirects', 'sw', 'workers', 'upload', 'notifications', 'mod', 'songs',
-  'changelog', 'whats-new', 'request', 'hyped',
+  'changelog', 'whats-new', 'request', 'hyped', 'leaderboard',
 ]);
 
 /** Username rules: no spaces, lowercase letters, digits and `_` only. */
@@ -99,6 +101,7 @@ export function parsePath(pathname: string): Route {
   if (lower === 'signin') return { name: 'signin' };
   if ((lower === 'changelog' || lower === 'whats-new') && !rest[0]) return { name: 'changelog' };
   if (lower === 'hyped' && !rest[0]) return { name: 'hyped' };
+  if (lower === 'leaderboard' && !rest[0]) return { name: 'leaderboard' };
   if (lower === 'upload') return { name: 'upload' };
   // /request/<id> — the page an "unblock request" notification opens
   if (lower === 'request' && rest[0]) return { name: 'unblockrequest', id: rest[0] };

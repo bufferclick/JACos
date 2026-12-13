@@ -7,6 +7,8 @@ import Toasts from './components/Toasts';
 import Logo from './components/Logo';
 import GitHubMark from './components/GitHubMark';
 import { appVersion, buildTitle } from './lib/buildInfo';
+import { mentionTarget } from './lib/query';
+import { navigate } from './lib/router';
 import { useEffect, useState } from 'react';
 import Home from './pages/Home';
 import UserPage from './pages/UserPage';
@@ -17,6 +19,7 @@ import SearchPage from './pages/SearchPage';
 import SongsPage from './pages/SongsPage';
 import ChangelogPage from './pages/ChangelogPage';
 import HypedPage from './pages/HypedPage';
+import LeaderboardPage from './pages/LeaderboardPage';
 import LikesPage from './pages/LikesPage';
 import PlaylistsPage from './pages/PlaylistsPage';
 import LocalPlaylistPage from './pages/LocalPlaylistPage';
@@ -114,6 +117,42 @@ function useProfileThemeScope(): void {
   }, []);
 }
 
+/**
+ * A search box entry that is really an address.
+ *
+ * The desktop box already understood `@name` (a JACo's profile) and `@@name`
+ * (a SoundCloud artist), but typing either into the phone's search box — or
+ * straight into /search/@name — searched for the literal text. Both boxes, and
+ * a pasted URL, go through the same redirect here.
+ */
+function SearchTarget({ q }: { q: string }) {
+  const trimmed = q.trim();
+  const mention = mentionTarget(trimmed);
+  const href = mention
+    ? mention.kind === 'jacos'
+      ? `/${encodeURIComponent(mention.name.toLowerCase())}`
+      : `/soundcloud/${encodeURIComponent(mention.name)}`
+    : null;
+
+  useEffect(() => {
+    if (href) navigate(href);
+  }, [href]);
+
+  if (href) {
+    return (
+      <div className="page container narrow">
+        <div className="empty-panel">
+          <h2>Opening {mention?.kind === 'jacos' ? 'the JACo’s profile' : 'the SoundCloud artist'} for you</h2>
+          <p>
+            <a href={href}>{href}</a>
+          </p>
+        </div>
+      </div>
+    );
+  }
+  return <SearchPage key={q} q={q} />;
+}
+
 function Routed() {
   const route = useRoute();
   useProfileThemeScope();
@@ -144,8 +183,11 @@ function RouteSwitch({ route }: { route: ReturnType<typeof useRoute> }) {
       return <ChangelogPage />;
     case 'hyped':
       return <HypedPage />;
+    case 'leaderboard':
+      return <LeaderboardPage />;
     case 'search':
-      return <SearchPage key={route.q} q={route.q} />;
+      // `@name` and `@@name` typed into a search box are a place, not a query
+      return <SearchTarget key={route.q} q={route.q} />;
     case 'library':
       return <LibraryPage />;
     case 'likes':

@@ -27,6 +27,30 @@ export interface ReleaseNote {
 
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '0.8.0',
+    date: '2026-12-13',
+    headline: 'A leaderboard, prime IDs, hype you can click, and a phone player that steps aside.',
+    items: [
+      'Leaderboard: /leaderboard ranks everyone by total plays, fame and hypes, with the picture and the number. The home page had an empty right half; that is where it lives now.',
+      'Hype is a real pair on every profile, like Followers and Following: Hypes is who hyped them, Following is everyone they hyped. Both open a list.',
+      'Hyping now moves the number the instant you press it. It used to wait for a background refresh, which looked exactly like nothing happening.',
+      'Every account has a JACo\'s ID: a prime number that never changes. App settings shows it at the bottom with Copy JACo\'s ID.',
+      'Change your username whenever you like, once every ten minutes, in App settings. The old name goes back into the pool for anyone to take, and your songs move with you.',
+      'The site owner is a flag on the account, not a username. @buffer keeps the mod panel, the review queue and the wipe tool after a rename, and a stranger taking the freed name gets none of it. A Site Owner badge sits next to the name.',
+      'Notifications are two lists: Inbox, and Unblock hunt. Accepted unblocks no longer bury everything else.',
+      'Remove a song from Recently played or Most played, and clear the history outright.',
+      'Usernames are three to twenty characters now.',
+    ],
+    fixes: [
+      'The top-right account button shows the picture the account picked, the display name and the handle underneath, with a space between them.',
+      'The phone player is 60px instead of 84, and drops to a 38px strip as soon as you touch the page — so a menu opened near the bottom is never covered. Touch the strip and the full bar comes back.',
+      'A play now counts at three quarters of the track, measured in listened seconds. Skipping past the middle does not earn one; a full listen in a throttled background tab still does.',
+      'Playback speed tops out at 3× instead of 10×.',
+      'On a profile, the chosen picture is a rounded square rather than a circle with one colour in it.',
+      'Phone search understands @name and @@artist exactly like the desktop box, and the handle line on a profile has breathing room.',
+    ],
+  },
+  {
     version: '0.7.0',
     date: '2026-12-13',
     headline: 'Profiles you control, a card that is just the song, and a phone player that gets out of the way.',

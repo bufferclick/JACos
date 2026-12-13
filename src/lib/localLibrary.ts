@@ -388,6 +388,27 @@ export function recordPlayedTrack(track: SCTrack): void {
   emitChange();
 }
 
+/** Forget one track from the history. It can come back if you play it again. */
+export function removeRecentlyPlayed(trackId: number): void {
+  const rest = getRecentlyPlayed().filter((t) => t.id !== trackId);
+  try {
+    writeJSONStrict(RECENT_KEY, rest);
+  } catch {
+    /* quota — nothing to do, the list is only history */
+  }
+  emitChange();
+}
+
+/** Empty the whole history — the account's own list on this device. */
+export function clearRecentlyPlayed(): void {
+  try {
+    writeJSONStrict(RECENT_KEY, []);
+  } catch {
+    /* ignore */
+  }
+  emitChange();
+}
+
 /* --------------------------------- Likes --------------------------------- */
 
 export function getLikedTracks(): SCTrack[] {
@@ -599,7 +620,7 @@ export function toggleFollowArtist(artist: { id: number; permalink: string; user
 
 /* ------------------------------ Most played ------------------------------ */
 /*
- * A play only counts when you have actually listened to at least half of the
+ * A play only counts when you have actually listened to three quarters of the
  * track, and it is measured by *listened seconds*, not by where the playhead
  * happens to sit. That means dragging the timeline to the end does nothing —
  * you can only accumulate listening time by playing.
@@ -649,6 +670,24 @@ export function recordQualifiedPlay(track: SCTrack): number {
   }
   emitChange();
   return next.count;
+}
+
+/**
+ * Take one track off the play-count table.
+ *
+ * Removing a row is not editing history: it forgets the count, so the track
+ * leaves Most played until you listen to it again, and the site-wide play total
+ * drops by the plays it was carrying.
+ */
+export function forgetPlayCount(trackId: number): void {
+  const all = getPlayCounts();
+  delete all[String(trackId)];
+  try {
+    writeJSONStrict(PLAYS_KEY, all);
+  } catch {
+    /* ignore */
+  }
+  emitChange();
 }
 
 /** Every track you have ever played, most played first. */

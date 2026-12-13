@@ -3,6 +3,7 @@ import { useDocumentTitle, navigate } from '../lib/router';
 import { getSession, getPublicProfile } from '../lib/supabase';
 import { toast } from '../lib/toast';
 import { modBan, modUnban } from '../lib/jacosSongs';
+import { isSiteOwner } from '../lib/owner';
 
 /**
  * `/…/mod` — the moderation panel.
@@ -16,8 +17,15 @@ import { modBan, modUnban } from '../lib/jacosSongs';
  */
 export default function ModPanelPage({ username }: { username: string }) {
   useDocumentTitle(`${username} — mod`);
-  const session = getSession();
-  const isOwner = session?.user.username === 'buffer';
+  /**
+   * Owner-only, by the account's flag — so renaming the account does not lock
+   * the owner out of their own panel, and a new account taking the old name
+   * does not inherit it.
+   */
+  const [isOwner, setIsOwner] = useState(false);
+  useEffect(() => {
+    void isSiteOwner().then(setIsOwner);
+  }, []);
   const [target, setTarget] = useState<{ username: string; is_banned?: boolean } | null>(null);
   const [reason, setReason] = useState('');
   const [value, setValue] = useState('');

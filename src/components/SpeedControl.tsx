@@ -48,9 +48,10 @@ export default function SpeedControl({
     };
   }, [open]);
 
+  /** 0.25× to 3×. Anything typed outside that is clamped, not accepted. */
   const commit = (raw: string) => {
     const n = Number(raw.replace(',', '.'));
-    if (Number.isFinite(n)) setSpeed(n);
+    if (Number.isFinite(n)) setSpeed(Math.min(3, Math.max(0.25, n)));
   };
 
   return (
@@ -85,8 +86,8 @@ export default function SpeedControl({
             <input
               className="speed-slider"
               type="range"
-              min={0.1}
-              max={10}
+              min={0.25}
+              max={3}
               step={0.05}
               value={speed}
               onChange={(e) => setSpeed(Number(e.target.value))}

@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { getRecentlyPlayed, onLocalLibraryChange } from '../lib/localLibrary';
+import {
+  clearRecentlyPlayed,
+  getRecentlyPlayed,
+  onLocalLibraryChange,
+  removeRecentlyPlayed,
+} from '../lib/localLibrary';
 import { fmtTotalDuration } from '../lib/format';
 import { usePlayer } from '../state/PlayerContext';
 import { useDocumentTitle } from '../lib/router';
@@ -66,6 +71,23 @@ export default function RecentPage() {
             )}
           </button>
           <button className="btn btn-outline btn-sm" onClick={shuffleAll} disabled={recent.length === 0}>Shuffle</button>
+          {all.length > 0 && (
+            /*
+             * History is yours to prune. A row you remove comes back if you play
+             * it again; clearing empties the list without touching likes or
+             * playlists.
+             */
+            <button
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                if (!window.confirm('Clear your recently played list? Likes and playlists are not touched.')) return;
+                clearRecentlyPlayed();
+                toast('History cleared.');
+              }}
+            >
+              Clear history
+            </button>
+          )}
         </div>
       </header>
 
@@ -103,13 +125,24 @@ export default function RecentPage() {
       ) : (
         <div className="track-list">
           {recent.map((track, i) => (
-            <TrackRow
-              key={track.id}
-              track={track}
-              index={i}
-              queueTracks={recent}
-              source={{ type: 'tracks', id: 2_000_000_003, title: 'Recently played' }}
-            />
+            <div key={track.id} className="recent-row">
+              <TrackRow
+                track={track}
+                index={i}
+                queueTracks={recent}
+                source={{ type: 'tracks', id: 2_000_000_003, title: 'Recently played' }}
+              />
+              <button
+                className="recent-row-remove"
+                aria-label={`Remove ${track.title} from the history`}
+                title="Remove from the history"
+                onClick={() => removeRecentlyPlayed(track.id)}
+              >
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+                  <path d="M4 4l8 8M12 4l-8 8" />
+                </svg>
+              </button>
+            </div>
           ))}
         </div>
       )}

@@ -365,7 +365,7 @@ begin
     (select user_id from public.jacos_profiles where username = 'buffer'),
     'mod', 'New song waiting for review',
     v_name || ' uploaded “' || (p_upload->>'title') || '”',
-    p_upload->>'artwork_url', '/buffer/notifications', v_name);
+    p_upload->>'artwork_url', '/notifications', v_name);
 
   return jsonb_build_object('id', v_id, 'status', 'pending');
 end;
@@ -1305,3 +1305,315 @@ as $fn$
             and n.link = '/request/' || r.id::text))
 $fn$;
 grant execute on function public.jacos_my_notifications() to authenticated;
+
+/* ==========================================================================
+   0.8.0
+   -------------------------------------------------------------------------- */
+
+/*
+ * Identity.
+ *
+ *  - every account gets a JACo's ID: a prime number, minted once and never
+ *    reused, shown only in App settings;
+ *  - the owner is a flag on the profile, not a username, so renaming the account
+ *    does not hand the mod panel to whoever takes the old name;
+ *  - usernames are 3 to 20 characters and can be changed once every ten
+ *    minutes, with the old name freed immediately.
+ */
+alter table public.jacos_profiles add column if not exists jaco_id bigint unique;
+alter table public.jacos_profiles add column if not exists username_changed_at timestamptz;
+alter table public.jacos_profiles add column if not exists is_site_owner boolean not null default false;
+create sequence if not exists public.jacos_prime_seq start 1009 increment 1;
+
+create or replace function public.jacos_is_prime(n bigint)
+returns boolean language plpgsql immutable as $fn$
+declare i bigint;
+begin
+  if n is null or n < 2 then return false; end if;
+  if n < 4 then return true; end if;
+  if n % 2 = 0 then return false; end if;
+  i := 3;
+  while i * i <= n loop
+    if n % i = 0 then return false; end if;
+    i := i + 2;
+  end loop;
+  return true;
+end;
+$fn$;
+
+create or replace function public.jacos_next_prime()
+returns bigint language plpgsql as $fn$
+declare v bigint;
+begin
+  loop
+    v := nextval('public.jacos_prime_seq');
+    if public.jacos_is_prime(v) then return v; end if;
+  end loop;
+end;
+$fn$;
+
+alter table public.jacos_profiles alter column jaco_id set default public.jacos_next_prime();
+
+/* ownership by flag, everywhere the old code compared a username */
+create or replace function public.jacos_is_owner()
+returns boolean language sql stable security definer set search_path = public
+as $fn$
+  select exists (select 1 from public.jacos_profiles where user_id = auth.uid() and is_site_owner)
+$fn$;
+
+create or replace function public.jacos_me()
+returns jsonb language sql stable security definer set search_path = public
+as $fn$
+  select jsonb_build_object(
+           'username', p.username, 'display_name', p.display_name,
+           'jaco_id', p.jaco_id, 'is_site_owner', p.is_site_owner,
+           'username_changed_at', p.username_changed_at,
+           'can_change_username_in', coalesce(greatest(0, ceil(extract(epoch from (
+              coalesce(p.username_changed_at, to_timestamp(0)) + interval '10 minutes' - now())))::int, 0)))
+    from public.jacos_profiles p where p.user_id = auth.uid()
+$fn$;
+grant execute on function public.jacos_me() to authenticated;
+
+create or replace function public.jacos_change_username(p_username text)
+returns jsonb language plpgsql security definer set search_path = public
+as $fn$
+declare
+  v_uid uuid := auth.uid();
+  v_old text;
+  v_new text := lower(trim(p_username));
+  v_last timestamptz;
+  v_wait integer;
+begin
+  if v_uid is null then raise exception 'not signed in' using errcode = '42501'; end if;
+  select username, username_changed_at into v_old, v_last
+    from public.jacos_profiles where user_id = v_uid;
+  if v_old is null then raise exception 'no profile'; end if;
+  if v_new = v_old then return jsonb_build_object('ok', true, 'username', v_old); end if;
+
+  if v_last is not null and v_last > now() - interval '10 minutes' then
+    v_wait := ceil(extract(epoch from (v_last + interval '10 minutes' - now())))::int;
+    raise exception 'You can change your username again in % seconds.', v_wait using errcode = '22023';
+  end if;
+
+  if v_new !~ '^[a-z0-9][a-z0-9_]{1,19}$' then
+    raise exception 'Usernames are 3 to 20 characters: letters, digits and _ only.' using errcode = '22023';
+  end if;
+  if exists (select 1 from public.jacos_profiles where username = v_new and user_id <> v_uid) then
+    raise exception 'That username is taken.' using errcode = '23505';
+  end if;
+
+  update public.jacos_profiles
+     set username = v_new, username_changed_at = now(), updated_at = now()
+   where user_id = v_uid;
+
+  update public.jacos_uploads set username = v_new where user_id = v_uid;
+  update public.jacos_bans set value = v_new where kind = 'account' and value = v_old;
+
+  update public.jacos_notifications
+     set link = '/' || v_new || substr(link, length(v_old) + 2)
+   where link like '/' || v_old || '/%';
+
+  return jsonb_build_object('ok', true, 'username', v_new, 'previous', v_old);
+end;
+$fn$;
+grant execute on function public.jacos_change_username(text) to authenticated;
+
+create or replace function public.jacos_username_change_wait()
+returns integer language plpgsql stable security definer set search_path = public
+as $fn$
+declare
+  v_last timestamptz;
+  v_seconds integer;
+begin
+  select username_changed_at into v_last from public.jacos_profiles where user_id = auth.uid();
+  if v_last is null then return 0; end if;
+  v_seconds := ceil(extract(epoch from (v_last + interval '10 minutes' - now())))::int;
+  if v_seconds < 0 then return 0; end if;
+  return v_seconds;
+end;
+$fn$;
+grant execute on function public.jacos_username_change_wait() to authenticated;
+
+/* names are 3-20 characters of lowercase letters, digits and _ */
+create or replace function public.jacos_claim_username(p_username text)
+returns boolean language plpgsql security definer set search_path = public
+as $fn$
+declare
+  v_uid uuid := auth.uid();
+  v_name text := lower(trim(p_username));
+begin
+  if v_uid is null then raise exception 'not signed in' using errcode = '42501'; end if;
+  if v_name !~ '^[a-z0-9][a-z0-9_]{1,19}$' then
+    raise exception 'Usernames are 3 to 20 characters: letters, digits and _ only.' using errcode = '22023';
+  end if;
+  if exists (select 1 from public.jacos_profiles where username = v_name and user_id <> v_uid) then
+    raise exception 'That username is taken.' using errcode = '23505';
+  end if;
+
+  insert into public.jacos_profiles (user_id, username) values (v_uid, v_name)
+  on conflict (user_id) do update set username = v_name, updated_at = now();
+  insert into public.jacos_libraries (user_id) values (v_uid) on conflict (user_id) do nothing;
+  return true;
+end;
+$fn$;
+grant execute on function public.jacos_claim_username(text) to authenticated;
+
+/*
+ * Leaderboard: three boards, twenty places, one call. Private profiles are not
+ * ranked — somebody who hid their numbers should not have them compared.
+ */
+create or replace function public.jacos_leaderboard(p_limit integer default 20)
+returns jsonb language sql stable security definer set search_path = public
+as $fn$
+  with people as (
+    select p.user_id, p.username, p.display_name, p.plays, p.fame,
+           p.pfp_track->>'artwork_url' as avatar_url,
+           (select count(*) from public.jacos_hypes h where h.to_id = p.user_id) as hypes
+      from public.jacos_profiles p
+     where p.is_public and not p.is_banned
+  )
+  select jsonb_build_object(
+    'plays', coalesce((select jsonb_agg(jsonb_build_object(
+               'username', username, 'display_name', display_name, 'avatar_url', avatar_url,
+               'value', plays) order by plays desc, username asc)
+             from (select * from people where plays > 0 order by plays desc, username asc limit p_limit) x), '[]'::jsonb),
+    'fame', coalesce((select jsonb_agg(jsonb_build_object(
+               'username', username, 'display_name', display_name, 'avatar_url', avatar_url,
+               'value', fame) order by fame desc, username asc)
+             from (select * from people where fame > 0 order by fame desc, username asc limit p_limit) y), '[]'::jsonb),
+    'hypes', coalesce((select jsonb_agg(jsonb_build_object(
+               'username', username, 'display_name', display_name, 'avatar_url', avatar_url,
+               'value', hypes) order by hypes desc, username asc)
+             from (select * from people where hypes > 0 order by hypes desc, username asc limit p_limit) z), '[]'::jsonb))
+$fn$;
+grant execute on function public.jacos_leaderboard(integer) to anon, authenticated;
+
+/* Following: everyone a profile hyped. Hypes (the other side) is jacos_hypes_of. */
+create or replace function public.jacos_hype_people_of(p_username text, p_limit integer default 200)
+returns jsonb language sql stable security definer set search_path = public
+as $fn$
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'username', x.username, 'name', x.display_name,
+           'avatar_url', x.avatar_url, 'fame', x.fame, 'at', x.at)
+         order by x.at desc), '[]'::jsonb)
+    from (
+      select p.username, p.display_name, p.pfp_track->>'artwork_url' as avatar_url,
+             p.fame, h.created_at as at
+        from public.jacos_hypes h
+        join public.jacos_profiles p on p.user_id = h.to_id
+       where h.from_id = (select user_id from public.jacos_profiles where username = lower(p_username))
+       order by h.created_at desc
+       limit greatest(1, least(500, coalesce(p_limit, 200)))) x
+$fn$;
+grant execute on function public.jacos_hype_people_of(text, integer) to anon, authenticated;
+
+/*
+ * Uploads: the review notification and the review link belong to whoever holds
+ * the owner flag. Both used to be hard-wired to @buffer and to a /buffer/…
+ * URL, which broke the moment the owner renamed the account — and pointed a
+ * stranger who took the name at a notification that was not theirs.
+ */
+create or replace function public.jacos_submit_upload(p_upload jsonb, p_unblocks jsonb)
+returns jsonb language plpgsql security definer set search_path = public
+as $fn$
+declare
+  v_uid uuid := auth.uid();
+  v_name text;
+  v_owner uuid;
+  v_id uuid;
+  v_item jsonb;
+  v_link text;
+  v_req  public.jacos_unblock_requests;
+  v_key  text;
+begin
+  if v_uid is null then raise exception 'not signed in' using errcode = '42501'; end if;
+  select username into v_name from public.jacos_profiles where user_id = v_uid;
+  if v_name is null then raise exception 'no profile'; end if;
+  if jsonb_array_length(coalesce(p_unblocks, '[]'::jsonb)) > 3 then
+    raise exception 'An upload can unblock at most three songs.';
+  end if;
+
+  select user_id into v_owner from public.jacos_profiles where is_site_owner order by created_at limit 1;
+
+  insert into public.jacos_uploads (
+    user_id, username, title, slug, description, audio_path, audio_bytes,
+    duration_ms, mime, artwork_url
+  ) values (
+    v_uid, v_name,
+    left(coalesce(p_upload->>'title', ''), 120),
+    lower(p_upload->>'slug'),
+    left(coalesce(p_upload->>'description', ''), 600),
+    p_upload->>'audio_path',
+    coalesce((p_upload->>'audio_bytes')::bigint, 0),
+    coalesce((p_upload->>'duration_ms')::bigint, 0),
+    p_upload->>'mime',
+    p_upload->>'artwork_url'
+  ) returning id into v_id;
+
+  for v_item in select * from jsonb_array_elements(coalesce(p_unblocks, '[]'::jsonb))
+  loop
+    v_key := public.jacos_match_key(v_item->>'title', v_item->>'artist');
+    v_link := nullif(v_item->>'link', '');
+    if v_link is null then
+      v_link := '/soundcloud/' || coalesce(nullif(v_item->>'artist', ''), 'unknown') || '/' ||
+                regexp_replace(lower(coalesce(v_item->>'title', '')), '[^a-z0-9]+', '-', 'g');
+    end if;
+
+    insert into public.jacos_unblocks (upload_id, sc_track_id, sc_title, sc_artist, match_key, sc_link)
+    values (v_id,
+            nullif(v_item->>'sc_track_id', '')::bigint,
+            coalesce(v_item->>'title', ''),
+            v_item->>'artist',
+            v_key,
+            v_link);
+
+    if v_key is not null then
+      select r.* into v_req from public.jacos_unblock_requests r
+       where r.status = 'open'
+         and (r.link = v_link
+              or public.jacos_match_key(r.title, coalesce(r.artist, '')) = v_key)
+       order by r.created_at asc limit 1;
+      if v_req.id is not null then
+        update public.jacos_unblock_requests
+           set status = 'claimed', fulfilled_by = v_name, fulfilled_upload = v_id
+         where id = v_req.id;
+        perform public.jacos_notify(
+          v_req.requester, 'unblock_claimed',
+          'Someone is already on it',
+          v_name || ' sent an unblock of “' || v_req.title || '” — it goes live once the site owner accepts it.',
+          null, '/notifications', v_name);
+        perform public.jacos_ping('unblock_requests', jsonb_build_object('claimed', v_req.id));
+      elsif exists (
+        select 1 from public.jacos_unblock_requests r
+         where r.status in ('claimed', 'fulfilled')
+           and (r.link = v_link
+                or public.jacos_match_key(r.title, coalesce(r.artist, '')) = v_key)
+      ) then
+        perform public.jacos_notify(
+          v_uid, 'unblock_taken',
+          'Request already fulfilled',
+          'Somebody already sent an unblock for “' || coalesce(v_item->>'title', '') || '”. Yours will still be reviewed.',
+          null, '/songs', null);
+      end if;
+    end if;
+  end loop;
+
+  if v_owner is not null then
+    perform public.jacos_notify(
+      v_owner,
+      'mod', 'New song waiting for review',
+      v_name || ' uploaded “' || (p_upload->>'title') || '”'
+        || case when jsonb_array_length(coalesce(p_unblocks, '[]'::jsonb)) > 0
+                then ' as an unblock' else '' end,
+      p_upload->>'artwork_url', '/notifications', v_name);
+  end if;
+
+  perform public.jacos_ping('uploads', jsonb_build_object('id', v_id));
+  return jsonb_build_object('id', v_id, 'status', 'pending');
+end;
+$fn$;
+
+/* the table constraint enforces the same shape as the functions above */
+alter table public.jacos_profiles drop constraint if exists jacos_profiles_username_shape;
+alter table public.jacos_profiles add constraint jacos_profiles_username_shape
+  check (username ~ '^[a-z0-9][a-z0-9_]{1,19}$');
