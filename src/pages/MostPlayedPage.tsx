@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { forgetPlayCount, getMostPlayed, onLocalLibraryChange, totalQualifiedPlays } from '../lib/localLibrary';
 import { toast } from '../lib/toast';
+import { forgetRemotePlay } from '../lib/supabase';
 import { usePlayer } from '../state/PlayerContext';
 import { navigate, useDocumentTitle } from '../lib/router';
 import { currentUsername } from '../lib/account';
@@ -115,7 +116,18 @@ export default function MostPlayedPage({ username }: { username?: string }) {
                 aria-label={`Remove ${row.track.title} from most played`}
                 title="Forget these plays"
                 onClick={() => {
+                  // ask first: this also drops the count on the public profile
+                  if (
+                    !window.confirm(
+                      `Remove “${row.track.title}” from Most played?\n\nIts ${row.count} play${row.count === 1 ? '' : 's'} come off your profile too. It comes back if you listen to it again.`,
+                    )
+                  )
+                    return;
                   forgetPlayCount(row.track.id);
+                  // the profile reads the server's counter, so remove it there
+                  // as well — otherwise the song stays on the page you were
+                  // just looking at, which is what "it was not removed" was
+                  void forgetRemotePlay(row.track.id);
                   toast('Removed — it comes back if you listen to it again.');
                 }}
               >

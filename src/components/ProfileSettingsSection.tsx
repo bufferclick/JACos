@@ -27,6 +27,22 @@ export default function ProfileSettingsSection() {
   const [theme, setTheme] = useState<ProfileTheme>('default');
   const [customHex, setCustomHex] = useState('#7c5cff');
   const [themeBusy, setThemeBusy] = useState(false);
+  /**
+   * What this profile shows and what it keeps to itself.
+   *
+   * Written the moment a switch moves — the same rule as the edit panel on the
+   * profile itself: a switch that needs a Save button is a switch people forget
+   * to press. `hypes` and `hypes_of` are deliberately absent: who you hype and
+   * who hypes you is the public record of the site, and it is not offered here
+   * because it cannot be hidden.
+   */
+  const [shows, setShows] = useState({
+    plays: true,
+    likes: true,
+    playlists: true,
+    fame: true,
+    songs: true,
+  });
 
   useEffect(() => {
     let alive = true;
@@ -41,6 +57,13 @@ export default function ProfileSettingsSection() {
         setBio(profile?.bio ?? '');
         setIsPublic(profile?.is_public ?? true);
         setPfp(profile?.pfp_track ? { title: profile.pfp_track.title, artwork_url: profile.pfp_track.artwork_url } : null);
+        setShows({
+          plays: !profile?.hide_plays,
+          likes: !profile?.hide_likes,
+          playlists: !profile?.hide_playlists,
+          fame: !profile?.hide_fame,
+          songs: !profile?.hide_songs,
+        });
         setTheme(isProfileTheme(profile?.theme) ? profile.theme : 'default');
         if (profile?.theme_custom) setCustomHex(profile.theme_custom);
       })
@@ -82,6 +105,26 @@ export default function ProfileSettingsSection() {
     } finally {
       setThemeBusy(false);
     }
+  };
+
+
+  /** Flip one section and write it immediately. */
+  const setShowsOne = (key: keyof typeof shows, value: boolean) => {
+    setShows((prev) => ({ ...prev, [key]: value }));
+    void updateProfile({ [`hide_${key}`]: !value })
+      .then(() => toast(value ? `${LABELS[key]} shown.` : `${LABELS[key]} hidden — only you see it.`))
+      .catch(() => {
+        setShows((prev) => ({ ...prev, [key]: !value }));
+        toast('Could not save that. Try again.');
+      });
+  };
+
+  const LABELS = {
+    plays: 'Plays',
+    likes: 'Likes',
+    playlists: 'Playlists',
+    fame: 'Fame',
+    songs: 'Songs',
   };
 
   const save = async () => {
@@ -314,6 +357,51 @@ export default function ProfileSettingsSection() {
           )}
         </div>
       )}
+
+      {/* ---- what this profile shows ------------------------------------- */}
+      <span className="field-label">What your profile shows</span>
+      <p className="modal-help">
+        Switch something off and it disappears for everyone but you — the number, the list and the section.
+        Nothing is deleted. Hypes and Following are not on the list on purpose: who hyped you and who you hyped
+        is the public record of the site, so it always shows.
+      </p>
+      <div className="privacy-list">
+        {(
+          [
+            ['plays', 'Plays', 'Your play count and the four tracks you played most.'],
+            ['likes', 'Likes', 'The songs you have liked, and the count.'],
+            ['playlists', 'Playlists', 'The playlists on your page. Public links still work.'],
+            ['fame', 'Fame', 'Fame earned from uploads, and its history.'],
+            ['songs', 'Songs', 'The songs you have uploaded to JACo’s.'],
+          ] as const
+        ).map(([key, label, blurb]) => (
+          <label key={key} className="privacy-row">
+            <input
+              type="checkbox"
+              checked={shows[key]}
+              disabled={loading}
+              onChange={(e) => setShowsOne(key, e.target.checked)}
+            />
+            <span>
+              <strong>{label}</strong>
+              <small>{blurb}</small>
+            </span>
+          </label>
+        ))}
+        {/* always on, and said so rather than left as a gap */}
+        <div className="privacy-row is-locked" aria-disabled="true">
+          <span className="privacy-lock" aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.6">
+              <rect x="3.4" y="7" width="9.2" height="6.4" rx="1.4" />
+              <path d="M5.6 7V5.2a2.4 2.4 0 0 1 4.8 0V7" strokeLinecap="round" />
+            </svg>
+          </span>
+          <span>
+            <strong>Hypes and Following</strong>
+            <small>Always public. It is how the site knows who wants to hear what.</small>
+          </span>
+        </div>
+      </div>
 
       <div className="account-visibility">
         <label className="switch">

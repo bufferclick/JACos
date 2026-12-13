@@ -10,6 +10,7 @@ import { usePlayer } from '../state/PlayerContext';
 import { useDocumentTitle } from '../lib/router';
 import TrackRow from '../components/TrackRow';
 import { toast } from '../lib/toast';
+import { clearRemotePlays } from '../lib/supabase';
 
 /**
  * Every track you have played, newest first.
@@ -82,6 +83,8 @@ export default function RecentPage() {
               onClick={() => {
                 if (!window.confirm('Clear your recently played list? Likes and playlists are not touched.')) return;
                 clearRecentlyPlayed();
+                // the profile's play counter follows: clearing history clears it
+                void clearRemotePlays();
                 toast('History cleared.');
               }}
             >
@@ -136,7 +139,12 @@ export default function RecentPage() {
                 className="recent-row-remove"
                 aria-label={`Remove ${track.title} from the history`}
                 title="Remove from the history"
-                onClick={() => removeRecentlyPlayed(track.id)}
+                onClick={() => {
+                  // a × is one tap away from the thumb; ask before it acts
+                  if (!window.confirm(`Remove “${track.title}” from Recently played?`)) return;
+                  removeRecentlyPlayed(track.id);
+                  toast('Removed from Recently played.');
+                }}
               >
                 <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
                   <path d="M4 4l8 8M12 4l-8 8" />

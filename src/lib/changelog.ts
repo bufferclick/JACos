@@ -27,6 +27,25 @@ export interface ReleaseNote {
 
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '0.9.0',
+    date: '2026-12-13',
+    headline: 'Choose what your profile shows, a second account with the owner powers, and a removal that really removes.',
+    items: [
+      'Profile settings now has What your profile shows: Plays, Likes, Playlists, Fame and Songs, each on or off. Off means it disappears for everybody but you — the number, the list and the section. Nothing is deleted.',
+      'The same switches are on your profile, under Edit profile.',
+      'Hypes and Following are not on that list, on purpose and by design: who hyped you and who you hyped is the public record of the site. It always shows, and the settings say so rather than leaving a gap.',
+      '@pc (JACo\'s ID 1031) is now an owner account with the same powers as @buffer — the mod panel, the review queue and the wipe — and carries the badge Buffer\'s Personal Account instead of Site Owner.',
+      'Accounts can carry a named badge now. The badge is a label; the powers are the flag. They are separate, so a personal account does not get introduced to visitors as *the* site owner.',
+      'Removing a song from Most played asks "are you sure?" first — and it now genuinely removes it. The play counter lived in two places (this browser and the server) and only the browser was being cleared, so the profile kept the song. Both are cleared now, and the count comes off the profile total too.',
+      'Clear history clears the profile counter as well.',
+      'Leaderboard is out of the sidebar and out of the Library shortcuts. It is on the home page and at /leaderboard, which is enough.',
+    ],
+    fixes: [
+      'Signing in as a two-character name (@pc) worked and then said "That username is too short — try another." The three-character rule is a signup rule, and it was being applied to a sign-in that had already succeeded. Sign-in no longer applies it.',
+      'The account switcher kept saying @pc\'s sign-in had expired: switching now adopts the refresh token again, and a failed switch is explained instead of repeated.',
+    ],
+  },
+  {
     version: '0.8.1',
     date: '2026-12-13',
     headline: 'An update that reaches the tab you already have open, and a real phone pass on everything v0.8.0 added.',

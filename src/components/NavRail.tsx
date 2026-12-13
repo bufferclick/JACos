@@ -89,14 +89,9 @@ export default function NavRail() {
           </svg>
           <span>Recently played</span>
         </a>
-        {/* Hyped lives on every profile now (the Following number), so the rail
-            is not the only way to reach it. The leaderboard takes the slot. */}
-        <a className={`rail-link rail-link-sm${route.name === 'leaderboard' ? ' is-active' : ''}`} href="/leaderboard">
-          <svg width={18} height={18} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M3 17V9M10 17V3M17 17v-6" />
-          </svg>
-          <span>Leaderboard</span>
-        </a>
+        {/* No Leaderboard entry: it is on the home page and at /leaderboard,
+            and the rail is the sidebar. Asking for it twice was one link too
+            many in the place that is meant to be a list of your own things. */}
         <a className={`rail-link rail-link-sm${route.name === 'mostplayed' ? ' is-active' : ''}`} href={me ? `/${encodeURIComponent(me)}/most-played` : '/most-played'}>
           <svg width={18} height={18} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M3 14.5V9.2M7.6 14.5V5.4M12.2 14.5v-3.6M16.8 14.5V7" />

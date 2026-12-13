@@ -72,7 +72,7 @@ export default function AccountPage({ username }: { username: string }) {
   const [bio, setBio] = useState('');
   const [isPublic, setIsPublic] = useState(true);
   /** per-section privacy, saved the moment it is toggled */
-  const [privacy, setPrivacy] = useState({ plays: false, likes: false, playlists: false, fame: false });
+  const [privacy, setPrivacy] = useState({ plays: false, likes: false, playlists: false, fame: false, songs: false });
   const [savingProfile, setSavingProfile] = useState(false);
   /** a playlist with the same name, offered as a link — never auto-redirected to */
   const [sameName, setSameName] = useState<{ kind: 'local' | 'public'; slug: string } | null>(null);
@@ -114,6 +114,7 @@ export default function AccountPage({ username }: { username: string }) {
         likes: !!p.hide_likes,
         playlists: !!p.hide_playlists,
         fame: !!p.hide_fame,
+        songs: !!p.hide_songs,
       });
       setState('ready');
       // the library is only readable for your own account (RLS)
@@ -292,7 +293,7 @@ export default function AccountPage({ username }: { username: string }) {
     setProfile((p) => (p ? { ...p, is_public: next } : p));
     void saveNow({ is_public: next });
   };
-  const togglePrivacy = (key: 'plays' | 'likes' | 'playlists' | 'fame', next: boolean) => {
+  const togglePrivacy = (key: 'plays' | 'likes' | 'playlists' | 'fame' | 'songs', next: boolean) => {
     const updated = { ...privacy, [key]: next };
     setPrivacy(updated);
     // a hidden section shows as hidden for this visitor too, at once
@@ -304,6 +305,8 @@ export default function AccountPage({ username }: { username: string }) {
             hide_likes: updated.likes,
             hide_playlists: updated.playlists,
             hide_fame: updated.fame,
+            hide_songs: updated.songs,
+            song_count: updated.songs ? 0 : p.song_count,
             plays: updated.plays ? 0 : p.plays,
             track_count: updated.likes ? 0 : p.track_count,
             playlist_count: updated.playlists ? 0 : p.playlist_count,
@@ -317,6 +320,7 @@ export default function AccountPage({ username }: { username: string }) {
       hide_likes: updated.likes,
       hide_playlists: updated.playlists,
       hide_fame: updated.fame,
+      hide_songs: updated.songs,
     });
   };
 
@@ -414,7 +418,10 @@ export default function AccountPage({ username }: { username: string }) {
         <div className="account-info">
           <h1 className="account-name">
             {title}
+            {/* a named badge ("Buffer's Personal Account") outranks the generic
+                one; an account with both shows both, owner label first */}
             {profile.is_site_owner && <OwnerBadge />}
+            {profile.badge && <OwnerBadge label={profile.badge} />}
           </h1>
           <p className="account-handle">
             <span>@{profile.username}</span>
@@ -592,7 +599,8 @@ export default function AccountPage({ username }: { username: string }) {
 
           <h3 className="edit-sub">Who can see what</h3>
           <p className="edit-note">
-            Your songs are always public — they are what people come here for. Everything else is your choice.
+            Switch anything off and it disappears for everyone but you. Hypes and Following are the exception —
+            they are the public record of who wants to hear what, so they always show.
           </p>
 
           <label className="account-visibility">
@@ -609,6 +617,7 @@ export default function AccountPage({ username }: { username: string }) {
               ['likes', 'Likes', 'How many tracks you have liked.'],
               ['playlists', 'Playlists', 'How many playlists you have made.'],
               ['fame', 'Fame', 'Your fame total and the history behind it.'],
+              ['songs', 'Songs', 'The songs you have uploaded to JACo’s.'],
             ] as const).map(([key, label, note]) => (
               <label key={key} className="privacy-row">
                 <input
@@ -623,6 +632,19 @@ export default function AccountPage({ username }: { username: string }) {
                 </span>
               </label>
             ))}
+            {/* not switchable, and said so instead of left as a silent gap */}
+            <div className="privacy-row is-locked" aria-disabled="true">
+              <span className="privacy-lock" aria-hidden="true">
+                <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.6">
+                  <rect x="3.4" y="7" width="9.2" height="6.4" rx="1.4" />
+                  <path d="M5.6 7V5.2a2.4 2.4 0 0 1 4.8 0V7" strokeLinecap="round" />
+                </svg>
+              </span>
+              <span>
+                <strong>Hypes and Following</strong>
+                <small>Always public — who hyped you, and who you hyped.</small>
+              </span>
+            </div>
           </div>
 
           <div className="edit-actions">
@@ -803,7 +825,16 @@ export default function AccountPage({ username }: { username: string }) {
         </section>
       ) : (
         <section className="account-section" id="account-songs">
-          <SongsSection key={profile.username} songs={songs} username={profile.username} isMe={false} />
+          {/* the Songs switch in Profile settings decides this half too: hiding
+              the shelf must not leave the songs listed underneath it */}
+          {profile.hide_songs ? (
+            <div className="empty-panel">
+              <h2>Songs kept private</h2>
+              <p>{title} does not share the songs they have uploaded.</p>
+            </div>
+          ) : (
+            <SongsSection key={profile.username} songs={songs} username={profile.username} isMe={false} />
+          )}
           <div className="empty-panel">
             <h2>{profile.track_count} like{profile.track_count === 1 ? '' : 's'} · {profile.playlist_count} playlist{profile.playlist_count === 1 ? '' : 's'}</h2>
             <p>{title} keeps their library private — the songs above are what they share.</p>

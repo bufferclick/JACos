@@ -8253,3 +8253,39 @@ html[data-booting] #root {
   .playerbar { bottom: calc(58px + env(safe-area-inset-bottom)); }
   .playerbar.is-mini { bottom: calc(58px + env(safe-area-inset-bottom)); }
 }
+
+/* ==========================================================================
+   0.9.0
+   ========================================================================== */
+
+/* the personal-account label beside a named badge in the account menu */
+.account-menu-owner {
+  font-size: 9.5px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--text-faint); padding: 1px 5px; border-radius: 999px; background: var(--panel-grey);
+}
+
+/* a named badge can be longer than "Site Owner" — let it wrap, never clip */
+.owner-badge { max-width: 100%; }
+.account-name .owner-badge { font-size: 10.5px; }
+
+/* ---- the privacy list in Profile settings ------------------------------ */
+.privacy-row { align-items: flex-start; }
+.privacy-row.is-locked {
+  cursor: default;
+  opacity: .75;
+  padding-left: 2px;
+}
+.privacy-lock {
+  flex: 0 0 auto;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 16px; height: 16px; margin-top: 1px;
+  color: var(--text-faint);
+}
+.privacy-row.is-locked strong { font-size: 13px; font-weight: 700; }
+.privacy-row.is-locked small { display: block; font-size: 11.5px; color: var(--text-secondary); line-height: 1.45; }
+
+@media (max-width: 760px) {
+  .privacy-row { padding: 10px 0; gap: 12px; }
+  .privacy-row input { width: 20px; height: 20px; margin-top: 0; }
+  .account-menu-owner { display: none; }
+}

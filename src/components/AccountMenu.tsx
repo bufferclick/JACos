@@ -63,6 +63,8 @@ export default function AccountMenu() {
 
   if (!name || !isSignedIn()) return null;
   const owner = !!me?.is_site_owner;
+  /** the label this account carries, if the owner gave it one */
+  const badge = me?.badge ?? null;
 
   /** the circle: the chosen picture, or the first letter */
   const portrait = (px: number) =>
@@ -104,7 +106,8 @@ export default function AccountMenu() {
             <span className="account-menu-who">
               <span className="account-menu-name">
                 {displayName}
-                {owner && <OwnerBadge />}
+                {owner && <OwnerBadge label={badge} />}
+                {owner && badge && <span className="account-menu-owner">Site Owner</span>}
               </span>
               <span className="account-menu-handle">@{name}</span>
             </span>

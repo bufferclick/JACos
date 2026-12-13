@@ -81,6 +81,13 @@ export default function SignInSheet() {
 
   if (!open) return null;
 
+  /*
+   * The three-character rule is a *signup* rule. Applying it to sign-in locked
+   * out every two-character name that had already been created (`pc`, or one
+   * made with the hidden `%%xx%%` form): the password was accepted, and then the
+   * form said the username was too short. Signing in only needs a name and a
+   * password.
+   */
   const problem = mode === 'signup' ? usernameProblem(username) : null;
   const passwordProblem = password.length > 0 && password.length < 6 ? 'At least 6 characters.' : null;
   const confirmProblem = mode === 'signup' && confirm.length > 0 && confirm !== password ? 'Passwords don’t match.' : null;
@@ -204,7 +211,9 @@ export default function SignInSheet() {
                           setMode('signin');
                           setUsername(acct.username);
                           setPassword('');
-                          setError(`@${acct.username}'s saved sign-in has expired — enter the password once.`);
+                          setError(
+                            `@${acct.username}'s saved sign-in has expired — enter the password once and it will stick.`,
+                          );
                         }
                       }}
                     >
