@@ -15,12 +15,15 @@ import UnblockedSheet from '../components/UnblockedSheet';
 import {
   deleteMySong,
   getHypes,
+  getFame,
   getMyHypes,
   getSongsBy,
   hypeProfile,
   onSocialChange,
   songToTrack,
+  toggleSongLike,
   unhypeProfile,
+  type FameEntry,
   type HypeRow,
   type JacosSong,
 } from '../lib/jacosSongs';
@@ -47,6 +50,8 @@ export default function AccountPage({ username }: { username: string }) {
   const [tab, setTab] = useState<'likes' | 'playlists' | 'songs'>('songs');
   const [songs, setSongs] = useState<JacosSong[]>([]);
   const [hyped, setHyped] = useState(false);
+  const [fameOpen, setFameOpen] = useState(false);
+  const [fameRows, setFameRows] = useState<FameEntry[] | null>(null);
   const [hypesOpen, setHypesOpen] = useState(false);
   const [hypePeople, setHypePeople] = useState<HypeRow[] | null>(null);
   const [hypeBusy, setHypeBusy] = useState(false);
@@ -147,6 +152,19 @@ export default function AccountPage({ username }: { username: string }) {
     };
   }, [hypesOpen, profile?.username, liveTick]);
 
+  /** Fame is a history, not a mystery number: open it and read every award. */
+  useEffect(() => {
+    if (!fameOpen || !profile) return;
+    let alive = true;
+    setFameRows(null);
+    void getFame(profile.username).then((rows) => {
+      if (alive) setFameRows(rows);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [fameOpen, profile?.username, liveTick]);
+
   /**
    * Wear this profile's colours — and only on this page.
    *
@@ -157,9 +175,23 @@ export default function AccountPage({ username }: { username: string }) {
    */
   useEffect(() => {
     const theme = profile?.theme;
-    applyProfileTheme(isProfileTheme(theme) ? theme : null);
-    return () => applyProfileTheme(null);
-  }, [profile?.theme, profile?.username]);
+    const custom = profile?.theme_custom ?? null;
+    if (isProfileTheme(theme)) {
+      applyProfileTheme(theme, custom);
+      return () => applyProfileTheme(null);
+    }
+    // the row has not arrived yet (or has no theme): fall back to asking, so a
+    // stored custom colour is still worn even if the profile payload is thin
+    let alive = true;
+    void getPublicProfile(username).then((p) => {
+      if (!alive || !p) return;
+      if (isProfileTheme(p.theme)) applyProfileTheme(p.theme, p.theme_custom ?? null);
+    });
+    return () => {
+      alive = false;
+      applyProfileTheme(null);
+    };
+  }, [profile?.theme, profile?.theme_custom, profile?.username, username]);
 
   const topTracks = useMemo(() => (profile?.top_tracks ?? []).slice(0, 4), [profile]);
   const plays = profile?.plays ?? 0;
@@ -401,9 +433,18 @@ export default function AccountPage({ username }: { username: string }) {
               const rank = typeof t.plays === 'number' ? t.plays : 0;
               // Pressing a song opens its page (the user asked for exactly that);
               // the little play badge plays it without leaving the profile.
-              const href = t.permalink_url
-                ? `/soundcloud/${encodeURIComponent(t.permalink_url.split('/')[3] ?? String(t.id))}/${encodeURIComponent(t.permalink_url.split('/')[4] ?? String(t.id))}`
-                : undefined;
+              // A JACO'S SONG IS NOT A SOUNDCLOUD SONG. `songToTrack` sets
+              // `permalink_url` to `/<user>/<slug>`, which the old code read as
+              // soundcloud.com/<user>/<slug> and sent you to
+              // /soundcloud/-9261700198/-9261700198 — a page that cannot exist.
+              const jacosSlug = (t as unknown as { jacos_slug?: string }).jacos_slug
+                ?? (t.username ? String(t.id) : undefined);
+              const isJacosCard = typeof t.id === 'number' && t.id < 0;
+              const href = isJacosCard && t.username
+                ? `/${encodeURIComponent(t.username)}/${encodeURIComponent(jacosSlug ?? '')}`
+                : t.permalink_url
+                  ? `/soundcloud/${encodeURIComponent(t.permalink_url.split('/')[3] ?? String(t.id))}/${encodeURIComponent(t.permalink_url.split('/')[4] ?? String(t.id))}`
+                  : undefined;
               return (
                 <a
                   key={`${t.id}-${i}`}
@@ -577,6 +618,49 @@ export default function AccountPage({ username }: { username: string }) {
           </div>
         </div>
       )}
+      {fameOpen && (
+        <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && setFameOpen(false)}>
+          <div className="modal modal-sm" role="dialog" aria-modal="true" aria-label={`Fame earned by ${profile.username}`}>
+            <div className="modal-body">
+              <div className="dl-head">
+                <div>
+                  <h2 className="dl-title">Fame</h2>
+                  <p className="dl-copy">
+                    {fmtFullCount(profile.fame ?? 0)} fame — every award, newest first.
+                  </p>
+                </div>
+                <button className="icon-btn" onClick={() => setFameOpen(false)} aria-label="Close">
+                  <svg width="16" height="16" viewBox="0 0 18 18" fill="none">
+                    <path d="M4 4l10 10M14 4L4 14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                  </svg>
+                </button>
+              </div>
+              {fameRows === null ? (
+                <p className="unblocked-note">Looking…</p>
+              ) : fameRows.length === 0 ? (
+                <p className="unblocked-note">
+                  No fame yet. An accepted song is +1; an accepted unblock is +1 and +10.
+                </p>
+              ) : (
+                <ul className="fame-list">
+                  {fameRows.map((row, i) => (
+                    <li key={`${row.at}-${i}`}>
+                      <span className={`fame-amount${row.amount >= 10 ? ' is-big' : ''}`}>+{row.amount}</span>
+                      <span className="fame-reason">
+                        {fameReasonText(row.reason)}
+                        {row.detail && <small>{row.detail}</small>}
+                      </span>
+                      <time dateTime={row.at} title={new Date(row.at).toLocaleString()}>
+                        {relativeDay(row.at)}
+                      </time>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 
@@ -610,6 +694,24 @@ function SongsSection({
   onDeleted?: (id: string) => void;
 }) {
   const { playQueue, current, status, toggle } = usePlayer();
+  const me = currentUsername();
+  /** the public like tally per song, kept in step with every press */
+  const [likes, setLikes] = useState<Record<string, number>>(() =>
+    Object.fromEntries(songs.map((s) => [s.id, typeof s.likes === 'number' ? s.likes : 0])),
+  );
+
+  const likeSong = async (song: JacosSong) => {
+    if (!me) {
+      toast('Sign in to like a song.');
+      return;
+    }
+    const res = await toggleSongLike(song.username, song.slug);
+    if (!res) {
+      toast('Could not save that like.');
+      return;
+    }
+    setLikes((prev) => ({ ...prev, [song.id]: res.likes }));
+  };
 
   if (songs.length === 0) {
     return (
@@ -666,8 +768,18 @@ function SongsSection({
                 <span className="jacos-song-sub">
                   {fmtDuration(song.duration_ms)}
                   {typeof song.plays === 'number' ? ` · ${fmtFullCount(song.plays)} plays` : ''}
+                  {song.is_unblock && <span className="jacos-song-badge">unblock</span>}
                 </span>
               </span>
+              <button
+                type="button"
+                className="jacos-song-like"
+                onClick={() => void likeSong(song)}
+                title={me ? 'Like this song' : 'Sign in to like it'}
+                aria-label={`Like ${song.title} — ${likes[song.id] ?? 0} likes`}
+              >
+                ♥ {likes[song.id] ?? 0}
+              </button>
               <a className="jacos-song-url" href={`/${encodeURIComponent(song.username)}/${encodeURIComponent(song.slug)}`} title="Open this song's page">
                 /{song.username}/{song.slug}
               </a>
@@ -735,4 +847,26 @@ function CardUnblocks({ track }: { track: { id: number | string; title: string; 
       )}
     </>
   );
+}
+
+/** How a fame award reads to a person, not a database. */
+function fameReasonText(reason: string): string {
+  switch (reason) {
+    case 'unblock':
+      return 'Uploaded an unblock of a blocked song';
+    case 'song':
+      return 'Uploaded an accepted song to JACo’s';
+    default:
+      return reason.replace(/_/g, ' ');
+  }
+}
+
+function relativeDay(iso: string): string {
+  const then = new Date(iso).getTime();
+  if (!Number.isFinite(then)) return '';
+  const days = Math.floor((Date.now() - then) / 86_400_000);
+  if (days <= 0) return 'today';
+  if (days === 1) return 'yesterday';
+  if (days < 30) return `${days} days ago`;
+  return new Date(iso).toLocaleDateString();
 }

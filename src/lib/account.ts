@@ -244,12 +244,15 @@ export function stopLibrarySync(): void {
  */
 export function recordPlayForAccount(track: SCTrack): void {
   if (!isSignedIn() || !track || typeof track.id !== 'number') return;
+  const jacos = track as SCTrack & { jacos?: boolean; jacos_slug?: string };
   void recordRemotePlay({
     id: track.id,
     title: track.title,
     artwork_url: track.artwork_url,
     username: track.user?.username,
     permalink_url: track.permalink_url ?? undefined,
+    // so the profile's cards can link back to /<user>/<song>
+    jacos_slug: jacos.jacos ? jacos.jacos_slug ?? null : null,
   });
 }
 

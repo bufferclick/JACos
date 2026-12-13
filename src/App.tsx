@@ -1,18 +1,20 @@
-import { PlayerProvider } from './state/PlayerContext';
+import { PlayerProvider, usePlayer } from './state/PlayerContext';
 import { useRoute } from './lib/router';
 import TopNav, { GITHUB_URL } from './components/TopNav';
 import PlayerBar from './components/PlayerBar';
+import BlockedPrompt from './components/BlockedPrompt';
 import Toasts from './components/Toasts';
 import Logo from './components/Logo';
 import GitHubMark from './components/GitHubMark';
 import { appVersion, buildTitle } from './lib/buildInfo';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import Home from './pages/Home';
 import UserPage from './pages/UserPage';
 import PlaylistPage from './pages/PlaylistPage';
 import NotFound from './pages/NotFound';
 import ResolvePage from './pages/ResolvePage';
 import SearchPage from './pages/SearchPage';
+import SongsPage from './pages/SongsPage';
 import LikesPage from './pages/LikesPage';
 import PlaylistsPage from './pages/PlaylistsPage';
 import LocalPlaylistPage from './pages/LocalPlaylistPage';
@@ -75,6 +77,8 @@ function RouteSwitch({ route }: { route: ReturnType<typeof useRoute> }) {
       return <PlaylistPage key={route.id} id={route.id} />;
     case 'resolve':
       return <ResolvePage key={route.scPath} scPath={route.scPath} />;
+    case 'allsongs':
+      return <SongsPage />;
     case 'search':
       return <SearchPage key={route.q} q={route.q} />;
     case 'library':
@@ -148,6 +152,23 @@ function Footer() {
   );
 }
 
+/**
+ * A song that will not play *and* has no uploaded copy is not a dead end:
+ * the whole app offers to ask for an unblock, wherever the press came from.
+ * A copy existing means the player switches to it silently, so this only ever
+ * appears when asking is the only thing left to do.
+ */
+function BlockedWatcher() {
+  const { failedTrack } = usePlayer();
+  const route = useRoute();
+  const [dismissed, setDismissed] = useState<number | null>(null);
+  if (!failedTrack || failedTrack.jacos) return null;
+  // the track page states it inline, with the same one-press offer
+  if (route.name === 'track' || route.name === 'jacosSong') return null;
+  if (dismissed === failedTrack.id) return null;
+  return <BlockedPrompt track={failedTrack} onClose={() => setDismissed(failedTrack.id)} />;
+}
+
 export default function App() {
   useEffect(() => {
     void migrateLegacyLikes();
@@ -170,6 +191,7 @@ export default function App() {
         <SignInSheet />
         <ProfileSheet />
         <GuestPrompt />
+        <BlockedWatcher />
       </PlayerProvider>
     </AppErrorBoundary>
   );

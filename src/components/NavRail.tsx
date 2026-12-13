@@ -55,6 +55,14 @@ export default function NavRail() {
           <SearchIcon />
           <span>Search</span>
         </a>
+        <a className={`rail-link${route.name === 'allsongs' ? ' is-active' : ''}`} href="/songs" aria-current={route.name === 'allsongs' ? 'page' : undefined}>
+          <svg width={18} height={18} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M8 14.6V5.8l7-1.4v8.6" />
+            <ellipse cx="6.2" cy="14.8" rx="1.9" ry="1.6" />
+            <ellipse cx="13.2" cy="13.4" rx="1.9" ry="1.6" />
+          </svg>
+          <span>JACo&rsquo;s songs</span>
+        </a>
         <a className={`rail-link${onLibrary ? ' is-active' : ''}`} href="/library" aria-current={onLibrary ? 'page' : undefined}>
           <LibraryIcon />
           <span>Library</span>

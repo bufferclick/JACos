@@ -4,7 +4,7 @@ import { getLikedTracks } from '../lib/localLibrary';
 import { artwork, searchTracks, type SCTrack } from '../lib/soundcloud';
 import { toast } from '../lib/toast';
 import { getSession } from '../lib/supabase';
-import { uploadSong } from '../lib/jacosSongs';
+import { soundcloudPageFor, uploadSong } from '../lib/jacosSongs';
 import { SLUG_RE, slugProblem } from '../lib/publicPlaylists';
 import { currentUsername } from '../lib/account';
 
@@ -47,10 +47,10 @@ export default function UploadPage() {
   // Arriving from a blocked track's menu ("Unblock the song…"): start in unblock
   // mode with that song already chosen.
   useEffect(() => {
-    let target: { id: number; title: string; artist: string } | null = null;
+    let target: { id: number; title: string; artist: string; link?: string; slug?: string } | null = null;
     try {
       const raw = sessionStorage.getItem('jacos:unblock-target');
-      if (raw) target = JSON.parse(raw) as { id: number; title: string; artist: string };
+      if (raw) target = JSON.parse(raw) as { id: number; title: string; artist: string; link?: string; slug?: string };
     } catch {
       target = null;
     }
@@ -64,7 +64,10 @@ export default function UploadPage() {
         duration: 0,
         artwork_url: null,
         user: { id: 0, username: target.artist, permalink: target.artist, permalink_url: '', avatar_url: null },
-      },
+        // the exact page being replaced, carried over from the track's menu so
+        // the request names it instead of a guessed slug
+        unblock_link: target.link,
+      } as SCTrack & { unblock_link?: string },
     ]);
     try {
       sessionStorage.removeItem('jacos:unblock-target');
@@ -182,6 +185,9 @@ export default function UploadPage() {
               sc_track_id: t.id,
               title: t.title,
               artist: t.user?.username ?? '',
+              // the exact page this stands in for, so the owner can verify it
+              // and the notification can name it without linking there
+              link: (t as SCTrack & { unblock_link?: string }).unblock_link ?? soundcloudPageFor(t),
             }))
         : [],
       (fraction) => setProgress(fraction),

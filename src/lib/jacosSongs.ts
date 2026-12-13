@@ -39,8 +39,19 @@ export interface JacosSong {
   created_at?: string;
   /** only on the owner's queue */
   status?: 'pending' | 'approved' | 'denied';
+  /** everybody's likes on this song */
+  likes?: number;
+  /** true when this upload stands in for a song SoundCloud blocks */
+  is_unblock?: boolean;
   review_note?: string | null;
-  unblocks?: { sc_track_id: number | null; title: string; artist: string | null }[];
+  unblocks?: {
+    sc_track_id: number | null;
+    title: string;
+    artist: string | null;
+    /** the blocked page itself: /soundcloud/<artist>/<song> */
+    link?: string | null;
+    match_key?: string | null;
+  }[];
 }
 
 export interface JacosUploadDraft {
@@ -170,7 +181,7 @@ export async function getUnblockedVersions(
 export async function uploadSong(
   file: File,
   draft: JacosUploadDraft,
-  unblocks: { sc_track_id: number | null; title: string; artist: string }[],
+  unblocks: { sc_track_id: number | null; title: string; artist: string; link?: string | null }[],
   onProgress?: (fraction: number) => void,
 ): Promise<{ ok: true; song: JacosSong } | { ok: false; error: string }> {
   const session = getSession();
@@ -519,4 +530,119 @@ export async function emptyJacosAudioBucket(): Promise<{ ok: boolean; deleted: n
     return { ok: false, deleted: 0, error: text || `Storage answered HTTP ${del?.status ?? 0}` };
   }
   return { ok: true, deleted: names.length };
+}
+
+/* --------------------------------------------------------------- fames, likes */
+
+export interface FameEntry {
+  amount: number;
+  reason: string;
+  detail: string | null;
+  at: string;
+}
+
+/** Every fame award on a profile, newest first — "+10, uploaded an unblock". */
+export async function getFame(profileUsername: string): Promise<FameEntry[]> {
+  try {
+    const rows = await rpcCall<FameEntry[]>('jacos_fame_of', { p_username: profileUsername.toLowerCase() });
+    return Array.isArray(rows) ? rows.filter((r) => r && typeof r === 'object') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Like / unlike one of JACo's songs. Returns the new count. */
+export async function toggleSongLike(profileUsername: string, slug: string): Promise<{ liked: boolean; likes: number } | null> {
+  try {
+    const res = await rpcCall<{ liked: boolean; likes: number }>('jacos_toggle_song_like', {
+      p_username: profileUsername.toLowerCase(),
+      p_slug: slug.toLowerCase(),
+    });
+    announceSocialChange();
+    return res && typeof res.likes === 'number' ? res : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface JacosCatalogSong extends JacosSong {
+  likes?: number;
+  is_unblock?: boolean;
+  unblocks_link?: string | null;
+  avatar_url?: string | null;
+}
+
+/** Every accepted song on JACo's, with likes, uploader picture and unblock flag. */
+export async function getAllSongs(): Promise<JacosCatalogSong[]> {
+  try {
+    const rows = await rpcCall<JacosCatalogSong[]>('jacos_all_songs', { p_limit: 300 });
+    return Array.isArray(rows) ? rows.filter((r) => r && typeof r === 'object') : [];
+  } catch {
+    return [];
+  }
+}
+
+/* ------------------------------------------------------------ unblock requests */
+
+export interface UnblockRequest {
+  id: string;
+  requester: string;
+  title: string;
+  artist: string | null;
+  link: string | null;
+  status: 'open' | 'claimed' | 'fulfilled';
+  fulfilled_by: string | null;
+  at: string;
+}
+
+export async function getUnblockRequests(): Promise<UnblockRequest[]> {
+  try {
+    const rows = await rpcCall<UnblockRequest[]>('jacos_unblock_requests', {});
+    return Array.isArray(rows) ? rows.filter((r) => r && typeof r === 'object') : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Ask for an unblock. Everyone but you gets a notification, and the first
+ * person to send an accepted copy claims it.
+ */
+export async function requestUnblock(track: {
+  id?: number | null;
+  title: string;
+  artist?: string | null;
+  link?: string | null;
+}): Promise<{ ok: boolean; already?: boolean; error?: string }> {
+  try {
+    const res = await rpcCall<{ ok?: boolean; already?: boolean }>('jacos_request_unblock', {
+      p_track: {
+        sc_track_id: track.id && track.id > 0 ? String(track.id) : null,
+        title: track.title,
+        artist: track.artist ?? null,
+        link: track.link ?? null,
+      },
+    });
+    announceSocialChange();
+    return { ok: true, already: res?.already === true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Could not send the request.' };
+  }
+}
+
+/** A SoundCloud page for a track, as the URL the app links to. */
+export function soundcloudPageFor(track: {
+  id: number;
+  title: string;
+  permalink?: string | null;
+  user?: { permalink?: string; username?: string } | null;
+  permalink_url?: string | null;
+}): string {
+  if (track.permalink_url && /^https?:\/\//i.test(track.permalink_url)) {
+    const m = /soundcloud\.com\/([^/]+)\/([^/?#]+)/i.exec(track.permalink_url);
+    if (m) return `/soundcloud/${encodeURIComponent(m[1])}/${encodeURIComponent(m[2])}`;
+  }
+  const artist = track.user?.permalink || track.user?.username || 'unknown';
+  const slug = track.permalink || track.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return `/soundcloud/${encodeURIComponent(artist)}/${encodeURIComponent(slug || String(track.id))}`;
 }

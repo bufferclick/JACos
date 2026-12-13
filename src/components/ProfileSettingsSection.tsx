@@ -5,7 +5,7 @@ import { toast } from '../lib/toast';
 import { getLikedTracks } from '../lib/localLibrary';
 import { artwork } from '../lib/soundcloud';
 import { setProfilePfp } from '../lib/jacosSongs';
-import { PROFILE_THEMES, isProfileTheme, type ProfileTheme } from '../lib/theme';
+import { PROFILE_THEMES, applyProfileTheme, isProfileTheme, type ProfileTheme } from '../lib/theme';
 import DangerZone from './DangerZone';
 
 /**
@@ -25,6 +25,7 @@ export default function ProfileSettingsSection() {
   const [pfpOpen, setPfpOpen] = useState(false);
   const [likes, setLikes] = useState<ReturnType<typeof getLikedTracks>>([]);
   const [theme, setTheme] = useState<ProfileTheme>('default');
+  const [customHex, setCustomHex] = useState('#7c5cff');
   const [themeBusy, setThemeBusy] = useState(false);
 
   useEffect(() => {
@@ -41,6 +42,7 @@ export default function ProfileSettingsSection() {
         setIsPublic(profile?.is_public ?? true);
         setPfp(profile?.pfp_track ? { title: profile.pfp_track.title, artwork_url: profile.pfp_track.artwork_url } : null);
         setTheme(isProfileTheme(profile?.theme) ? profile.theme : 'default');
+        if (profile?.theme_custom) setCustomHex(profile.theme_custom);
       })
       .finally(() => alive && setLoading(false));
     return () => {
@@ -51,6 +53,24 @@ export default function ProfileSettingsSection() {
   if (!username) {
     return <p className="modal-help">Sign in to edit a public profile.</p>;
   }
+
+  /** Save a `#rrggbb` as this account's custom profile colour. */
+  const saveCustom = async (hex: string) => {
+    if (!/^#[0-9a-f]{6}$/i.test(hex)) {
+      toast('A custom colour looks like #7c5cff.');
+      return;
+    }
+    setThemeBusy(true);
+    try {
+      await setProfileTheme('custom', hex.toLowerCase());
+      setTheme('custom');
+      toast('Custom profile colour saved.');
+    } catch {
+      toast('Could not save the colour.');
+    } finally {
+      setThemeBusy(false);
+    }
+  };
 
   const save = async () => {
     setSaving(true);
@@ -124,6 +144,11 @@ export default function ProfileSettingsSection() {
             aria-pressed={theme === t.id}
             disabled={themeBusy}
             onClick={() => {
+              if (t.id === 'custom') {
+                // the wheel decides; picking "Custom" just opens it
+                setTheme('custom');
+                return;
+              }
               setTheme(t.id);
               setThemeBusy(true);
               void setProfileTheme(t.id)
@@ -135,11 +160,63 @@ export default function ProfileSettingsSection() {
                 .finally(() => setThemeBusy(false));
             }}
           >
-            <span className="profile-theme-dot" style={{ background: `linear-gradient(135deg, ${t.swatch}, ${t.deep})` }} aria-hidden="true" />
+            <span
+              className="profile-theme-dot"
+              style={{
+                background:
+                  t.id === 'custom'
+                    ? `conic-gradient(#ff5500, #ffd400, #3ec98a, #2fa8ff, #9b6bff, #ff5a7a, #ff5500)`
+                    : `linear-gradient(135deg, ${t.swatch}, ${t.deep})`,
+              }}
+              aria-hidden="true"
+            />
             {t.label}
           </button>
         ))}
       </div>
+
+      {theme === 'custom' && (
+        <div className="theme-wheel">
+          <span className="theme-wheel-preview" style={{ background: customHex }} aria-hidden="true" />
+          <label className="theme-wheel-control">
+            <span>Pick a colour</span>
+            {/*
+              A native colour input *is* a colour wheel (it is the OS picker on
+              every desktop and mobile browser). The hex box beside it is for
+              pasting an exact brand colour, and both apply live.
+            */}
+            <input
+              type="color"
+              value={customHex}
+              aria-label="Custom profile colour"
+              onChange={(e) => {
+                setCustomHex(e.target.value);
+                // live: the page repaints while you drag, before you save
+                applyProfileTheme('custom', e.target.value);
+              }}
+              onBlur={() => void saveCustom(customHex)}
+            />
+          </label>
+          <input
+            className="text-input theme-hex"
+            value={customHex}
+            maxLength={7}
+            spellCheck={false}
+            aria-label="Custom colour hex"
+            onChange={(e) => {
+              setCustomHex(e.target.value);
+              applyProfileTheme('custom', e.target.value);
+            }}
+            onBlur={() => void saveCustom(customHex)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void saveCustom(customHex);
+            }}
+          />
+          <button className="btn btn-orange-solid btn-sm" onClick={() => void saveCustom(customHex)} disabled={themeBusy}>
+            Use this colour
+          </button>
+        </div>
+      )}
 
       {/* ---- profile picture: a song from your likes, no file uploads ---- */}
       <span className="field-label">Profile picture</span>

@@ -3489,3 +3489,150 @@ body.has-player .footer { padding-bottom: calc(var(--playerbar-h) + var(--tabbar
 @media (max-width: 640px) {
   .track-menu-pop { min-width: 0; width: max-content; }
 }
+
+/* the menu opens downwards when there is no room above the dots */
+.track-menu.is-down .track-menu-pop {
+  top: calc(100% + 6px);
+  bottom: auto;
+}
+
+/* ---- custom profile colour ---- */
+.theme-wheel {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
+  margin: 0 0 16px; padding: 10px 12px; border-radius: 10px;
+  border: 1px solid var(--border); background: var(--panel);
+}
+.theme-wheel-preview { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--border); flex: 0 0 auto; }
+.theme-wheel-control { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-secondary); }
+.theme-wheel-control input[type="color"] {
+  width: 34px; height: 28px; padding: 0; border: 1px solid var(--border);
+  border-radius: 6px; background: none; cursor: pointer;
+}
+.theme-hex { width: 92px; font-family: var(--mono); font-size: 12.5px; text-transform: lowercase; }
+
+/* ---- blocked song: ask for an unblock ---- */
+.blocked-copy { margin: 0 0 10px; font-size: 13.5px; line-height: 1.55; color: var(--text-secondary); }
+.blocked-points {
+  display: flex; flex-direction: column; gap: 4px;
+  margin: 0 0 14px; padding: 10px 12px; border-radius: 10px;
+  border: 1px solid var(--border); background: var(--panel); font-size: 12.5px;
+}
+.blocked-points strong { color: var(--text); }
+.blocked-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* ---- /songs: every uploaded song as a card ---- */
+.songs-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
+.songs-head h1 { margin: 0 0 4px; font-size: 24px; }
+.songs-sub { margin: 0; font-size: 13px; color: var(--text-secondary); max-width: 44ch; }
+.songs-filters { display: inline-flex; gap: 4px; padding: 3px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel); }
+.songs-filter {
+  border: 0; background: none; color: var(--text-secondary);
+  font-size: 12.5px; padding: 6px 12px; border-radius: 999px; cursor: pointer;
+}
+.songs-filter.is-active { background: var(--accent); color: #fff; }
+
+.songs-grid {
+  display: grid; gap: 18px 16px;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+}
+.song-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.song-card-art {
+  position: relative; aspect-ratio: 1 / 1; border-radius: 8px; overflow: hidden;
+  background: var(--art-fallback, #1c1c1c); border: 1px solid var(--border);
+}
+.song-card-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.song-card-fallback {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  color: #fff; opacity: .5;
+}
+.song-card-play {
+  position: absolute; right: 8px; bottom: 8px;
+  width: 34px; height: 34px; border-radius: 50%; border: 0; cursor: pointer;
+  display: grid; place-items: center; color: #fff;
+  background: var(--accent); box-shadow: 0 4px 14px rgba(0,0,0,.35);
+  opacity: 0; transform: translateY(4px); transition: opacity .15s ease, transform .15s ease;
+}
+.song-card:hover .song-card-play,
+.song-card:focus-within .song-card-play,
+.song-card.is-current .song-card-play { opacity: 1; transform: none; }
+.song-card-badge {
+  position: absolute; left: 8px; top: 8px; padding: 2px 7px; border-radius: 999px;
+  font-size: 10.5px; font-weight: 600; letter-spacing: .02em;
+  background: rgba(0,0,0,.62); color: #fff; backdrop-filter: blur(4px);
+}
+.song-card-title {
+  font-size: 13px; font-weight: 600; color: var(--text); text-decoration: none;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.song-card-title:hover { text-decoration: underline; }
+.song-card-by {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; color: var(--text-secondary); text-decoration: none;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.song-card-by:hover { color: var(--text); }
+.song-card-avatar { width: 16px; height: 16px; border-radius: 50%; object-fit: cover; flex: 0 0 auto; }
+.song-card-avatar.is-empty { background: var(--border); }
+.song-card-foot { display: flex; align-items: center; gap: 10px; font-size: 11.5px; color: var(--text-secondary); }
+.song-like {
+  border: 0; background: none; padding: 0; cursor: pointer; font-size: 12px;
+  color: var(--text-secondary); display: inline-flex; align-items: center; gap: 3px;
+}
+.song-like:hover { color: var(--text); }
+.song-like.is-liked { color: var(--accent); font-weight: 600; }
+.song-plays { margin-left: auto; opacity: .8; }
+.song-card.is-skeleton { gap: 8px; }
+
+/* ---- fame history ---- */
+.fame-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.fame-list li {
+  display: grid; grid-template-columns: 42px 1fr auto; align-items: start; gap: 10px;
+  padding: 9px 2px; border-bottom: 1px solid var(--border);
+}
+.fame-list li:last-child { border-bottom: 0; }
+.fame-amount { font-weight: 700; font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.fame-amount.is-big { color: var(--accent); }
+.fame-reason { font-size: 13px; line-height: 1.4; min-width: 0; }
+.fame-reason small { display: block; font-size: 11.5px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; }
+.fame-list time { font-size: 11px; color: var(--text-secondary); white-space: nowrap; }
+
+/* review queue: the blocked page each upload stands in for */
+.review-unblocks { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.review-unblocks li { font-size: 12px; color: var(--text-secondary); }
+.review-unblocks strong { color: var(--text); font-weight: 600; }
+.review-unblock-link {
+  display: inline-block; margin-left: 6px; font-family: var(--mono); font-size: 11.5px;
+  color: var(--accent); word-break: break-all;
+}
+
+/* like count inside the Like button */
+.like-count {
+  display: inline-block; margin-left: 6px; padding-left: 7px;
+  border-left: 1px solid rgba(255,255,255,.45);
+  font-size: 11.5px; font-variant-numeric: tabular-nums; opacity: .95;
+}
+
+/* album-row like button + unblock chip */
+.jacos-song-like {
+  border: 1px solid var(--border); background: none; border-radius: 999px;
+  padding: 3px 9px; font-size: 11.5px; cursor: pointer; color: var(--text-secondary);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.jacos-song-like:hover { color: var(--accent); border-color: var(--accent); }
+.jacos-song-badge {
+  display: inline-block; margin-left: 7px; padding: 1px 6px; border-radius: 999px;
+  font-size: 10px; letter-spacing: .02em; text-transform: uppercase;
+  background: rgba(255,85,0,.14); color: var(--accent);
+}
+
+/* open unblock requests, on the notifications page */
+.unblock-request-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.unblock-request {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel);
+}
+.unblock-request.is-fulfilled { opacity: .62; }
+.unblock-request-text { display: flex; flex-direction: column; gap: 2px; font-size: 13px; min-width: 0; }
+.unblock-request-text small { color: var(--text-secondary); font-size: 11.5px; }
+.unblock-request-link { font-family: var(--mono); font-size: 11px; color: var(--accent); word-break: break-all; }
+.unblock-request-side { flex: 0 0 auto; }

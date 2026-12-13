@@ -8,6 +8,7 @@ import { useUnblockCount } from '../hooks/useUnblockCount';
 import { navigate } from '../lib/router';
 import { hasCachedAudio } from '../lib/audioCache';
 import { jacosTrackUrl, trackPageUrl } from '../lib/mirrors';
+import { soundcloudPageFor } from '../lib/jacosSongs';
 import type { SCTrack } from '../lib/soundcloud';
 
 /**
@@ -37,6 +38,8 @@ export default function TrackMenu({
   /** null = dialog closed; otherwise the choice being made */
   const [askSpeed, setAskSpeed] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
+  /** where the pop goes relative to the dots — see the `.is-down` rule */
+  const [drop, setDrop] = useState<'up' | 'down'>('up');
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -148,7 +151,7 @@ export default function TrackMenu({
   const iconSize = size === 'bar' ? 17 : 15;
 
   return (
-    <div className={`track-menu${align === 'left' ? ' is-left' : ''}`} ref={rootRef}>
+    <div className={`track-menu${align === 'left' ? ' is-left' : ''}${drop === 'down' ? ' is-down' : ''}`} ref={rootRef}>
       <button
         type="button"
         className={`track-action${open ? ' is-open' : ''}`}
@@ -156,7 +159,18 @@ export default function TrackMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         title="More actions"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          if (!open) {
+            // A menu tall enough to reach past the top of the window opens
+            // downwards instead of upwards, where it used to be clipped (only
+            // "Play next" was visible on a scrolled song page).
+            // ~420 px is the full menu; if there is not that much room above
+            // the dots, open downwards instead.
+            const room = rootRef.current?.getBoundingClientRect().top ?? 0;
+            setDrop(room < 430 ? 'down' : 'up');
+          }
+          setOpen((v) => !v);
+        }}
       >
         {saving ? (
           <span className="track-action-spinner" aria-hidden="true" />
@@ -214,7 +228,13 @@ export default function TrackMenu({
               try {
                 sessionStorage.setItem(
                   'jacos:unblock-target',
-                  JSON.stringify({ id: track.id, title: track.title, artist: track.user?.username ?? '' }),
+                  JSON.stringify({
+                    id: track.id,
+                    title: track.title,
+                    artist: track.user?.username ?? '',
+                    link: soundcloudPageFor(track),
+                    slug: track.permalink ?? null,
+                  }),
                 );
               } catch {
                 /* private mode */

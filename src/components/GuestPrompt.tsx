@@ -22,8 +22,9 @@ export default function GuestPrompt() {
       asked = true;
     }
     if (asked) return;
-    // let the page paint and the player settle before interrupting
-    const t = window.setTimeout(() => setOpen(true), 2600);
+    // Show it as soon as the first paint is done. The old 2.6 s delay read as
+    // "sometimes it takes a while" — there is nothing to wait for.
+    const t = window.setTimeout(() => setOpen(true), 350);
     return () => window.clearTimeout(t);
   }, []);
 

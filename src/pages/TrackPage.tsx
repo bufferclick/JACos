@@ -10,6 +10,7 @@ import AddToPlaylistButton from '../components/AddToPlaylistButton';
 import { toast } from '../lib/toast';
 import { isTrackLiked, toggleLikedTrack } from '../lib/localLibrary';
 import { getUnblockedVersions, songToTrack } from '../lib/jacosSongs';
+import BlockedPrompt from '../components/BlockedPrompt';
 
 /**
  * One track at its own URL — `/soundcloud/<artist>/<track>`, like SoundCloud.
@@ -77,6 +78,20 @@ export default function TrackPage({ permalink, trackSlug }: { permalink: string;
   }, [track]);
 
   useDocumentTitle(track ? track.title : null);
+
+  /**
+   * Should this page offer to ask for an unblock?
+   *
+   * Only when the song genuinely cannot play: SoundCloud says it has no stream
+   * (or refuses it) *and* the player failed on it *and* nobody uploaded a copy.
+   * A copy would have been played automatically, so reaching here means asking
+   * is the only thing left.
+   */
+  const { failedTrack } = usePlayer();
+  const [askOpen, setAskOpen] = useState(false);
+  const blockedHard =
+    !!track && !copy && failedTrack?.id === track.id && (track.streamable === false || track.policy === 'BLOCK');
+  const offerRequest = blockedHard || (!!track && !copy && failedTrack?.id === track.id && status === 'error');
 
   const isCurrent = !!track && current?.id === track.id;
   const playing = isCurrent && status === 'playing';
@@ -192,6 +207,20 @@ export default function TrackPage({ permalink, trackSlug }: { permalink: string;
         <p className="track-page-url">
           <code>{soundcloudTrackPath(artist?.permalink ?? permalink, track.permalink ?? trackSlug)}</code>
         </p>
+
+        {offerRequest && (
+          <div className="unblock-offer">
+            <p>
+              This song is blocked, and can&rsquo;t be played. Please request an unblock — anyone who has the file can
+              stand in for it, and the first accepted copy earns +10 fame.
+            </p>
+            <button className="btn btn-orange-solid btn-sm" onClick={() => setAskOpen(true)}>
+              Request unblock
+            </button>
+          </div>
+        )}
+
+        {askOpen && <BlockedPrompt track={track} onClose={() => setAskOpen(false)} />}
       </div>
     </div>
   );
