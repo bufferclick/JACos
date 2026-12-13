@@ -312,6 +312,11 @@ export interface RemoteProfile {
   hypes?: number;
   /** approved JACo's uploads */
   song_count?: number;
+  /** the owner hid these from everybody else; the server already zeroed them */
+  hide_plays?: boolean;
+  hide_likes?: boolean;
+  hide_playlists?: boolean;
+  hide_fame?: boolean;
   is_banned?: boolean;
   /** the profile's own accent colour, shown only while someone is on /<user> */
   theme?: string | null;
@@ -447,11 +452,20 @@ export async function updateProfile(patch: {
   display_name?: string;
   bio?: string;
   is_public?: boolean;
+  /** per-section privacy; omitted means "leave it as it is" */
+  hide_plays?: boolean;
+  hide_likes?: boolean;
+  hide_playlists?: boolean;
+  hide_fame?: boolean;
 }): Promise<void> {
   await rpc('jacos_update_profile', {
     p_display_name: patch.display_name ?? null,
     p_bio: patch.bio ?? null,
     p_is_public: patch.is_public ?? null,
+    p_hide_plays: patch.hide_plays ?? null,
+    p_hide_likes: patch.hide_likes ?? null,
+    p_hide_playlists: patch.hide_playlists ?? null,
+    p_hide_fame: patch.hide_fame ?? null,
   });
 }
 

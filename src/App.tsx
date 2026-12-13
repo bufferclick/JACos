@@ -16,6 +16,7 @@ import ResolvePage from './pages/ResolvePage';
 import SearchPage from './pages/SearchPage';
 import SongsPage from './pages/SongsPage';
 import ChangelogPage from './pages/ChangelogPage';
+import HypedPage from './pages/HypedPage';
 import LikesPage from './pages/LikesPage';
 import PlaylistsPage from './pages/PlaylistsPage';
 import LocalPlaylistPage from './pages/LocalPlaylistPage';
@@ -141,6 +142,8 @@ function RouteSwitch({ route }: { route: ReturnType<typeof useRoute> }) {
       return <SongsPage />;
     case 'changelog':
       return <ChangelogPage />;
+    case 'hyped':
+      return <HypedPage />;
     case 'search':
       return <SearchPage key={route.q} q={route.q} />;
     case 'library':

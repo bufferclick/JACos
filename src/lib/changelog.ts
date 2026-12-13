@@ -27,6 +27,32 @@ export interface ReleaseNote {
 
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '0.7.0',
+    date: '2026-12-13',
+    headline: 'Profiles you control, a card that is just the song, and a phone player that gets out of the way.',
+    items: [
+      'Liking a song from a profile works on the first press and stays liked. The heart fills, the count moves, and a refresh no longer puts it back.',
+      'The edit profile panel saves itself. Type a name or a bio and it is written 800ms after you stop typing; switches are written immediately. There is no Save button to forget.',
+      'Per-section privacy. A profile can hide its plays, its likes, its playlists and its fame independently, and the Public switch really does make the page private now — the server had been ignoring it.',
+      'Most played is yours. Another account\'s full listening history is no longer a page you can open; their profile shows the four tracks they play most, and nothing deeper.',
+      'Hyped: a page at /hyped listing everyone you have hyped, newest first, with the day you did it. Before, hype was a number with no receipts.',
+      'Copy SoundCloud link in a song\'s ··· menu, next to Copy link — for the songs that came from SoundCloud, and for unblocks, which link back to the page that refuses to play them.',
+      'A notification is read when you press it, and single entries can be marked read without clearing the whole inbox.',
+      'An unblock that has been fulfilled says See blocked song on JACo\'s instead of sending you to the page that will not play.',
+      'A fulfilled unblock request leaves the notifications. They used to pile up after the song was live, so real ones got lost in the list.',
+      'Unblocking a song no longer forces that song\'s picture onto the upload: its cover is offered as one choice among your likes, and any other picture can be used instead.',
+    ],
+    fixes: [
+      'Refreshing no longer shows the default orange for a moment before your theme appears. The accent is painted by the first inline script, before the app bundle is even fetched.',
+      'The link preview under a shared song is the song: its own cover, its length, its artist and its play count, with the card\'s colour taken from that cover. The orange banner with the collage on it is gone, for songs, profiles and the site itself.',
+      'A profile link previews with the person: their picture, their song count, fame, plays and hypes, in their own theme colour.',
+      'The orange JACo\'s mark is gone from the home page hero. It stays in the sidebar, where it belongs.',
+      'The phone player is shorter and no longer covers the page: two rows, the transport beside the title, and no Resume chip. On a very short screen it drops the seek line rather than growing.',
+      'The Continue button next to a restored song is gone. The play button was already there, twice as large, right beside it.',
+      'A profile you are not allowed to see no longer shows you zeros: hidden sections say Hidden.',
+    ],
+  },
+  {
     version: '0.6.0',
     date: '2026-12-13',
     headline: 'An unblock request is a page, a phone layout that behaves, and fame that adds up honestly.',

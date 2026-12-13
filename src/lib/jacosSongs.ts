@@ -416,9 +416,17 @@ export async function getNotifications(): Promise<JacosNotification[]> {
   }
 }
 
-export async function markNotificationsRead(): Promise<void> {
+/**
+ * Mark notifications read — one of them, or all of them.
+ *
+ * `id` is the numeric notification id; leaving it out marks everything. The
+ * argument is always sent explicitly (null for "all") so the call never lands
+ * on an ambiguous overload.
+ */
+export async function markNotificationsRead(id?: number | string): Promise<void> {
+  const p_id = id === undefined || id === null || id === '' ? null : Number(id);
   try {
-    await rpcCall('jacos_mark_notifications_read', {});
+    await rpcCall('jacos_mark_notifications_read', { p_id });
   } catch {
     /* a read marker is never worth an error */
   }
@@ -561,11 +569,17 @@ export async function getFame(profileUsername: string): Promise<FameEntry[]> {
 }
 
 /** Like / unlike one of JACo's songs. Returns the new count. */
-export async function toggleSongLike(profileUsername: string, slug: string): Promise<{ liked: boolean; likes: number } | null> {
+export async function toggleSongLike(
+  profileUsername: string,
+  slug: string,
+  /** what the press wanted; the server is asked to make this true, not flip */
+  wantLiked?: boolean,
+): Promise<{ liked: boolean; likes: number } | null> {
   try {
     const res = await rpcCall<{ liked: boolean; likes: number }>('jacos_toggle_song_like', {
       p_username: profileUsername.toLowerCase(),
       p_slug: slug.toLowerCase(),
+      p_liked: typeof wantLiked === 'boolean' ? wantLiked : null,
     });
     announceSocialChange();
     return res && typeof res.likes === 'number' ? res : null;
@@ -788,5 +802,49 @@ export async function getUnblockRequest(id: string): Promise<UnblockRequestDetai
     return res && typeof res === 'object' && res.id ? res : null;
   } catch {
     return null;
+  }
+}
+
+/** The list behind "Hyped": people you have hyped, newest first. */
+export interface HypedProfile {
+  username: string;
+  name: string | null;
+  avatar_url: string | null;
+  fame: number;
+  at: string;
+}
+
+export async function getMyHypedPeople(): Promise<HypedProfile[]> {
+  try {
+    const rows = await rpcCall<HypedProfile[]>('jacos_my_hype_people', { p_limit: 200 });
+    return Array.isArray(rows) ? rows.filter((r) => r && typeof r === 'object') : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The like state of a profile's songs, for the signed-in account.
+ *
+ * The like button used to be a bare counter with no memory: pressing it twice
+ * added then removed with nothing on screen changing in between, which read as
+ * a broken button. This carries both the tally and *whether you like it*.
+ */
+export async function getMySongLikes(
+  profileUsername: string,
+  /** the slugs on screen: their tallies come back even when nobody likes them */
+  slugs: string[] = [],
+): Promise<{ likes: Record<string, number>; liked: string[] }> {
+  try {
+    const res = await rpcCall<{ likes?: Record<string, number>; liked?: string[] }>('jacos_song_likes_of', {
+      p_username: profileUsername.toLowerCase(),
+      p_slugs: slugs.length > 0 ? slugs : null,
+    });
+    return {
+      likes: res && typeof res.likes === 'object' && res.likes ? res.likes : {},
+      liked: Array.isArray(res?.liked) ? res.liked : [],
+    };
+  } catch {
+    return { likes: {}, liked: [] };
   }
 }

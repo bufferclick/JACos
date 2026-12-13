@@ -9,7 +9,6 @@ import { navigate, openSettings } from '../lib/router';
 import { currentUsername } from '../lib/account';
 import { toast } from '../lib/toast';
 import { readJSON } from '../lib/storage';
-import Logo from '../components/Logo';
 import GitHubMark from '../components/GitHubMark';
 import { GITHUB_URL } from '../components/TopNav';
 
@@ -126,8 +125,9 @@ export default function Home() {
       {/* -------------------------------------------------- hero */}
       <section className="hero">
         <div className="hero-copy-col">
+          {/* The hero is words, not a badge: the orange mark belongs to the
+              sidebar, one place, and it was shouting here a second time. */}
           <div className="hero-eyebrow">
-            <Logo size={54} variant="mark" />
             <div className="hero-wordmark">
               <span className="hero-jacos">JACo&rsquo;s</span>
               <span className="hero-soundcloud">Soundcloud</span>

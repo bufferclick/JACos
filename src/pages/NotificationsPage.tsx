@@ -49,14 +49,34 @@ export default function NotificationsPage() {
       setPending(await getPendingUploads());
     }
     setLoading(false);
-    void markNotificationsRead();
+    /*
+     * The load used to mark everything read on arrival, which made the unread
+     * dots vanish before you had seen them. Reading now happens when you press
+     * something, or when you leave the page.
+     */
   }, [session]);
+
+  /** Read one entry: optimistic here, then the server. */
+  const readOne = (n: JacosNotification) => {
+    if (n.read) return;
+    setItems((prev) => prev.map((row) => (row.id === n.id ? { ...row, read: true } : row)));
+    void markNotificationsRead(n.id);
+  };
 
   useEffect(() => {
     void load();
     // an upload lands, gets reviewed, or someone hypes you: refresh in place
     return onLiveChange(() => void load());
   }, [load]);
+
+  // You have come to the inbox and looked at it: everything still unread is
+  // read when you leave. The dots stay while you are here, which is the point.
+  useEffect(
+    () => () => {
+      void markNotificationsRead();
+    },
+    [],
+  );
 
   /**
    * A notification whose link is *this* page used to do nothing when clicked,
@@ -255,18 +275,49 @@ export default function NotificationsPage() {
         ) : (
           <ul className="notif-list">
             {items.map((n) => (
-              <li key={n.id} className={`notif-row${n.read ? '' : ' is-unread'}`}>
+              <li
+                key={n.id}
+                className={`notif-row${n.read ? '' : ' is-unread'}`}
+                onClick={() => {
+                  // pressing anywhere on an unread entry reads it
+                  if (!n.read) readOne(n);
+                }}
+              >
                 {n.icon_url ? <img src={artwork(n.icon_url, 't120x120') ?? ''} alt="" className="notif-icon" /> : <span className="notif-dot" aria-hidden="true" />}
                 <span className="notif-body">
                   <strong>{n.title}</strong>
                   {n.body && <small>{n.body}</small>}
                   {n.actor && <small className="notif-actor">by {n.actor}</small>}
                 </span>
-                {n.link && (
-                  <a className="btn btn-sm btn-ghost" href={n.link}>
-                    {n.kind === 'release' ? 'View changelog' : n.kind === 'unblock_request' ? 'Open request' : 'Open'}
-                  </a>
-                )}
+                <span className="notif-row-actions">
+                  {n.kind === 'unblock_cleared' ? (
+                    // nothing left to open: the request is done, so the entry
+                    // is a statement and not a doorway
+                    <span className="notif-row-done">Unblocked</span>
+                  ) : (
+                    n.link && (
+                      <a className="btn btn-sm btn-ghost" href={n.link} onClick={(e) => { e.stopPropagation(); readOne(n); }}>
+                        {n.kind === 'release'
+                          ? 'View changelog'
+                          : n.kind === 'unblock_request'
+                            ? 'Open request'
+                            : n.kind === 'unblock_fulfilled'
+                              ? 'See request'
+                              : 'Open'}
+                      </a>
+                    )
+                  )}
+                  {!n.read && (
+                    /*
+                     * A single entry can be dismissed without wiping the whole
+                     * inbox, and leaving the page reads whatever is left — see
+                     * the effect below.
+                     */
+                    <button className="notif-row-read" onClick={(e) => { e.stopPropagation(); readOne(n); }} title="Mark this one as read">
+                      Mark as read
+                    </button>
+                  )}
+                </span>
               </li>
             ))}
           </ul>

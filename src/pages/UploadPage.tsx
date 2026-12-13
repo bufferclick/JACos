@@ -49,10 +49,20 @@ export default function UploadPage() {
   // Arriving from a blocked track's menu ("Unblock the song…"): start in unblock
   // mode with that song already chosen.
   useEffect(() => {
-    let target: { id: number; title: string; artist: string; link?: string; slug?: string; requestId?: string } | null = null;
+    type Target = {
+      id: number;
+      title: string;
+      artist: string;
+      link?: string;
+      slug?: string;
+      requestId?: string;
+      /** the blocked song's picture, so the upload has one from the start */
+      artwork?: string | null;
+    };
+    let target: Target | null = null;
     try {
       const raw = sessionStorage.getItem('jacos:unblock-target');
-      if (raw) target = JSON.parse(raw) as { id: number; title: string; artist: string; link?: string; slug?: string; requestId?: string };
+      if (raw) target = JSON.parse(raw) as Target;
     } catch {
       target = null;
     }
@@ -65,7 +75,7 @@ export default function UploadPage() {
         id: target.id,
         title: target.title,
         duration: 0,
-        artwork_url: null,
+        artwork_url: target.artwork ?? null,
         user: { id: 0, username: target.artist, permalink: target.artist, permalink_url: '', avatar_url: null },
         // the exact page being replaced, carried over from the track's menu so
         // the request names it instead of a guessed slug
@@ -329,6 +339,17 @@ export default function UploadPage() {
 
       {/* ---- artwork from your likes ---- */}
       <span className="upload-label">Artwork</span>
+      {/*
+       * A blocked song used to force its own picture onto the upload: the pick
+       * was in `unblockPicks`, not in `liked`, so the picker looked empty and
+       * whatever the blocked page had won by default. Now its picture is just
+       * another tile — chosen if you want it, replaced if you do not.
+       */}
+      {isUnblock && artworkTrack === null && unblockPicks[0]?.artwork_url && (
+        <p className="unblocked-note upload-art-note">
+          The blocked song&rsquo;s own picture is ready below — or pick any other song&rsquo;s.
+        </p>
+      )}
       <button type="button" className="upload-art-pick" onClick={() => setPickerOpen((v) => !v)}>
         {artworkTrack ? (
           <>
@@ -351,8 +372,28 @@ export default function UploadPage() {
       </button>
 
       {pickerOpen && (
-        <div className="liked-art-picker" role="listbox" aria-label="Artwork from your likes">
-          {liked.length === 0 ? (
+        <div className="liked-art-picker" role="listbox" aria-label="Artwork choice">
+          {isUnblock &&
+            unblockPicks
+              .filter((p) => p.artwork_url)
+              .map((pick) => (
+                <button
+                  type="button"
+                  key={`pick-${pick.id}`}
+                  role="option"
+                  aria-selected={artworkTrack?.id === pick.id}
+                  className={`liked-art-tile is-blocked${artworkTrack?.id === pick.id ? ' is-active' : ''}`}
+                  onClick={() => {
+                    setArtworkTrack(pick);
+                    setPickerOpen(false);
+                  }}
+                >
+                  <img src={artwork(pick.artwork_url, 't200x200') ?? ''} alt="" />
+                  <span>{pick.title}</span>
+                  <em className="liked-art-tag">the blocked song</em>
+                </button>
+              ))}
+          {liked.length === 0 && (!isUnblock || !unblockPicks.some((p) => p.artwork_url)) ? (
             <p className="unblocked-note">You have not liked anything yet — like a song first, then come back.</p>
           ) : (
             liked.map((track) => (
