@@ -311,6 +311,8 @@ export interface RemoteProfile {
   /** approved JACo's uploads */
   song_count?: number;
   is_banned?: boolean;
+  /** the profile's own accent colour, shown only while someone is on /<user> */
+  theme?: string | null;
   /** the liked track chosen as the profile picture */
   pfp_track?: {
     id: number | string;
@@ -430,6 +432,11 @@ export async function getPublicProfile(username: string): Promise<RemoteProfile 
   } catch {
     return null;
   }
+}
+
+/** Save this account's profile accent (see lib/theme.ts). */
+export async function setProfileTheme(theme: string): Promise<void> {
+  await rpc('jacos_set_profile_theme', { p_theme: theme });
 }
 
 export async function updateProfile(patch: {

@@ -36,9 +36,25 @@ import NavRail from './components/NavRail';
 import TabBar from './components/TabBar';
 import { migrateLegacyLikes } from './lib/localLibrary';
 import AppErrorBoundary from './components/AppErrorBoundary';
+import { applyProfileTheme } from './lib/theme';
+
+/**
+ * A profile theme is worn on `/<user>` and nowhere else.
+ *
+ * The profile page applies it itself; this is the belt-and-braces half — every
+ * navigation strips the tint first, so a profile you visited can never leave
+ * your own pages wearing its colour.
+ */
+function useProfileThemeScope(): void {
+  const route = useRoute();
+  useEffect(() => {
+    if (route.name !== 'account') applyProfileTheme(null);
+  }, [route]);
+}
 
 function Routed() {
   const route = useRoute();
+  useProfileThemeScope();
   // Every route renders inside its own boundary, keyed by the path, so one
   // broken page shows a message instead of an empty grey screen — and walking
   // away from it (or back) mounts a clean tree.

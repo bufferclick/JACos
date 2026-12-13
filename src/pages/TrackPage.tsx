@@ -9,6 +9,7 @@ import TrackMenu from '../components/TrackMenu';
 import AddToPlaylistButton from '../components/AddToPlaylistButton';
 import { toast } from '../lib/toast';
 import { isTrackLiked, toggleLikedTrack } from '../lib/localLibrary';
+import { getUnblockedVersions, songToTrack } from '../lib/jacosSongs';
 
 /**
  * One track at its own URL — `/soundcloud/<artist>/<track>`, like SoundCloud.
@@ -20,6 +21,14 @@ export default function TrackPage({ permalink, trackSlug }: { permalink: string;
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [liked, setLiked] = useState(false);
+  /**
+   * The uploaded copy standing in for a song SoundCloud will not serve.
+   *
+   * `/soundcloud/buffer/in-the-pool` is not a dead end when somebody has
+   * unblocked it: the page finds the copy, states it, and offers a play button
+   * that plays exactly that — the same behaviour as pressing play anywhere else.
+   */
+  const [copy, setCopy] = useState<ReturnType<typeof songToTrack> | null>(null);
   const { playQueue, toggle, current, status } = usePlayer();
 
   const load = async () => {
@@ -53,6 +62,18 @@ export default function TrackPage({ permalink, trackSlug }: { permalink: string;
 
   useEffect(() => {
     if (track) setLiked(isTrackLiked(track.id));
+  }, [track]);
+
+  useEffect(() => {
+    let alive = true;
+    setCopy(null);
+    if (!track) return;
+    void getUnblockedVersions(track.id, track.title, track.user?.username ?? '').then((rows) => {
+      if (alive && rows[0]) setCopy(songToTrack(rows[0]));
+    });
+    return () => {
+      alive = false;
+    };
   }, [track]);
 
   useDocumentTitle(track ? track.title : null);
@@ -101,6 +122,19 @@ export default function TrackPage({ permalink, trackSlug }: { permalink: string;
           externalHref={`https://soundcloud.com/${permalink}/${trackSlug}`}
           externalLabel="Open on soundcloud.com"
         />
+        {copy && (
+          <div className="unblock-offer">
+            <p>
+              Someone uploaded this song to JACo&rsquo;s — <strong>{copy.title}</strong> by {copy.user?.username}.
+            </p>
+            <button
+              className="btn btn-orange-solid btn-sm"
+              onClick={() => playQueue([copy], 0, { type: 'single', id: copy.id, title: copy.title })}
+            >
+              Play that version
+            </button>
+          </div>
+        )}
       </div>
     );
   }

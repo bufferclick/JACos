@@ -2,7 +2,7 @@
 
 **Just Another Copy of Sweden's Soundcloud** — paste a public SoundCloud profile or playlist URL and stream what they publish, straight from SoundCloud's own CDN.
 
-[![version](https://img.shields.io/badge/version-0.4.6-ff5500.svg)](package.json)
+[![version](https://img.shields.io/badge/version-0.4.7-ff5500.svg)](package.json)
 [![license](https://img.shields.io/badge/license-MIT-ff5500.svg)](LICENSE)
 
 Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all audio belongs to its uploaders.
@@ -114,6 +114,18 @@ Settings, **About**: version and build timestamp of the running build, GitHub li
 The version in the footer comes from `package.json` at build time (see `src/lib/buildInfo.ts`) — if the live site shows an older number, the deploy is stale, not the code.
 
 ## Changelog
+
+### 0.4.7
+
+**Your own songs link to your own pages, blocked songs play their copies, and profiles get a colour.**
+
+- **JACo's songs in the player bar go to JACo's pages.** The bar built every link as `/soundcloud/<user>/<song>`, so pressing the title of your own upload landed on “Couldn't load this track”. Uploads now link to `/<user>/<song>` and the artist to `/<user>`; SoundCloud tracks keep their `/soundcloud/…` links.
+- **A blocked song plays its unblocked copy by itself.** When SoundCloud offers no stream at all, the player looks for an uploaded copy *before* it reports a failure — previously it showed “a mirror can fetch it” while an accepted unblock sat one tap away. If every source fails and a copy exists, that copy plays.
+- **One press plays.** A source that answers but never makes a sound used to leave the button spinning; the press now re-tries the play, then the next source, then an uploaded copy, on its own.
+- **A dead SoundCloud page offers its JACo's copy.** `/soundcloud/<artist>/<song>` for a song somebody unblocked now shows a “Play that version” button instead of only an error.
+- **The unblocks list shows the uploader's face** next to their name, from their chosen profile picture.
+- **Profiles have a theme.** Pick an accent in Settings → Profile: it is saved on your account and applied while anyone is on `/<you>` — the rest of JACo's snaps back to the visitor's own theme the moment they leave. Eight colours, `default` included.
+- Version 0.4.7.
 
 ### 0.4.6
 

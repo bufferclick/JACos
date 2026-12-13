@@ -542,7 +542,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         await attachSource(track, url, first.kind, first.key, token, skip, attempt, opts.patient === true);
       };
 
-      const play = async (override?: { startAt?: number }) => {
+      /** `true` when sound is actually coming out. */
+      const play = async (override?: { startAt?: number }): Promise<boolean> => {
         try {
           // the effect chain must be running before sound goes through it, and
           // the resume has to *finish* — starting play while the context is
@@ -591,8 +592,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           recordPlayedTrack(track);
           setBlocked(false);
           setResumedFrom(null);
+          return true;
         } catch (err) {
-          if (superseded()) return;
+          if (superseded()) return false;
           // Browsers block audio that starts without a user gesture (autoplay
           // policy) and that used to be indistinguishable from "this track is
           // broken": the bar said paused forever until the page was reloaded,
@@ -605,7 +607,38 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           } else {
             setStatus('paused');
           }
+          return false;
         }
+      };
+
+      /**
+       * "It loaded but nothing happened, press it five times."
+       *
+       * A source can answer `canplay` and still never produce sound: the element
+       * stays paused (a lost user gesture, a suspended context, a stream that
+       * dies the moment it starts). That used to leave the button spinning
+       * forever. Now the press escalates on its own — re-play, then the next
+       * source in the chain, then an uploaded copy — so one press is enough.
+       */
+      const ensurePlaying = async (): Promise<boolean> => {
+        for (let attemptNo = 0; attemptNo < 3; attemptNo += 1) {
+          if (superseded()) return false;
+          if (!audio.paused) return true;
+          try {
+            await resumeEffectsAsync();
+            await audio.play();
+            if (!audio.paused) return true;
+          } catch (err) {
+            if (isAutoplayBlock(err)) {
+              setBlocked(true);
+              setStatus('paused');
+              setErrorMessage('Press play to start audio.');
+              return false;
+            }
+          }
+          await new Promise((r) => window.setTimeout(r, 220));
+        }
+        return false;
       };
 
       const tried: string[] = [];
@@ -673,6 +706,20 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         const chain = await buildAudioChain(full);
         if (superseded()) return;
         if (chain.length === 0) {
+          // No stream at all is exactly the case an uploaded copy exists for.
+          // This used to pop a card saying "add a mirror" while the same song
+          // sat unblocked one tap away. Try the copies *first*, and only then
+          // report the failure.
+          if (!track.jacos) {
+            const copy = await findUnblockedCopy(full);
+            if (superseded()) return;
+            if (copy) {
+              noteUnblockSwitch(track.id);
+              toast(`“${track.title}” has no stream — playing the unblocked version by ${copy.username}.`, { ttl: 6000 });
+              void loadRef.current(songToTrack(copy), { attempt });
+              return;
+            }
+          }
           if (retryWithFreshTrack()) return;
           reportFailure(track, noSourceReason(full, !!getMirrorUrl()));
           return;
@@ -696,8 +743,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             fallbackDepthRef.current = attempt;
             // Fill the cache from whichever source is delivering audio.
             void cacheTrackAudio(full, source);
-            await play();
-            return;
+            if (await play()) {
+              if (await ensurePlaying()) return;
+            }
+            // loaded but silent: give the next source this press
+            rememberSourceResult(track.id, source.key, false);
+            tried.push(source.label);
+            releaseSource();
           } catch {
             if (superseded()) return;
             rememberSourceResult(track.id, source.key, false);
@@ -743,8 +795,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             // keep what we just downloaded
             void putCachedAudio(track.id, blob, { title: track.title, source: source.key });
             attemptingRef.current = false;
-            await play(typeof resumeAt === 'number' ? { startAt: resumeAt } : undefined);
-            return;
+            if (await play(typeof resumeAt === 'number' ? { startAt: resumeAt } : undefined)) {
+              if (await ensurePlaying()) return;
+            }
+            releaseSource();
           } catch {
             if (superseded()) return;
             releaseSource();

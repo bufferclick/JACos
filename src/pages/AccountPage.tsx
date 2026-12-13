@@ -25,6 +25,7 @@ import {
   type JacosSong,
 } from '../lib/jacosSongs';
 import { onLiveChange } from '../lib/live';
+import { applyProfileTheme, isProfileTheme } from '../lib/theme';
 import { fmtDuration } from '../lib/format';
 
 /**
@@ -145,6 +146,20 @@ export default function AccountPage({ username }: { username: string }) {
       alive = false;
     };
   }, [hypesOpen, profile?.username, liveTick]);
+
+  /**
+   * Wear this profile's colours — and only on this page.
+   *
+   * A theme belongs to the account, not the visitor: while you are on
+   * `/<someone>` the app is painted in their accent, and the moment you go
+   * anywhere else it is torn back off to your own theme. There is no state
+   * stored for a visitor beyond the profile row itself.
+   */
+  useEffect(() => {
+    const theme = profile?.theme;
+    applyProfileTheme(isProfileTheme(theme) ? theme : null);
+    return () => applyProfileTheme(null);
+  }, [profile?.theme, profile?.username]);
 
   const topTracks = useMemo(() => (profile?.top_tracks ?? []).slice(0, 4), [profile]);
   const plays = profile?.plays ?? 0;

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePlayer } from '../state/PlayerContext';
-import { artwork } from '../lib/soundcloud';
+import { artwork, type SCTrack } from '../lib/soundcloud';
 import { navigate, soundcloudArtistPath, soundcloudTrackPath } from '../lib/router';
 import { TrackArtwork } from './TrackRow';
 import AddToPlaylistButton from './AddToPlaylistButton';
@@ -122,12 +122,25 @@ export default function PlayerBar() {
   const loading = status === 'loading';
   const isLiked = liked.has(current.id);
   const artistName = current.user?.username;
-  const artistHref = current.user ? soundcloudArtistPath(current.user.permalink) : undefined;
-  const trackHref = current.permalink && current.user
-    ? soundcloudTrackPath(current.user.permalink, current.permalink)
-    : current.permalink
-      ? soundcloudTrackPath(undefined, current.permalink)
+  // A JACo's upload lives on JACo's (`/<user>/<song>`), not on SoundCloud
+  // (`/soundcloud/<user>/<song>`). The bar used to send every song to the
+  // SoundCloud route, so pressing your own upload's title landed on
+  // "Couldn't load this track".
+  const isJacos = !!(current as SCTrack & { jacos?: boolean }).jacos;
+  const jacosUser = (current as SCTrack & { jacos_username?: string }).jacos_username || current.user?.permalink;
+  const jacosSlug = (current as SCTrack & { jacos_slug?: string }).jacos_slug || current.permalink;
+  const artistHref = isJacos && jacosUser
+    ? `/${encodeURIComponent(jacosUser)}`
+    : current.user
+      ? soundcloudArtistPath(current.user.permalink)
       : undefined;
+  const trackHref = isJacos && jacosUser && jacosSlug
+    ? `/${encodeURIComponent(jacosUser)}/${encodeURIComponent(jacosSlug)}`
+    : current.permalink && current.user
+      ? soundcloudTrackPath(current.user.permalink, current.permalink)
+      : current.permalink
+        ? soundcloudTrackPath(undefined, current.permalink)
+        : undefined;
   const artSrc = artwork(current.artwork_url, 't200x200');
   const total = clock.total;
   // A restored session has no audio element attached yet, so `clock.at` is 0
