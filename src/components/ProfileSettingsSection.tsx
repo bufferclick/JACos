@@ -369,23 +369,27 @@ export default function ProfileSettingsSection() {
       <div className="privacy-list">
         {(
           [
-            ['plays', 'Plays', 'Your play count and the four tracks you played most.'],
+            ['plays', 'Plays and listening', 'Your play count, listening time and the four tracks you played most.'],
             ['likes', 'Likes', 'The songs you have liked, and the count.'],
             ['playlists', 'Playlists', 'The playlists on your page. Public links still work.'],
             ['fame', 'Fame', 'Fame earned from uploads, and its history.'],
             ['songs', 'Songs', 'The songs you have uploaded to JACo’s.'],
           ] as const
         ).map(([key, label, blurb]) => (
-          <label key={key} className="privacy-row">
-            <input
-              type="checkbox"
-              checked={shows[key]}
-              disabled={loading}
-              onChange={(e) => setShowsOne(key, e.target.checked)}
-            />
-            <span>
+          <label key={key} className={`privacy-row is-switch${shows[key] ? ' is-on' : ''}`}>
+            <span className="privacy-row-text">
               <strong>{label}</strong>
               <small>{blurb}</small>
+            </span>
+            <span className="switch privacy-switch">
+              <input
+                type="checkbox"
+                checked={shows[key]}
+                disabled={loading}
+                onChange={(e) => setShowsOne(key, e.target.checked)}
+                aria-label={`${label} visible on your profile`}
+              />
+              <span className="switch-track" aria-hidden="true"><span className="switch-thumb" /></span>
             </span>
           </label>
         ))}

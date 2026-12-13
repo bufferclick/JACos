@@ -63,34 +63,15 @@ export default function PlayerBar() {
 
   const [queueOpen, setQueueOpen] = useState(false);
   /**
-   * The bar gets out of the way on a phone.
+   * The bar does not move on a phone any more.
    *
-   * It is fixed to the bottom, so anything it covers is unreachable — a menu
-   * opened near the bottom had its last rows under the player. Scrolling or
-   * tapping the page now collapses it to one thin row (cover, title, play) and
-   * it comes back when you touch it. Tapping the title still opens the track,
-   * so nothing in it is a trap.
+   * It used to collapse to a 38px strip the moment you scrolled or touched the
+   * page, and spring back to full height on the next touch — so every tap
+   * shifted the bar (and whatever your finger was over) up or down by nearly
+   * 50px. That "keeps changing position" report was exactly this. The bar is
+   * now one fixed height, and the page reserves it.
    */
-  const [minimised, setMinimised] = useState(false);
   const barRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    const mq = window.matchMedia('(max-width: 640px)');
-    const collapse = (e: Event) => {
-      if (!mq.matches) return;
-      const target = e.target as HTMLElement | null;
-      // touching the bar itself must not hide it
-      if (target && barRef.current?.contains(target)) return;
-      setMinimised(true);
-    };
-    const onScroll = () => collapse({ target: null } as unknown as Event);
-    window.addEventListener('pointerdown', collapse, { passive: true });
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => {
-      window.removeEventListener('pointerdown', collapse);
-      window.removeEventListener('scroll', onScroll);
-    };
-  }, []);
   /** the phone "⋯" sheet: everything that does not fit in a phone bar */
   const [moreOpen, setMoreOpen] = useState(false);
   const [clock, setClock] = useState({ at: 0, total: 0 });
@@ -197,10 +178,9 @@ export default function PlayerBar() {
   return (
     <div
       ref={barRef}
-      className={`playerbar${minimised ? ' is-mini' : ''}`}
+      className="playerbar"
       role="region"
       aria-label="Now playing"
-      onPointerDown={() => setMinimised(false)}
     >
       <div className="pb-inner">
         {/* ---- transport ---- */}
@@ -208,7 +188,7 @@ export default function PlayerBar() {
           <button className={`pb-icon pb-shuffle${shuffle ? ' is-on' : ''}`} onClick={toggleShuffle} aria-label="Shuffle" aria-pressed={shuffle} title="Shuffle">
             <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 5.5h3l7 9h6M2 14.5h3l2.2-2.8M18 5.5h-6l-2.4 3M15 3l3 2.5L15 8M15 12l3 2.5-3 2.5" /></svg>
           </button>
-          <button className="pb-icon" onClick={prev} aria-label="Previous track" title="Previous">
+          <button className="pb-icon pb-prev" onClick={prev} aria-label="Previous track" title="Previous">
             <svg viewBox="0 0 20 20" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M6 4h2v12H6zM16 4v12l-9.2-6z" /></svg>
           </button>
           <button className="pb-play" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'} title={playing ? 'Pause' : 'Play'}>
@@ -220,7 +200,7 @@ export default function PlayerBar() {
               <svg viewBox="0 0 24 24" width="19" height="19" fill="#fff" aria-hidden="true"><path d="M8.5 5.5v13a1 1 0 0 0 1.53.85l10.2-6.5a1 1 0 0 0 0-1.7L10 4.65a1 1 0 0 0-1.5.85Z" /></svg>
             )}
           </button>
-          <button className="pb-icon" onClick={next} aria-label="Next track" title="Next">
+          <button className="pb-icon pb-next" onClick={next} aria-label="Next track" title="Next">
             <svg viewBox="0 0 20 20" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 4h2v12h-2zM4 4v12l9.2-6z" /></svg>
           </button>
           <button className={`pb-icon pb-repeat${repeat !== 'off' ? ' is-on' : ''}`} onClick={cycleRepeat} aria-label={`Repeat: ${repeat}`} title={`Repeat: ${repeat}`} aria-pressed={repeat !== 'off'}>

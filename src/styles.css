@@ -8548,3 +8548,222 @@ html[data-booting] #root {
   .topnav-right .icon-btn,
   .notif-bell-btn { min-width: 40px; min-height: 40px; }
 }
+
+/* ==========================================================================
+   0.9.3
+
+   Three reports, one theme: a phone is a phone.
+
+   1. The player lost its transport buttons, and tapping it made it jump.
+      Cause: `.pb-right { display: contents }` under a `max-width: 760px`
+      rule dissolved the right-hand cluster into the grid, and the transport
+      was pushed off its track; separately the bar collapsed to 38px on the
+      first touch of the page and sprang back on the next one, so the whole
+      bar (and anything under your finger) moved.
+   2. A phone had no menu at all: the rail is `display: none` below 1024px,
+      so JACo's songs / likes / playlists / most played were unreachable
+      except by scrolling.
+   3. A switched-off profile section still showed its number.
+   ========================================================================== */
+
+/* ---- the phone player: one height, three rows, every button ------------
+   Desktop markup is untouched. On a phone the artwork, title block, like,
+   timeline and transport each get their own cell; the transport is a real
+   third row, always visible, never overlapped by the ··· button. */
+@media (max-width: 760px) {
+  :root { --playerbar-h: 118px; }
+
+  .playerbar { position: fixed; left: 0; right: 0; bottom: calc(58px + env(safe-area-inset-bottom)); border-radius: 0; border-left: 0; border-right: 0; border-bottom: 0; z-index: 200; }
+
+  .pb-inner {
+    position: relative;
+    height: auto;
+    min-height: 112px;
+    padding: 7px 12px 6px;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'art   track  like'
+      'seek  seek   seek'
+      'ctrl  ctrl   ctrl';
+    gap: 3px 10px;
+    align-items: center;
+  }
+
+  .pb-art-btn { grid-area: art; align-self: center; }
+  .pb-art-btn img, .player-art, .pb-art { width: 42px !important; height: 42px !important; border-radius: 7px; }
+  .pb-track { grid-area: track; display: contents; }
+  .pb-meta { grid-area: track; min-width: 0; display: block; align-self: center; }
+  .pb-title { font-size: 13px; }
+  .pb-artist { font-size: 11px; }
+
+  /* like + ···: one real cluster in the right-hand cell — NOT dissolved.
+     `display: contents` here is what used to swallow them. */
+  .pb-right {
+    grid-area: like;
+    display: flex !important;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 2px;
+  }
+  .pb-like-slot { display: inline-flex !important; align-items: center; }
+  .pb-like-slot .pb-icon { width: 34px; height: 34px; }
+  .pb-right > *:not(.pb-like-slot):not(.pb-more) { display: none !important; }
+
+  /* the seek line: full width, thin, real touch target */
+  .pb-timeline { grid-area: seek; width: 100%; gap: 6px; margin: 0; }
+  .pb-clock { font-size: 9.5px; min-width: 26px; }
+  .pb-seek { height: 18px; }
+  .pb-seek-thumb { width: 11px; height: 11px; margin-left: -5.5px; }
+
+  /* the transport: row three, centred, all five buttons on a phone */
+  .pb-controls {
+    grid-area: ctrl;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 3px 0 0;
+    flex-wrap: nowrap;
+  }
+  .pb-controls .pb-icon,
+  .pb-controls .pb-shuffle,
+  .pb-controls .pb-repeat { display: inline-flex !important; width: 34px; height: 34px; }
+  .pb-play { width: 40px; height: 40px; flex: 0 0 40px; margin: 0; }
+  .pb-play svg { width: 15px; height: 15px; }
+
+  /* ··· sits on the first row, right of the like, inside the bar */
+  .pb-more {
+    position: static;
+    display: inline-flex !important;
+    width: 32px; height: 32px;
+    flex: 0 0 32px;
+  }
+
+  .pb-viz, .pb-resume, .pb-volume, .pb-speed, .pb-tools { display: none !important; }
+  .pb-error { grid-column: 1 / -1; font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* no collapsed state exists any more — this makes the old rules inert */
+  .playerbar.is-mini { --playerbar-h: 118px; }
+
+  body.has-player .app-main { padding-bottom: calc(var(--playerbar-h) + var(--tabbar-h) + 24px); }
+  body.has-player .page { padding-bottom: calc(var(--playerbar-h) + var(--tabbar-h) + 24px); }
+  body.has-player .footer { padding-bottom: calc(var(--playerbar-h) + var(--tabbar-h) + 16px); }
+}
+
+/* a very short phone in landscape gives the seek line up, not the buttons */
+@media (max-width: 760px) and (max-height: 500px) {
+  :root { --playerbar-h: 96px; }
+  .pb-inner { min-height: 92px; grid-template-areas: 'art track like' 'ctrl ctrl ctrl'; }
+  .pb-timeline { display: none; }
+}
+
+/* ---- the phone menu --------------------------------------------------- */
+.topnav-menu { display: none; }
+
+@media (max-width: 1023px) {
+  .topnav-menu {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px; height: 40px;
+    flex: 0 0 40px;
+    order: -1;
+  }
+}
+
+.mobile-menu-scrim {
+  position: fixed; inset: 0; z-index: 400;
+  border: 0; padding: 0; margin: 0;
+  background: rgba(0, 0, 0, .45);
+  cursor: pointer;
+  animation: mm-fade .14s ease;
+}
+@keyframes mm-fade { from { opacity: 0 } to { opacity: 1 } }
+
+.mobile-menu {
+  position: fixed; z-index: 401;
+  top: 0; bottom: 0; left: 0;
+  width: min(320px, 86vw);
+  display: flex; flex-direction: column;
+  gap: 14px;
+  padding: 14px 12px calc(20px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--bg);
+  border-right: 1px solid var(--border);
+  box-shadow: 8px 0 32px rgba(0, 0, 0, .3);
+  animation: mm-in .16s ease;
+}
+@keyframes mm-in { from { transform: translateX(-12px); opacity: .4 } to { transform: none; opacity: 1 } }
+
+.mobile-menu-head { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 2px; }
+.mobile-menu-title { font-size: 13px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary); }
+.mobile-menu-group { display: flex; flex-direction: column; gap: 1px; }
+.mobile-menu-label {
+  margin: 0 0 4px; padding: 0 10px;
+  font-size: 10.5px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase;
+  color: var(--text-faint);
+}
+.mobile-menu-row {
+  display: flex; align-items: center; gap: 11px;
+  width: 100%; min-height: 42px;
+  padding: 8px 10px;
+  border: 0; border-radius: 9px;
+  background: transparent; color: var(--ink-2);
+  font: inherit; font-size: 14px; font-weight: 600;
+  text-align: left; text-decoration: none; cursor: pointer;
+}
+.mobile-menu-row svg { flex: 0 0 auto; }
+.mobile-menu-row span:not([class]) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mobile-menu-row:hover, .mobile-menu-row:active { background: var(--panel-grey); color: var(--text); }
+.mobile-menu-row.is-active { color: var(--orange); background: var(--orange-tint); }
+.mobile-menu-row.is-plain { gap: 8px; }
+.mobile-menu-count { margin-left: auto; font-size: 11.5px; font-weight: 700; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.mobile-menu-pl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mobile-menu-art {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; flex: 0 0 26px; border-radius: 5px;
+  background: var(--panel-grey); color: var(--text-secondary);
+  font-size: 11.5px; font-weight: 800;
+}
+.mobile-menu-mark {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; flex: 0 0 26px; border-radius: 50%;
+  background: var(--orange); color: #fff; font-size: 12px; font-weight: 800;
+}
+.mobile-menu-mark.is-guest { background: var(--panel-grey); color: var(--text-secondary); }
+.mobile-menu-plus { display: inline-flex; align-items: center; justify-content: center; width: 26px; flex: 0 0 26px; font-size: 16px; color: var(--orange); }
+.mobile-menu-foot { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--border); }
+.mobile-menu-version { margin-left: auto; font-size: 11px; font-weight: 700; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.mobile-menu-row.is-plain svg { color: var(--text-faint); margin-left: 2px; }
+
+/* ---- profile visibility is a switch, not a checkbox -------------------- */
+.privacy-row.is-switch {
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.privacy-row.is-switch:hover { background: var(--panel-grey); }
+.privacy-row-text { min-width: 0; display: block; }
+.privacy-row.is-switch .privacy-row-text strong { font-size: 13px; font-weight: 700; }
+.privacy-row.is-switch .privacy-row-text small { font-size: 11.5px; color: var(--text-secondary); line-height: 1.45; }
+.privacy-switch { position: relative; flex: 0 0 auto; padding: 4px; margin: -4px; }
+.privacy-switch .switch-track { width: 42px; height: 24px; }
+.privacy-switch .switch-thumb { width: 18px; height: 18px; }
+.privacy-switch input:checked + .switch-track .switch-thumb { transform: translateX(18px); }
+.privacy-switch input:disabled + .switch-track { opacity: .45; }
+.privacy-switch input:disabled ~ * { cursor: not-allowed; }
+.account-visibility { margin: 14px 0 6px; }
+.account-visibility .privacy-row-text strong { font-size: 13px; font-weight: 700; }
+.account-visibility .privacy-row-text small { font-size: 11.5px; color: var(--text-secondary); line-height: 1.45; }
+
+@media (max-width: 760px) {
+  .privacy-row.is-switch { min-height: 48px; }
+  .privacy-switch .switch-track { width: 46px; height: 26px; }
+  .privacy-switch .switch-thumb { width: 20px; height: 20px; top: 3px; left: 3px; }
+  .privacy-switch input:checked + .switch-track .switch-thumb { transform: translateX(20px); }
+}
