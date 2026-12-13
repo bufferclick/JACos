@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>JACo's — Free, Ad-Free SoundCloud (Open Source)</title>
     <meta
       name="description"
@@ -182,6 +182,25 @@
         var reloading = false;
         function root() { return document.getElementById('root'); }
         function isEmpty() { var r = root(); return !r || r.childElementCount === 0; }
+        /*
+         * A page that mounted is a page that worked.
+         *
+         * The empty-#root check below is a genuine last resort, but it ran again
+         * on every `load`, and `load` fires *again* on a SPA when an image or a
+         * font finishes late — so a profile that had already drawn perfectly got
+         * wiped by a recovery reload. One successful mount ends the recovery
+         * window for good; only a real asset failure can still trigger it.
+         */
+        var mounted = false;
+        (function watchMount() {
+          var r = root();
+          if (!r) return;
+          var mark = function () { if (r.childElementCount > 0) mounted = true; };
+          try {
+            new MutationObserver(mark).observe(r, { childList: true });
+          } catch (e) {}
+          setInterval(mark, 500);
+        })();
 
         function clearCaches(done) {
           var jobs = [];
@@ -203,7 +222,7 @@
         }
 
         function reloadOnce() {
-          if (reloading) return;
+          if (reloading || mounted) return;
           var tried = false;
           try { tried = sessionStorage.getItem(KEY) === '1'; } catch (e) {}
           if (!tried) {
@@ -235,15 +254,19 @@
         window.addEventListener('error', function (e) {
           var t = e && e.target;
           if (!t || !t.tagName) return;
-          if ((t.tagName === 'SCRIPT' || t.tagName === 'LINK') && t.src || t.href) {
+          if ((t.tagName === 'SCRIPT' || t.tagName === 'LINK') && (t.src || t.href)) {
             var url = t.src || t.href || '';
-            if (url.indexOf(location.origin) === 0) setTimeout(reloadOnce, 250);
+            // only while the app has never mounted: a working page must not be
+            // reloaded because a lazy chunk or a font 404'd after it drew
+            if (url.indexOf(location.origin) === 0 && !mounted) setTimeout(reloadOnce, 250);
           }
         }, true);
 
         // Belt and braces: if the app has not mounted shortly after load, it is
         // not going to. (A slow phone can take a moment, so wait generously.)
-        window.addEventListener('load', function () { setTimeout(function () { if (isEmpty()) reloadOnce(); }, 4000); });
+        window.addEventListener('load', function () {
+          setTimeout(function () { if (isEmpty() && !mounted) reloadOnce(); }, 4000);
+        });
       })();
     </script>
   </body>

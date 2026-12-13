@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { getLocalPlaylists, addTrackToLocalPlaylist, onLocalLibraryChange, type LocalPlaylist } from '../lib/localLibrary';
 import { toast } from '../lib/toast';
 import { artwork } from '../lib/soundcloud';
@@ -68,7 +69,18 @@ export default function AddToPlaylistButton({
         </svg>
       </button>
 
-      {open && (
+      {/*
+        * A portal, not a child of the player bar.
+        *
+        * The bar is the button's home, and the bar has `backdrop-filter` — which
+        * makes it a *containing block* for `position: fixed`. The overlay was
+        * therefore laid out inside the 64px bar at the bottom of the screen:
+        * its "centred" sheet ended up below the viewport, which is exactly what
+        * "the UI is off the bottom of the screen, only from the player" was.
+        * Portalled to <body>, it is centred against the window like every other
+        * dialog in the app.
+        */}
+      {open && createPortal(
         <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}>
           <div className="modal modal-sm" role="dialog" aria-modal="true" aria-label="Add to playlist">
             <div className="modal-head">
@@ -113,7 +125,8 @@ export default function AddToPlaylistButton({
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
       <CreatePlaylistModal open={createOpen} onClose={() => setCreateOpen(false)} onCreated={createdAndAdd} />
     </>

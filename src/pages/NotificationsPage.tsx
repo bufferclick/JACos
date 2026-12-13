@@ -331,7 +331,10 @@ export default function NotificationsPage() {
                             ? 'Open request'
                             : n.kind === 'unblock_fulfilled'
                               ? 'See request'
-                              : 'Open'}
+                              : n.kind === 'hype'
+                                ? /* a hype points at the person, not at you */
+                                  'Open their profile'
+                                : 'Open'}
                       </a>
                     )
                   )}

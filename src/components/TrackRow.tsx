@@ -73,11 +73,21 @@ export default function TrackRow({
       ? `/${encodeURIComponent(track.user.permalink)}`
       : soundcloudArtistPath(track.user.permalink)
     : undefined;
-  const trackHref = track.jacos && track.user
-    ? `/${encodeURIComponent(track.user.permalink)}/${encodeURIComponent(track.permalink ?? '')}`
-    : track.permalink
-      ? soundcloudTrackPath(track.user?.permalink, track.permalink)
-      : undefined;
+  /*
+   * A JACo's upload's own page is /<username>/<slug>. Its `permalink` field holds
+   * the *title* for local uploads (the slug lives on `jacos_slug`), so the old
+   * guess built /<username>/<the whole title> — a 404 on a page that exists.
+   */
+  const jacosSlug = (track as SCTrack & { jacos_slug?: string }).jacos_slug;
+  /** an already-resolved address (a stored play card knows its own page) wins */
+  const givenHref = (track as SCTrack & { href?: string }).href;
+  const trackHref = givenHref
+    ? givenHref
+    : track.jacos && track.user
+      ? `/${encodeURIComponent(track.user.permalink)}/${encodeURIComponent(jacosSlug ?? track.permalink ?? '')}`
+      : track.permalink
+        ? soundcloudTrackPath(track.user?.permalink, track.permalink)
+        : undefined;
   const art = artwork(track.artwork_url, 't200x200');
 
   const onPlay = () => {

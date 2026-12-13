@@ -864,11 +864,66 @@ export async function getMySongLikes(
 
 /* ----------------------------------------------------------- leaderboard */
 
+/**
+ * The card of every song this account has played, by id — the whole page a
+ * "most played" entry links to.
+ *
+ * The four cards stored on a profile carry what a *thumbnail* needs: title,
+ * cover, a link. They do not carry the artist's permalink or the song's slug,
+ * which is what a JACo's upload needs to build its own address — so a JACo's
+ * song opened from Most played went to `/soundcloud/<a number>` and 404'd while
+ * the real page existed. `jacos_my_track_plays` returns the raw stored cards,
+ * which do have both.
+ */
+export async function getMyTrackPlayCards(): Promise<TrackPlayCard[]> {
+  try {
+    const rows = await rpcCall<TrackPlayCard[]>('jacos_my_track_plays', {});
+    return Array.isArray(rows) ? rows.filter((r) => r && typeof r === 'object') : [];
+  } catch {
+    return [];
+  }
+}
+
+export interface TrackPlayCard {
+  id: string;
+  title: string;
+  artwork_url: string | null;
+  username: string | null;
+  permalink_url: string | null;
+  jacos_slug: string | null;
+  plays: number;
+}
+
+/** The path a stored play card should open, or undefined when it has none. */
+export function trackCardHref(card: {
+  id: string | number;
+  username?: string | null;
+  jacos_slug?: string | null;
+  permalink_url?: string | null;
+} | null | undefined): string | undefined {
+  if (!card) return undefined;
+  const id = String(card.id ?? '');
+  /* JACo's ids are negative in SCTrack-space (`songToTrack`), and a positive id
+     with a slug is still a JACo's upload: only SoundCloud has real permalinks. */
+  const isJacos = id.startsWith('-') || !!card.jacos_slug;
+  if (isJacos && card.username && card.jacos_slug) {
+    return `/${encodeURIComponent(card.username)}/${encodeURIComponent(card.jacos_slug)}`;
+  }
+  const url = card.permalink_url ?? '';
+  const m = /^https?:\/\/(?:www\.)?soundcloud\.com\/([^/?#]+)\/([^/?#]+)/i.exec(url);
+  if (m) return `/soundcloud/${encodeURIComponent(m[1])}/${encodeURIComponent(m[2])}`;
+  if (url.startsWith('/') && url.split('/').filter(Boolean).length === 2) return url;
+  return undefined;
+}
+
 export interface LeaderRow {
   username: string;
   display_name: string | null;
   avatar_url: string | null;
-  /** plays, fame or hypes, depending on the board */
+  /** up to four covers from Most played, for the mosaic an account without a
+   *  picture shows instead of a bare initial */
+  art?: string[] | null;
+  /** plays, fame, hypes or seconds of listening, depending on the board */
   value: number;
 }
 

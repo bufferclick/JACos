@@ -6,6 +6,7 @@ import {
   startLibrarySync,
   currentUsername,
   rememberAccount,
+  ensureCurrentAccountRemembered,
   getKnownAccounts,
   switchAccount,
   forgetAccount,
@@ -16,6 +17,7 @@ import {
 import { toast } from '../lib/toast';
 import { navigate } from '../lib/router';
 import Logo from './Logo';
+import { avatarOf, usePublicProfile } from '../lib/publicProfile';
 
 type Mode = 'signin' | 'signup';
 
@@ -24,6 +26,26 @@ type Mode = 'signin' | 'signup';
  * `jacos:open-signin`). Small on purpose: a username, a password, and — when
  * creating an account — one question about your existing local data.
  */
+/**
+ * The picture of an account in the switcher.
+ *
+ * A letter is not a profile: the list is exactly where you choose *who* you are,
+ * and the only thing distinguishing two accounts was the first letter of their
+ * handles. Each row now shows the picture the account chose.
+ */
+function SwitchAvatar({ username }: { username: string }) {
+  const profile = usePublicProfile(username);
+  const src = avatarOf(profile);
+  if (src) {
+    return <img className="switch-avatar switch-avatar-img" src={src} alt="" width={30} height={30} loading="lazy" />;
+  }
+  return (
+    <span className="switch-avatar" aria-hidden="true">
+      {username.slice(0, 1).toUpperCase()}
+    </span>
+  );
+}
+
 export default function SignInSheet() {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<Mode>('signin');
@@ -42,6 +64,9 @@ export default function SignInSheet() {
   useEffect(() => {
     const onOpen = () => {
       setOpen(true);
+      // the account in use is always listed, even if it was restored from
+      // storage rather than typed in this tab
+      ensureCurrentAccountRemembered();
       setKnown(getKnownAccounts());
       setError(null);
       setMode('signin');
@@ -217,7 +242,7 @@ export default function SignInSheet() {
                         }
                       }}
                     >
-                      <span className="switch-avatar" aria-hidden="true">{acct.username.slice(0, 1).toUpperCase()}</span>
+                      <SwitchAvatar username={acct.username} />
                       <span className="switch-name">@{acct.username}</span>
                       {active && <span className="switch-badge">signed in</span>}
                       {switching === acct.username && <span className="btn-spinner" aria-hidden="true" />}

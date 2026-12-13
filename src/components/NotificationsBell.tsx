@@ -128,7 +128,10 @@ export default function NotificationsBell() {
                   href={
                     n.kind === 'unblock_cleared'
                       ? `/${encodeURIComponent(me ?? '')}/notifications`
-                      : n.link ?? `/${encodeURIComponent(me ?? '')}/notifications`
+                      : n.kind === 'hype' && n.actor
+                        ? /* "someone hyped you" opens *them* */
+                          `/${encodeURIComponent(n.actor)}`
+                        : n.link ?? `/${encodeURIComponent(me ?? '')}/notifications`
                   }
                   className={`notif-bell-row${n.read ? '' : ' is-unread'}`}
                   onClick={() => {
