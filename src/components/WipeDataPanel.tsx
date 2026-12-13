@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { currentUsername } from '../lib/account';
 import { ownerWipeDatabase } from '../lib/supabase';
+import { emptyJacosAudioBucket } from '../lib/jacosSongs';
 import { toast } from '../lib/toast';
 
 /**
@@ -37,7 +38,23 @@ export default function WipeDataPanel() {
       // account. The server refuses unless the JWT really belongs to @buffer.
       if (scope === 'database' || scope === 'both') {
         const report = await ownerWipeDatabase('WIPE JACOS');
-        setReport(report ?? {});
+        // The rows go in SQL; the audio files cannot (this project forbids
+        // deleting `storage.objects` directly), so they go through the Storage
+        // API — and if that fails the panel says so instead of leaving orphaned
+        // files behind a "wiped" message.
+        if (report?.storage_api_needed || (Number(report?.audio_files) || 0) > 0) {
+          const audio = await emptyJacosAudioBucket().catch((err: unknown) => ({
+            ok: false,
+            deleted: 0,
+            error: err instanceof Error ? err.message : 'Storage refused the delete.',
+          }));
+          setReport({ ...(report ?? {}), audio_files: audio.ok ? audio.deleted : Number(report?.audio_files) || 0 });
+          if (!audio.ok) {
+            toast(`The database was wiped, but the audio files were not removed (${audio.error}).`, { ttl: 10_000 });
+          }
+        } else {
+          setReport(report ?? {});
+        }
         const parts = Object.entries(report ?? {})
           .filter(([, v]) => Number(v) > 0)
           .map(([k, v]) => `${v} ${k.replace(/_/g, ' ')}`)
@@ -163,10 +180,12 @@ export default function WipeDataPanel() {
             <>
               <p className="wipe-warn">Done — the server reported:</p>
               <ul className="wipe-report-list">
-                {Object.entries(report ?? {}).map(([key, value]) => (
+                {Object.entries(report ?? {})
+                  .filter(([key]) => key !== 'storage_api_needed')
+                  .map(([key, value]) => (
                   <li key={key}>
                     <span>{key.replace(/_/g, ' ')}</span>
-                    <strong>{value}</strong>
+                    <strong>{String(value)}</strong>
                   </li>
                 ))}
               </ul>

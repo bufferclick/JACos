@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 import { artwork, avatar, type SCTrack } from '../lib/soundcloud';
-import { fmtFullCount, fmtDuration } from '../lib/format';
+import { fmtDuration } from '../lib/format';
 import { usePlayer } from '../state/PlayerContext';
 import { useDocumentTitle } from '../lib/router';
 import { toast } from '../lib/toast';
 import { isTrackLiked, toggleLikedTrack } from '../lib/localLibrary';
 import TrackMenu from '../components/TrackMenu';
 import AddToPlaylistButton from '../components/AddToPlaylistButton';
-import UnblockedVersions from '../components/UnblockedVersions';
 import { getSong, songToTrack, type JacosSong } from '../lib/jacosSongs';
+import { getPublicProfile } from '../lib/supabase';
 import TrackPage from './TrackPage';
 
 /**
@@ -23,6 +23,8 @@ export default function JacosSongPage({ username, slug }: { username: string; sl
   const [loading, setLoading] = useState(true);
   const [missing, setMissing] = useState(false);
   const [liked, setLiked] = useState(false);
+  /** the uploader's own picture (a liked track's artwork), if they picked one */
+  const [uploader, setUploader] = useState<{ username: string; text: string | null; avatar: string | null } | null>(null);
   const { playQueue, toggle, current, status } = usePlayer();
 
   useEffect(() => {
@@ -45,6 +47,24 @@ export default function JacosSongPage({ username, slug }: { username: string; sl
   useEffect(() => {
     if (track) setLiked(isTrackLiked(track.id));
   }, [track?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Who uploaded this — with their face, not just a handle.
+  useEffect(() => {
+    let alive = true;
+    setUploader(null);
+    if (!song) return;
+    void getPublicProfile(song.username).then((p) => {
+      if (!alive) return;
+      setUploader({
+        username: song.username,
+        text: p?.display_name?.trim() || null,
+        avatar: p?.pfp_track?.artwork_url ? artwork(p.pfp_track.artwork_url, 't200x200') : null,
+      });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [song?.username, song?.id]);
 
   useDocumentTitle(song ? song.title : null);
 
@@ -106,14 +126,20 @@ export default function JacosSongPage({ username, slug }: { username: string; sl
       <div className="track-page-info">
         <p className="track-page-artist">
           <a href={`/${encodeURIComponent(song.username)}`}>
-            <span className="artist-badge artist-badge-jacos" aria-hidden="true">[\]</span>
-            {song.username}
+            {uploader?.avatar ? (
+              <img className="artist-pfp" src={uploader.avatar} alt="" width={22} height={22} loading="lazy" />
+            ) : (
+              <span className="artist-badge artist-badge-jacos" aria-hidden="true">[\]</span>
+            )}
+            {uploader?.text || song.username}
+            {uploader?.text && <span className="artist-handle">@{song.username}</span>}
           </a>
         </p>
         <h1 className="track-page-title">{song.title}</h1>
         <p className="track-page-meta">
+          {/* a JACo's song has no play counter: the number was always 0 and
+              read like a rating nobody had given */}
           {fmtDuration(song.duration_ms)}
-          {typeof song.plays === 'number' && <> · {fmtFullCount(song.plays)} plays</>}
           {' · '}
           <span className="jacos-tag">JACo’s song</span>
         </p>
@@ -134,8 +160,9 @@ export default function JacosSongPage({ username, slug }: { username: string; sl
           <code>/{song.username}/{song.slug}</code>
         </p>
 
-        {/* a JACo's song can itself stand in for a blocked SoundCloud song */}
-        <UnblockedVersions title={song.title} artist={song.username} trackId={null} />
+        {/* No unblocks here: an unblock stands in for a song SoundCloud will
+            not serve, and a JACo's song already plays. Offering "unblock this"
+            on our own upload was a dead end. */}
       </div>
     </div>
   );

@@ -457,3 +457,66 @@ export async function setProfilePfp(track: SCTrack | null): Promise<boolean> {
 export function storageHeaders(): Record<string, string> {
   return authHeaders();
 }
+
+/**
+ * Delete every file in the `jacos-audio` bucket.
+ *
+ * The database wipe cannot do this from SQL any more: this project answers
+ * "Direct deletion from storage tables is not allowed. Use the Storage API"
+ * from a `protect_delete` trigger on `storage.objects`. The Storage API is the
+ * documented route, so the wipe calls it with the owner's own token (the bucket
+ * policy allows a delete for any authenticated user, and the wipe only ever
+ * runs for @buffer).
+ */
+export async function emptyJacosAudioBucket(): Promise<{ ok: boolean; deleted: number; error?: string }> {
+  const session = getSession();
+  if (!session) return { ok: false, deleted: 0, error: 'Not signed in.' };
+  const auth = { apikey: SUPABASE_KEY, authorization: `Bearer ${session.access_token}` };
+
+  // Ask the Storage API for just the paths. Buckets are flat here (folder per
+  // uploader, one file per song), so two levels is everything.
+  const prefixes: string[] = [''];
+  const names: string[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < 24; page += 1) {
+    const url = new URL(`${SUPABASE_URL}/storage/v1/object/list/jacos-audio`);
+    const res = await fetch(url.toString(), {
+      method: 'POST',
+      headers: { ...auth, 'content-type': 'application/json' },
+      body: JSON.stringify({ prefix: '', limit: 1000, offset: page * 1000, sortBy: { column: 'name', order: 'asc' } }),
+    }).catch(() => null);
+    if (!res || !res.ok) break;
+    const rows = (await res.json().catch(() => [])) as { id?: string | null; name: string }[];
+    if (!Array.isArray(rows) || rows.length === 0) break;
+    for (const row of rows) {
+      // a folder (`id === null`) is expanded one level deep below
+      if (row.id) names.push(row.name);
+      else prefixes.push(row.name);
+    }
+    if (rows.length < 1000) break;
+  }
+
+  for (const folder of prefixes.filter(Boolean)) {
+    const res = await fetch(`${SUPABASE_URL}/storage/v1/object/list/jacos-audio`, {
+      method: 'POST',
+      headers: { ...auth, 'content-type': 'application/json' },
+      body: JSON.stringify({ prefix: folder, limit: 1000, offset: 0 }),
+    }).catch(() => null);
+    if (!res || !res.ok) continue;
+    const rows = (await res.json().catch(() => [])) as { id?: string | null; name: string }[];
+    for (const row of rows) if (row.id) names.push(`${folder}/${row.name}`);
+  }
+
+  if (names.length === 0) return { ok: true, deleted: 0 };
+
+  const del = await fetch(`${SUPABASE_URL}/storage/v1/object/jacos-audio`, {
+    method: 'DELETE',
+    headers: { ...auth, 'content-type': 'application/json' },
+    body: JSON.stringify({ prefixes: names }),
+  }).catch(() => null);
+  if (!del || !del.ok) {
+    const text = await del?.text().catch(() => '') ?? '';
+    return { ok: false, deleted: 0, error: text || `Storage answered HTTP ${del?.status ?? 0}` };
+  }
+  return { ok: true, deleted: names.length };
+}

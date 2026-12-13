@@ -200,7 +200,12 @@ export default function TrackMenu({
               Open on SoundCloud
             </a>
           )}
-          {!isJacos && <span className="track-menu-sep" aria-hidden="true" />}
+          {/* Unblocking is for songs SoundCloud will not serve. One of ours
+              already plays, so the whole group is hidden for a JACo's song —
+              it was a menu of dead ends. */}
+          {!isJacos && (
+            <>
+          <span className="track-menu-sep" aria-hidden="true" />
           <button
             role="menuitem"
             onClick={() => {
@@ -231,6 +236,8 @@ export default function TrackMenu({
             </svg>
             Unblocks{unblockCount > 0 ? ` (${unblockCount})` : ' — none yet'}
           </button>
+            </>
+          )}
         </div>
       )}
 

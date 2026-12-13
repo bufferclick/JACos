@@ -3469,3 +3469,23 @@ body.has-player .footer { padding-bottom: calc(var(--playerbar-h) + var(--tabbar
   display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
 }
 .unblock-offer p { margin: 0; flex: 1 1 240px; font-size: 13.5px; color: var(--text-secondary); }
+
+/* ---- a JACo's song page: the uploader's face, no unblock dead ends ---- */
+.artist-pfp {
+  width: 22px; height: 22px; border-radius: 50%; object-fit: cover;
+  flex: 0 0 auto; background: var(--panel-grey);
+}
+.track-page-artist a { display: inline-flex; align-items: center; gap: 8px; }
+.artist-handle { color: var(--text-faint); font-weight: 600; font-size: .92em; }
+
+/* The three-dot menu opens *inside* the page, not off the edge of it: with the
+   page scrolled the pop was clipped by the viewport ("can't see the whole
+   panel"). Keep it on screen and let it scroll if the window is short. */
+.track-menu-pop {
+  max-height: min(70vh, 520px);
+  overflow-y: auto;
+  max-width: min(92vw, 320px);
+}
+@media (max-width: 640px) {
+  .track-menu-pop { min-width: 0; width: max-content; }
+}
