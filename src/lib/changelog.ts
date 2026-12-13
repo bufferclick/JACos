@@ -27,6 +27,17 @@ export interface ReleaseNote {
 
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '0.5.2',
+    date: '2026-12-13',
+    headline: 'A chromatic logo, a fame history you can actually read, and a refresh that starts in your own colours.',
+    items: [
+      'The link preview is now the JACo\'s mark in a chromatic gradient on a dark card — the same image on phones and on desktop, with no small-text version for mobile.',
+      'Refreshing while a song plays puts you back on that song at the second you left, paused, with one press to continue. Pressing a song anywhere still starts it at 0:00.',
+      'No more flash: the app is not painted until the theme is known, and the last theme you used is applied before the first frame — including a profile\'s colour when you open a profile link.',
+      'The fame history is a real list: what the award was for, the song it was for, the day, and the amount in a badge that is solid for an unblock and tinted for a song.',
+    ],
+  },
+  {
     version: '0.5.1',
     date: '2026-12-13',
     headline: 'The song list works again, a play always starts at the beginning, and the phone layout is a phone layout.',
