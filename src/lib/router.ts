@@ -41,6 +41,8 @@ export type Route =
   | { name: 'jacosSongs'; username: string }
   /** every song uploaded to JACo's: /songs */
   | { name: 'allsongs' }
+  /** what changed, release by release: /changelog */
+  | { name: 'changelog' }
   /** the upload form */
   | { name: 'upload' }
   /** the owner's review queue / anyone's inbox */
@@ -56,6 +58,7 @@ export const RESERVED_FIRST = new Set([
   'recent', 'recently-played', 'most-played', 'mostplayed', 'account', 'signin', 'public', 'api', 'assets', 'static', 'settings', 'raw',
   'download', 'offline', 'sitemap', 'robots', 'favicon', 'og', 'manifest',
   'index', 'help', 'about', '_redirects', 'sw', 'workers', 'upload', 'notifications', 'mod', 'songs',
+  'changelog', 'whats-new',
 ]);
 
 /** Username rules: no spaces, lowercase letters, digits and `_` only. */
@@ -86,7 +89,7 @@ export function parsePath(pathname: string): Route {
     return { name: 'mostplayed', username: rest[0].toLowerCase() };
   }
   if (lower === 'signin') return { name: 'signin' };
-  if (lower === 'songs' && !rest[0]) return { name: 'allsongs' };
+  if ((lower === 'changelog' || lower === 'whats-new') && !rest[0]) return { name: 'changelog' };
   if (lower === 'upload') return { name: 'upload' };
   if (lower === 'notifications') return { name: 'notifications' };
   // SoundCloud playlists: /playlist/<soundcloud id>

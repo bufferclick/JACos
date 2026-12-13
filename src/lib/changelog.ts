@@ -1,0 +1,95 @@
+/**
+ * Every update, in one place.
+ *
+ * The changelog used to live only in README.md, which meant a user had to leave
+ * the app, find the repo and read markdown to learn what changed — and the
+ * "what's new" notification had nowhere to point. This is the source the app
+ * shows, the `/changelog` page renders and the update ping links to.
+ *
+ * Rules for adding an entry:
+ *  - newest first, and `version` must match package.json's current version for
+ *    the top one;
+ *  - write it for the person using the app, not for a git log: what changed,
+ *    why it mattered, no jargon and no emoji.
+ */
+
+export interface ReleaseNote {
+  version: string;
+  /** ISO date of the release */
+  date: string;
+  /** one line: the shape of the update */
+  headline: string;
+  /** the things it changed */
+  items: string[];
+  /** fixes, listed separately so they read as repairs and not features */
+  fixes?: string[];
+}
+
+export const RELEASES: ReleaseNote[] = [
+  {
+    version: '0.5.0',
+    date: '2026-12-13',
+    headline: 'Every surface follows your colour, our own songs look like songs, and the app can tell you what changed.',
+    items: [
+      'The site mark, the audio visualiser and the waveforms now use your theme colour instead of staying SoundCloud orange.',
+      'Page, card, field and selection colours are built from your theme, and text on top of it flips between black and white by brightness.',
+      'JACo’s songs are listed one per row — the same shape as a search result — with artwork, waveform, likes and length.',
+      'A changelog inside the app, linked from the bottom of the sidebar, the account menu and an Updates tab on phones.',
+      'Update notifications: the first load of a new version tells everyone, with a button to that exact release.',
+      'Mark all as read in notifications.',
+      'Link previews with real artwork and details when a JACo’s link is shared.',
+      'Profiles on a phone: stacked hero, stat tiles, full-width buttons and a two-across most-played grid.',
+    ],
+    fixes: [
+      'The JACo’s songs page is readable on every device again after the crash fix.',
+    ],
+  },
+  {
+    version: '0.4.9',
+    date: '2026-12-13',
+    headline: 'Themes that cover the whole app, unblock requests you can follow, and a changelog you can read here.',
+    items: [
+      'Your theme now paints every page, not just your profile — and visiting someone else wears their colour until you leave.',
+      'Text on top of your colour flips to black or white by how bright the colour is, so a pale theme stays readable.',
+      'A blocked song with no copy can be requested from the song itself. Everyone else is told, and the first accepted copy wins.',
+      'A song somebody is already unblocking says so, and offers to tell you when it lands. Saying yes also hypes whoever delivered it.',
+      'JACo’s songs are listed one per row, the same shape as a search result.',
+      'Fame opens a list of every award, with the reason and the date.',
+      'The audio visualiser and the waveforms now follow your theme’s colour instead of staying SoundCloud orange.',
+      'This changelog, the update notification, and a “mark all as read” button in notifications.',
+    ],
+    fixes: [
+      'The app would not open at all after a theme change: applying a theme re-entered itself until the browser ran out of stack.',
+      'Unblock requests were saved but nobody was told, because the tables behind them had no database permissions.',
+      'The JACo’s songs page crashed on every load because the query left out each song’s audio file.',
+      'The “…” menu was clipped near the top of the screen; it now opens downward when there is no room above it.',
+    ],
+  },
+  {
+    version: '0.4.8',
+    date: '2026-12-12',
+    headline: 'The wipe finishes, our own songs stop pretending to be blocked, and a song page shows its uploader.',
+    items: [
+      'The wipe clears the audio files too, through the storage API instead of SQL.',
+      'A JACo’s song has no unblocks and cannot be unblocked — the menu, the badge and the upload form all agree.',
+      'No play counter on our own songs; the page shows the length and the JACo’s tag instead.',
+      'A song page shows the uploader’s picture and handle.',
+    ],
+  },
+  {
+    version: '0.4.7',
+    date: '2026-12-12',
+    headline: 'Your own songs link to your own pages, blocked songs play their copies, and profiles get a colour.',
+    items: [
+      'JACo’s songs in the player bar link to /<user>/<song> instead of a SoundCloud address that does not exist.',
+      'A blocked song plays its uploaded copy automatically before it reports a failure.',
+      'One press plays: a silent source retries, then falls back, without a second tap.',
+      'Profiles get a theme colour, worn while you are on that profile.',
+    ],
+  },
+];
+
+/** The newest release, which is what the update notification names. */
+export function latestRelease(): ReleaseNote {
+  return RELEASES[0];
+}

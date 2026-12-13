@@ -276,7 +276,7 @@ export default function Home() {
             {liked.length > 0 && (
               <a className="shelf-card" href="/likes">
                 <span className="shelf-art is-likes" aria-hidden="true">
-                  <svg viewBox="0 0 16 16" width="24" height="24" fill="#ff5500"><path d="M8 14.2s-5.9-3.8-7.6-8.9C-.5 2.3 1.8.7 3.9.7c1.5 0 3 .9 4.1 2.4C9.1 1.6 10.6.7 12.1.7c2.1 0 4.4 1.6 3.5 4.6-1.7 5.1-7.6 8.9-7.6 8.9Z" /></svg>
+                  <svg viewBox="0 0 16 16" width="24" height="24" fill="var(--orange)"><path d="M8 14.2s-5.9-3.8-7.6-8.9C-.5 2.3 1.8.7 3.9.7c1.5 0 3 .9 4.1 2.4C9.1 1.6 10.6.7 12.1.7c2.1 0 4.4 1.6 3.5 4.6-1.7 5.1-7.6 8.9-7.6 8.9Z" /></svg>
                 </span>
                 <span className="shelf-meta">
                   <span className="shelf-title">Your likes</span>

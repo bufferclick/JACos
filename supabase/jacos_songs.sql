@@ -1049,3 +1049,46 @@ alter default privileges in schema public grant usage, select on sequences to au
  *   jacos_watch_unblock(track, bool)  → {ok, watching}
  * Bodies live in Supabase; mirrored on apply.
  */
+
+/* ---------------------------------------------------------------- 0.5.0 --- */
+
+/* Every app version, so "what's new" is one row per version, not per reload. */
+create table if not exists public.jacos_releases (
+  version text primary key,
+  released_at timestamptz not null default now()
+);
+grant select on public.jacos_releases to anon, authenticated;
+
+/*
+ * Called on every load with the running version. The first load of a version
+ * inserts the row and notifies everyone once; every later load is a no-op, so a
+ * refresh never re-pings. The link carries the release anchor, so the
+ * "view changelog" button lands on that exact entry.
+ */
+create or replace function public.jacos_announce_release(p_version text, p_headline text default null)
+returns jsonb language plpgsql security definer set search_path = public
+as $fn$
+declare
+  v_new boolean := false;
+begin
+  if coalesce(p_version, '') = '' then return jsonb_build_object('ok', false); end if;
+
+  insert into public.jacos_releases (version) values (p_version)
+  on conflict (version) do nothing;
+  v_new := found;
+
+  if v_new then
+    insert into public.jacos_notifications (user_id, kind, title, body, link, actor)
+    select p.user_id, 'release',
+           'JACo''s updated to v' || p_version,
+           'To see what changed, please view the changelog!',
+           '/changelog#v' || p_version, null
+      from public.jacos_profiles p
+     where coalesce(p.is_banned, false) = false;
+    perform public.jacos_ping('release', jsonb_build_object('version', p_version));
+  end if;
+
+  return jsonb_build_object('ok', true, 'new', v_new, 'version', p_version);
+end;
+$fn$;
+grant execute on function public.jacos_announce_release(text, text) to anon, authenticated;

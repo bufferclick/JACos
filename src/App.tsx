@@ -15,6 +15,7 @@ import NotFound from './pages/NotFound';
 import ResolvePage from './pages/ResolvePage';
 import SearchPage from './pages/SearchPage';
 import SongsPage from './pages/SongsPage';
+import ChangelogPage from './pages/ChangelogPage';
 import LikesPage from './pages/LikesPage';
 import PlaylistsPage from './pages/PlaylistsPage';
 import LocalPlaylistPage from './pages/LocalPlaylistPage';
@@ -42,6 +43,20 @@ import { isProfileTheme, paintOwnTheme, setOwnTheme, themeOwner } from './lib/th
 import { getPublicProfile } from './lib/supabase';
 import { currentUsername, onAccountChange } from './lib/account';
 import { onLiveChange } from './lib/live';
+import { announceRelease } from './lib/jacosSongs';
+
+/**
+ * Announce the running version once per release.
+ *
+ * Runs on every load and is free when the version is already known — the server
+ * decides, so two browsers opening at once still produce one round of
+ * notifications rather than two.
+ */
+function useReleaseAnnouncement(): void {
+  useEffect(() => {
+    void announceRelease(appVersion);
+  }, []);
+}
 
 /**
  * Whose colours the app wears right now.
@@ -100,6 +115,7 @@ function useProfileThemeScope(): void {
 function Routed() {
   const route = useRoute();
   useProfileThemeScope();
+  useReleaseAnnouncement();
   // Every route renders inside its own boundary, keyed by the path, so one
   // broken page shows a message instead of an empty grey screen — and walking
   // away from it (or back) mounts a clean tree.
@@ -122,6 +138,8 @@ function RouteSwitch({ route }: { route: ReturnType<typeof useRoute> }) {
       return <ResolvePage key={route.scPath} scPath={route.scPath} />;
     case 'allsongs':
       return <SongsPage />;
+    case 'changelog':
+      return <ChangelogPage />;
     case 'search':
       return <SearchPage key={route.q} q={route.q} />;
     case 'library':

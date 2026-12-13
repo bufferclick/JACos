@@ -708,3 +708,23 @@ export async function watchUnblock(
     return false;
   }
 }
+
+/**
+ * Tell the app (once per release) that this version is now in people's hands.
+ *
+ * The first person to load a new build causes one notification per account —
+ * "JACo's updated to vX, view the changelog" — and every later load is a no-op,
+ * so a reload never re-pings anyone. The notification's link carries the anchor
+ * of that exact release, so "view changelog" lands on the right entry.
+ */
+export async function announceRelease(version: string): Promise<boolean> {
+  try {
+    const res = await rpcCall<{ new?: boolean }>('jacos_announce_release', {
+      p_version: version,
+      p_headline: null,
+    });
+    return res?.new === true;
+  } catch {
+    return false;
+  }
+}

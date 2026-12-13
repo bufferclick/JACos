@@ -32,6 +32,7 @@ export default function NotificationsPage() {
   const [pending, setPending] = useState<JacosSong[]>([]);
   const [myUploads, setMyUploads] = useState<JacosSong[]>([]);
   const [requests, setRequests] = useState<UnblockRequest[]>([]);
+  const [markingRead, setMarkingRead] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
   const [loading, setLoading] = useState(true);
   const [note, setNote] = useState<Record<string, string>>({});
@@ -221,7 +222,22 @@ export default function NotificationsPage() {
       )}
 
       <section aria-label="Inbox">
-        <h2 className="notif-h2">Inbox</h2>
+        <div className="notif-h2-row">
+          <h2 className="notif-h2">Inbox</h2>
+          {items.some((n) => !n.read) && (
+            <button
+              className="btn btn-sm btn-outline"
+              disabled={markingRead}
+              onClick={() => {
+                setMarkingRead(true);
+                setItems((prev) => prev.map((n) => ({ ...n, read: true })));
+                void markNotificationsRead().finally(() => setMarkingRead(false));
+              }}
+            >
+              {markingRead ? 'Marking…' : 'Mark all as read'}
+            </button>
+          )}
+        </div>
         {loading ? (
           <p className="unblocked-note">Loading…</p>
         ) : items.length === 0 ? (
@@ -239,7 +255,9 @@ export default function NotificationsPage() {
                   {n.actor && <small className="notif-actor">by {n.actor}</small>}
                 </span>
                 {n.link && (
-                  <a className="btn btn-sm btn-ghost" href={n.link}>Open</a>
+                  <a className="btn btn-sm btn-ghost" href={n.link}>
+                    {n.kind === 'release' ? 'View changelog' : 'Open'}
+                  </a>
                 )}
               </li>
             ))}
