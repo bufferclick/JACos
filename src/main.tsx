@@ -66,7 +66,7 @@ try {
     'recent', 'recently-played', 'most-played', 'mostplayed', 'account', 'signin', 'public', 'api',
     'assets', 'static', 'settings', 'raw', 'download', 'offline', 'sitemap', 'robots', 'favicon',
     'og', 'manifest', 'index', 'help', 'about', 'upload', 'notifications', 'mod', 'songs',
-    'changelog', 'whats-new',
+    'changelog', 'whats-new', 'request',
   ]);
   if (first && !RESERVED.has(first)) paintStoredProfileTheme(first);
   else paintStoredTheme();

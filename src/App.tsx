@@ -30,6 +30,7 @@ import SignInPage from './pages/SignInPage';
 import TrackPage from './pages/TrackPage';
 import JacosSongPage from './pages/JacosSongPage';
 import UploadPage from './pages/UploadPage';
+import UnblockRequestPage from './pages/UnblockRequestPage';
 import NotificationsPage from './pages/NotificationsPage';
 import ModPanelPage from './pages/ModPanelPage';
 import SignInSheet from './components/SignInSheet';
@@ -158,6 +159,8 @@ function RouteSwitch({ route }: { route: ReturnType<typeof useRoute> }) {
       return <JacosSongPage key={`${route.username}/${route.slug}`} username={route.username} slug={route.slug} />;
     case 'upload':
       return <UploadPage />;
+    case 'unblockrequest':
+      return <UnblockRequestPage key={route.id} id={route.id} />;
     case 'notifications':
       return <NotificationsPage key={route.username ?? 'me'} />;
     case 'mod':

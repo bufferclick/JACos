@@ -1127,3 +1127,38 @@ begin
 end;
 $fn$;
 grant execute on function public.jacos_most_played(text) to anon, authenticated;
+
+/* ---------------------------------------------------------------- 0.6.0 --- */
+
+/*
+ * An unblock request is a page.
+ *
+ * The request notification used to link to '/songs', so "someone asked for this
+ * song" landed you on every song on the site. Each request now has `/request/<id>`
+ * with the song, the asker, and a way to submit a file.
+ */
+create or replace function public.jacos_unblock_request(p_id uuid)
+returns jsonb language plpgsql stable security definer set search_path = public
+as $fn$
+declare r public.jacos_unblock_requests;
+begin
+  select * into r from public.jacos_unblock_requests where id = p_id;
+  if r.id is null then return null; end if;
+  return jsonb_build_object(
+    'id', r.id, 'requester', r.requester_name, 'title', r.title, 'artist', r.artist,
+    'link', r.link, 'sc_link', r.sc_link, 'sc_track_id', r.sc_track_id,
+    'status', r.status, 'fulfilled_by', r.fulfilled_by, 'at', r.created_at);
+end;
+$fn$;
+grant execute on function public.jacos_unblock_request(uuid) to anon, authenticated;
+
+/* `jacos_request_unblock` now links the notification to `/request/<id>` instead
+   of `/songs`; see the function body in Supabase (unchanged otherwise). */
+
+/*
+ * Fame adds up.
+ *
+ * An accepted unblock was awarding `1 + 10` because the song's +1 was added to
+ * the unblock's +10. It is 10, in total. The review function in Supabase carries
+ * this fix (`v_fame := case when v_unblocks > 0 then 10 else 1 end`).
+ */

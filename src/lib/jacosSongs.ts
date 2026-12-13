@@ -763,3 +763,30 @@ export async function getMostPlayedOf(profileUsername: string): Promise<PublicMo
     return null;
   }
 }
+
+/* ---------------------------------------------------- one unblock request */
+
+export interface UnblockRequestDetail {
+  id: string;
+  /** the account name that asked */
+  requester: string;
+  title: string;
+  artist: string | null;
+  /** the SoundCloud page of the song that will not play */
+  link: string | null;
+  sc_link: string | null;
+  sc_track_id: number | null;
+  status: 'open' | 'claimed' | 'fulfilled';
+  fulfilled_by: string | null;
+  at: string;
+}
+
+/** One request, by id — what `/request/<id>` reads. */
+export async function getUnblockRequest(id: string): Promise<UnblockRequestDetail | null> {
+  try {
+    const res = await rpcCall<UnblockRequestDetail>('jacos_unblock_request', { p_id: id });
+    return res && typeof res === 'object' && res.id ? res : null;
+  } catch {
+    return null;
+  }
+}

@@ -46,7 +46,7 @@ const UA =
 const RESERVED = new Set([
   'search', 'library', 'likes', 'playlists', 'playlist', 'recent', 'recently-played',
   'most-played', 'mostplayed', 'account', 'signin', 'public', 'api', 'assets', 'static',
-  'settings', 'raw', 'songs', 'upload', 'notifications', 'mod', 'changelog', 'whats-new',
+  'settings', 'raw', 'songs', 'upload', 'notifications', 'mod', 'changelog', 'whats-new', 'request',
   'soundcloud', 'user', 'u', 'resolve', 'sw', 'workers', 'index', 'help', 'about',
 ]);
 
@@ -325,6 +325,23 @@ function fallbackImage(url: URL): string {
   return `${url.origin}/og.png`;
 }
 
+function segs(pathname: string): string[] {
+  try {
+    return pathname.split('/').filter(Boolean).map((s) => decodeURIComponent(s));
+  } catch {
+    return pathname.split('/').filter(Boolean);
+  }
+}
+
+/** A one-segment path that is not one of the app's own routes: a profile. */
+function profileOnly(parts: string[]): boolean {
+  return parts.length === 1 && !RESERVED.has(parts[0].toLowerCase());
+}
+
+function withoutPicture(meta: Meta): Meta {
+  return { ...meta, image: null, extra: (meta.extra ?? []).filter(([k]) => !k.startsWith('twitter:image')) };
+}
+
 function inject(html: string, meta: Meta): string {
   const tags: [string, string][] = [
     ['og:title', meta.title],
@@ -349,6 +366,13 @@ function inject(html: string, meta: Meta): string {
 
   // Replace the tags the shell already has, then the title, then append the rest.
   let out = html;
+  // a card with no picture must not inherit the shell's banner
+  if (!meta.image) {
+    out = out
+      .replace(/<meta\s+property="og:image"[^>]*>\s*/g, '')
+      .replace(/<meta\s+name="twitter:image"[^>]*>\s*/g, '')
+      .replace(/<meta\s+property="og:image:(width|height|alt)"[^>]*>\s*/g, '');
+  }
   for (const [property, content] of tags) {
     const safe = escapeAttr(content);
     const attr = property.startsWith('twitter:') ? 'name' : 'property';
@@ -371,13 +395,24 @@ export const onRequest = async (ctx: Ctx<Env>): Promise<Response> => {
 
   const described = await describe(ctx.env, url).catch(() => null);
   const response = await ctx.next();
+  /*
+   * The home page and a profile preview WITHOUT a picture.
+   *
+   * Discord's own card supplies a site icon, so an extra 1200x630 banner above
+   * the text reads as clutter, and the site card (a logo on it) is exactly what
+   * the request asked to drop. A song keeps its artwork, because the artwork is
+   * the point of a song. `og:image` is omitted entirely for these two rather
+   * than pointed at a transparent pixel, so nothing is left half-set.
+   */
   const meta = described ?? siteMeta(url);
+  const withoutImage =
+    !segs(url.pathname).length ? withoutPicture(meta) : profileOnly(segs(url.pathname)) ? withoutPicture(meta) : meta;
 
   const type = response.headers.get('content-type') ?? '';
   if (!type.includes('text/html')) return response;
 
   const html = await response.text();
-  const body = inject(html, meta);
+  const body = inject(html, withoutImage);
   return new Response(body, {
     status: response.status,
     headers: {

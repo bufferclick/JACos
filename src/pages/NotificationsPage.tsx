@@ -199,21 +199,29 @@ export default function NotificationsPage() {
           <ul className="unblock-request-list">
             {requests.map((r) => (
               <li key={r.id} className={`unblock-request is-${r.status}`}>
-                <span className="unblock-request-text">
-                  <strong>{r.title}</strong>
-                  {r.artist ? ` · ${r.artist}` : ''}
-                  <small>
-                    asked by <a href={`/${encodeURIComponent(r.requester)}`}>@{r.requester}</a>
-                    {r.status === 'fulfilled' && r.fulfilled_by ? ` · fulfilled by @${r.fulfilled_by}` : ''}
-                    {r.status === 'claimed' && r.fulfilled_by ? ` · claimed by @${r.fulfilled_by}` : ''}
-                  </small>
-                  {/* the page itself, so you can look before you upload */}
-                  {r.link && <code className="unblock-request-link">{r.link}</code>}
-                </span>
+                {/* The whole row opens the request's own page: the song, who
+                    asked, and a way to submit a file. It used to link to the
+                    songs list, which answered nothing. */}
+                <a className="unblock-request-main" href={`/request/${encodeURIComponent(r.id)}`}>
+                  <span className="unblock-request-text">
+                    <strong>{r.title}</strong>
+                    {r.artist ? <span className="unblock-request-artist"> · {r.artist}</span> : null}
+                    <small>
+                      asked by @{r.requester}
+                      {r.status === 'fulfilled' && r.fulfilled_by ? ` · fulfilled by @${r.fulfilled_by}` : ''}
+                      {r.status === 'claimed' && r.fulfilled_by ? ` · claimed by @${r.fulfilled_by}` : ''}
+                    </small>
+                  </span>
+                </a>
                 <span className="unblock-request-side">
-                  <a className="btn btn-sm btn-orange-solid" href="/upload?unblock=1">
-                    Upload it
+                  <a className="btn btn-sm btn-outline" href={`/request/${encodeURIComponent(r.id)}`}>
+                    Open
                   </a>
+                  {r.status !== 'fulfilled' && (
+                    <a className="btn btn-sm btn-orange-solid" href={`/request/${encodeURIComponent(r.id)}`}>
+                      Upload it
+                    </a>
+                  )}
                 </span>
               </li>
             ))}
@@ -256,7 +264,7 @@ export default function NotificationsPage() {
                 </span>
                 {n.link && (
                   <a className="btn btn-sm btn-ghost" href={n.link}>
-                    {n.kind === 'release' ? 'View changelog' : 'Open'}
+                    {n.kind === 'release' ? 'View changelog' : n.kind === 'unblock_request' ? 'Open request' : 'Open'}
                   </a>
                 )}
               </li>

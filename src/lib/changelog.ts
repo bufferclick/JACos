@@ -27,6 +27,25 @@ export interface ReleaseNote {
 
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '0.6.0',
+    date: '2026-12-13',
+    headline: 'An unblock request is a page, a phone layout that behaves, and fame that adds up honestly.',
+    items: [
+      'An unblock request has its own page at /request/<id>. It shows the song, who asked and when, whether anybody can already play it, and a Submit a file button that opens the upload form with that song already attached. Before, the notification opened the whole songs list.',
+      'The notifications bell has a Mark all as read button. Opening the bell no longer marks everything read by itself.',
+      'The JACo\'s link preview on the home page and on a profile no longer carries a picture. A song keeps its artwork.',
+      'The phone player is one compact bar again: artwork, title, like, one full-width seek line and the transport buttons. Speed, volume, queue, shuffle and repeat are in the ··· sheet. It used to stack on top of a floating "pill" layout and cover a third of the screen.',
+      'Profiles on a phone: the hero stacks, stats are a grid of tiles that never overlap, actions are thumb-sized, and the most-played grid is two across.',
+      'Most played is back on the phone: it was only reachable from the sidebar, which phones do not have. It is a Library shortcut now.',
+      'The likes and playlists shelves no longer sit under the player or the tab bar.',
+      'The play count no longer prints under a song on a profile, and the unblock tag is a proper badge.',
+    ],
+    fixes: [
+      'An accepted unblock awarded +11 fame: the song\'s +1 was being added to the unblock\'s +10. It is 10.',
+      'The page was painted in the default colours before the theme was applied. The theme is now on the root before the first frame.',
+    ],
+  },
+  {
     version: '0.5.2',
     date: '2026-12-13',
     headline: 'A chromatic logo, a fame history you can actually read, and a refresh that starts in your own colours.',

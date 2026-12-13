@@ -45,6 +45,8 @@ export type Route =
   | { name: 'changelog' }
   /** the upload form */
   | { name: 'upload' }
+  /** one unblock request, as its own page with the whole story on it */
+  | { name: 'unblockrequest'; id: string }
   /** the owner's review queue / anyone's inbox */
   | { name: 'notifications'; username?: string }
   /** the moderation panel: /<username>/mod */
@@ -58,7 +60,7 @@ export const RESERVED_FIRST = new Set([
   'recent', 'recently-played', 'most-played', 'mostplayed', 'account', 'signin', 'public', 'api', 'assets', 'static', 'settings', 'raw',
   'download', 'offline', 'sitemap', 'robots', 'favicon', 'og', 'manifest',
   'index', 'help', 'about', '_redirects', 'sw', 'workers', 'upload', 'notifications', 'mod', 'songs',
-  'changelog', 'whats-new',
+  'changelog', 'whats-new', 'request',
 ]);
 
 /** Username rules: no spaces, lowercase letters, digits and `_` only. */
@@ -95,6 +97,8 @@ export function parsePath(pathname: string): Route {
   if (lower === 'signin') return { name: 'signin' };
   if ((lower === 'changelog' || lower === 'whats-new') && !rest[0]) return { name: 'changelog' };
   if (lower === 'upload') return { name: 'upload' };
+  // /request/<id> — the page an "unblock request" notification opens
+  if (lower === 'request' && rest[0]) return { name: 'unblockrequest', id: rest[0] };
   if (lower === 'notifications') return { name: 'notifications' };
   // SoundCloud playlists: /playlist/<soundcloud id>
   // JACos playlists:     /playlist/<local id>   (ids that aren't numbers are local)
