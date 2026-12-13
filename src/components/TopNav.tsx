@@ -11,6 +11,10 @@ import { openSignIn } from '../lib/router';
 import { currentUsername, isSignedIn, onAccountChange } from '../lib/account';
 import AccountMenu from './AccountMenu';
 import NotificationsBell from './NotificationsBell';
+import MobileMenu from './MobileMenu';
+import CreatePlaylistModal from './CreatePlaylistModal';
+import { playlistSlug } from '../lib/localLibrary';
+import type { LocalPlaylist } from '../lib/localLibrary';
 
 export const GITHUB_URL = 'https://github.com/bufferclick/JACos';
 
@@ -21,6 +25,9 @@ export default function TopNav() {
   const [settingsSection, setSettingsSection] = useState<'account' | null>(null);
   const [theme, setTheme] = useState<ThemePref>(() => getThemePref());
   const [signedIn, setSignedIn] = useState(() => isSignedIn());
+  /** the phone menu, and the "new playlist" sheet it can open */
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [newPlaylistOpen, setNewPlaylistOpen] = useState(false);
   const me = currentUsername();
 
   useEffect(() => onAccountChange(() => setSignedIn(isSignedIn())), []);
@@ -96,6 +103,18 @@ export default function TopNav() {
     <>
       <header className="topnav">
         <div className="topnav-inner">
+          {/* phones: the rail's whole list, one tap away */}
+          <button
+            className="icon-btn topnav-menu"
+            onClick={() => setMenuOpen(true)}
+            aria-label="Menu"
+            title="Menu"
+            aria-expanded={menuOpen}
+          >
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+              <path d="M3 5.5h14M3 10h14M3 14.5h14" />
+            </svg>
+          </button>
           <Logo size={40} />
           <form className="search" role="search" onSubmit={(e) => void submit(e)}>
             <svg className="search-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -163,6 +182,17 @@ export default function TopNav() {
           </div>
         </div>
       </header>
+
+      <MobileMenu
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        onNewPlaylist={() => setNewPlaylistOpen(true)}
+      />
+      <CreatePlaylistModal
+        open={newPlaylistOpen}
+        onClose={() => setNewPlaylistOpen(false)}
+        onCreated={(pl: LocalPlaylist) => navigate(`/playlist/${encodeURIComponent(playlistSlug(pl))}`)}
+      />
 
       {/*
         A phone has no room for the search field in the header, and hiding it

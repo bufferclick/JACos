@@ -508,18 +508,28 @@ export default function AccountPage({ username }: { username: string }) {
             </div>
             <div>
               <dt>Likes</dt>
+              {/* switched off must read as a dash, not as the number: that is
+                  the whole point of "what your profile shows" */}
               <dd>
-                <a className="stat-link" href="#likes" onClick={(e) => { e.preventDefault(); setTab('likes'); scrollToSection('account-library'); }} title="See the liked tracks">
-                  {fmtFullCount(profile.track_count)}
-                </a>
+                {profile.hide_likes ? (
+                  <span className="stat-hidden" title="This profile keeps its likes private">—</span>
+                ) : (
+                  <a className="stat-link" href="#likes" onClick={(e) => { e.preventDefault(); setTab('likes'); scrollToSection('account-library'); }} title="See the liked tracks">
+                    {fmtFullCount(profile.track_count)}
+                  </a>
+                )}
               </dd>
             </div>
             <div>
               <dt>Playlists</dt>
               <dd>
-                <a className="stat-link" href="#playlists" onClick={(e) => { e.preventDefault(); setTab('playlists'); scrollToSection('account-library'); }} title="See the playlists">
-                  {fmtFullCount(profile.playlist_count)}
-                </a>
+                {profile.hide_playlists ? (
+                  <span className="stat-hidden" title="This profile keeps its playlists private">—</span>
+                ) : (
+                  <a className="stat-link" href="#playlists" onClick={(e) => { e.preventDefault(); setTab('playlists'); scrollToSection('account-library'); }} title="See the playlists">
+                    {fmtFullCount(profile.playlist_count)}
+                  </a>
+                )}
               </dd>
             </div>
             <div>
@@ -664,13 +674,21 @@ export default function AccountPage({ username }: { username: string }) {
             they are the public record of who wants to hear what, so they always show.
           </p>
 
-          <label className="account-visibility">
-            <input type="checkbox" checked={isPublic} onChange={(e) => setPublic(e.target.checked)} />
-            <span>
+          <div className="privacy-row is-switch account-visibility">
+            <span className="privacy-row-text">
               <strong>Public profile</strong>
               <small>Off means only you can open this page. Your songs stay playable from /songs.</small>
             </span>
-          </label>
+            <label className="switch privacy-switch">
+              <input
+                type="checkbox"
+                checked={isPublic}
+                onChange={(e) => setPublic(e.target.checked)}
+                aria-label="Public profile"
+              />
+              <span className="switch-track" aria-hidden="true"><span className="switch-thumb" /></span>
+            </label>
+          </div>
 
           <div className={`privacy-list${isPublic ? '' : ' is-muted'}`} aria-label="Sections others can see">
             {([
@@ -680,16 +698,20 @@ export default function AccountPage({ username }: { username: string }) {
               ['fame', 'Fame', 'Your fame total and the history behind it.'],
               ['songs', 'Songs', 'The songs you have uploaded to JACo’s.'],
             ] as const).map(([key, label, note]) => (
-              <label key={key} className="privacy-row">
-                <input
-                  type="checkbox"
-                  checked={!privacy[key]}
-                  disabled={!isPublic}
-                  onChange={(e) => togglePrivacy(key, !e.target.checked)}
-                />
-                <span>
+              <label key={key} className={`privacy-row is-switch${!privacy[key] ? ' is-on' : ''}`}>
+                <span className="privacy-row-text">
                   <strong>{label}</strong>
                   <small>{isPublic ? note : 'Hidden while your profile is private.'}</small>
+                </span>
+                <span className="switch privacy-switch">
+                  <input
+                    type="checkbox"
+                    checked={!privacy[key]}
+                    disabled={!isPublic}
+                    onChange={(e) => togglePrivacy(key, !e.target.checked)}
+                    aria-label={`Show ${label} on your profile`}
+                  />
+                  <span className="switch-track" aria-hidden="true"><span className="switch-thumb" /></span>
                 </span>
               </label>
             ))}

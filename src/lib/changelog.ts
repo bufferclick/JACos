@@ -27,6 +27,21 @@ export interface ReleaseNote {
 
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '0.9.3',
+    date: '2026-12-12',
+    headline: 'The phone player, the phone menu, and profile switches that mean what they say',
+    items: [
+      'Every player control is back on a phone: shuffle, previous, play, next and repeat sit on their own row, with the like and the ··· beside the title.',
+      'A phone now has a menu. The ☰ in the header opens everything the desktop rail carries — JACo’s songs, likes, playlists, recently played, most played, your page, the changelog and the version you are running.',
+      'Profile visibility is a switch now, on your page and in Settings, so "show likes" reads as on or off instead of a tick box that meant the opposite.',
+    ],
+    fixes: [
+      'Switching a section off now hides it for real: the stat on your page reads — instead of the number, and the section itself says it is private.',
+      'The phone player no longer jumps. It used to shrink to a strip as you scrolled and spring back on the next tap, moving the bar (and whatever was under your finger) by nearly 50px. It holds one height now.',
+      'Likes and playlists numbers were shown even when you had switched them off; both respect the switch.',
+    ],
+  },
+  {
     version: '0.9.2',
     date: '2026-12-12',
     headline: 'A follow is a hype, playlists start on the first press, and the layout fits the screen you have.',
