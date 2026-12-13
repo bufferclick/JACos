@@ -30,7 +30,7 @@ try {
   const boot = document.getElementById('root');
   if (boot && boot.childElementCount === 0) {
     boot.innerHTML =
-      '<div style="display:grid;place-items:center;min-height:60vh;font-family:Inter,system-ui,sans-serif;color:#ff5500;font-size:13px;letter-spacing:.08em;font-weight:800">[\\]</div>';
+      '<div style="display:grid;place-items:center;min-height:60vh;font-family:Inter,system-ui,sans-serif;color:var(--orange,#ff5500);font-size:13px;letter-spacing:.08em;font-weight:800">[\\]</div>';
   }
 } catch {
   /* ignore */

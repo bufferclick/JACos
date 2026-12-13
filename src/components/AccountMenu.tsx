@@ -108,6 +108,14 @@ export default function AccountMenu() {
             Your playlists
           </button>
 
+          <button className="account-menu-item" role="menuitem" onClick={go(() => navigate('/changelog'))}>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3.6 2.9h6.6a2.2 2.2 0 0 1 2.2 2.2v8H5.8a2.2 2.2 0 0 1-2.2-2.2z" />
+              <path d="M3.6 10.9a2.2 2.2 0 0 1 2.2-2.2h6.6M6 5.6h4" />
+            </svg>
+            Changelog
+          </button>
+
           <div className="account-menu-sep" />
 
           <button className="account-menu-item" role="menuitem" onClick={go(() => openSignIn())}>

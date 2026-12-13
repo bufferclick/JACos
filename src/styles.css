@@ -960,7 +960,7 @@ body.has-player .app-main { padding-bottom: 92px; }
 
 /* ---------- mobile tab bar ---------- */
 .tabbar { display: none; }
-.tabbar { grid-template-columns: repeat(3, 1fr); }
+.tabbar { grid-template-columns: repeat(4, 1fr); }
 .tab {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
   height: 56px; text-decoration: none; color: var(--text-secondary);
@@ -4498,7 +4498,7 @@ body.has-player .app-main { padding-bottom: 92px; }
 
 /* ---------- mobile tab bar ---------- */
 .tabbar { display: none; }
-.tabbar { grid-template-columns: repeat(3, 1fr); }
+.tabbar { grid-template-columns: repeat(4, 1fr); }
 .tab {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
   height: 56px; text-decoration: none; color: var(--text-secondary);
@@ -7094,3 +7094,98 @@ body.has-player .footer { padding-bottom: calc(var(--playerbar-h) + var(--tabbar
 /* the orange solid button keeps its ink through hover/active */
 .btn-orange-solid:hover,
 .btn-orange-solid:active { color: var(--on-accent); }
+
+/* ---- changelog: the foot of the rail, and the page it opens ---- */
+.rail-foot { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--border-soft); }
+
+.changelog-head { margin-bottom: 22px; }
+.changelog-head h1 { margin: 0 0 6px; font-size: 26px; }
+.changelog-head p { margin: 0; font-size: 13.5px; color: var(--text-secondary); max-width: 56ch; }
+
+.changelog-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 26px; }
+.release {
+  border: 1px solid var(--border); border-radius: 12px; background: var(--panel);
+  padding: 18px 20px;
+}
+.release.is-latest { border-color: var(--orange); box-shadow: 0 0 0 1px var(--orange-tint) inset; }
+.release-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.release-head h2 { margin: 0; font-size: 18px; display: flex; align-items: center; gap: 8px; }
+.release-tag {
+  font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em;
+  padding: 2px 7px; border-radius: 999px; background: var(--orange); color: var(--on-accent);
+}
+.release-head time { font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
+.release-headline { margin: 8px 0 12px; font-size: 14px; line-height: 1.55; color: var(--text); }
+.release-sub {
+  margin: 16px 0 6px; font-size: 11px; font-weight: 700; letter-spacing: .07em;
+  text-transform: uppercase; color: var(--text-secondary);
+}
+.release-items { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 7px; }
+.release-items li { font-size: 13.5px; line-height: 1.6; color: var(--ink-2); }
+.release-fixes li { color: var(--text-secondary); }
+.changelog-note { margin: 22px 0 0; font-size: 12px; color: var(--text-secondary); line-height: 1.6; }
+.changelog-note code { font-family: var(--mono); font-size: 11.5px; }
+
+/* phone: the rail is hidden, so the changelog lives in the account menu and
+   settings — this keeps the page itself readable at that width */
+@media (max-width: 600px) {
+  .release { padding: 14px 15px; }
+  .release-head { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .release-items li { font-size: 13px; }
+}
+
+/* inbox heading with its action on the right */
+.notif-h2-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.notif-h2-row .notif-h2 { margin: 0; }
+
+/* ==========================================================================
+   Profiles on a phone
+   The desktop hero is a row: picture, then name, bio, stats and buttons. On a
+   phone that row squeezed into a 96px column beside long text, which is what
+   made profiles look broken there. This stacks it properly, keeps the stats as
+   a readable grid of tiles, and lets the action buttons breathe.
+   ========================================================================== */
+@media (max-width: 700px) {
+  .account-page { padding-top: 6px; }
+  .account-hero {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 14px;
+    padding: 16px 0 6px;
+  }
+  .account-avatar, .account-avatar.is-chosen { width: 104px; height: 104px; }
+  .account-name { font-size: 26px; line-height: 1.15; }
+  .account-handle-line { flex-wrap: wrap; gap: 6px 10px; }
+  .account-bio { font-size: 13.5px; line-height: 1.6; }
+
+  /* stats: six in a row never fits; two rows of tiles does */
+  .account-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px 8px;
+    width: 100%;
+    margin-top: 14px;
+  }
+  .account-stats > div {
+    background: var(--panel);
+    border: 1px solid var(--border-soft);
+    border-radius: 10px;
+    padding: 8px 10px;
+  }
+  .account-stats dt { font-size: 9.5px; letter-spacing: .06em; }
+  .account-stats dd { font-size: 15px; margin-top: 3px; }
+
+  .account-actions { width: 100%; gap: 8px; margin-top: 14px; }
+  .account-actions .btn { flex: 1 1 auto; min-height: 38px; }
+  .fame-hint { font-size: 11px; margin-top: 10px; }
+
+  /* the four most-played: two across, never three tiny ones */
+  .top-grid, .top-grid.count-1, .top-grid.count-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .top-grid.count-1 { grid-template-columns: minmax(0, 190px); }
+
+  /* the sections under the hero need air, not a squeeze */
+  .account-section { margin-top: 22px; }
+  .section-head { flex-wrap: wrap; gap: 6px 10px; }
+  .section-head h2 { font-size: 16px; }
+  .section-link { font-size: 11.5px; }
+}

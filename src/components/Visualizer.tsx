@@ -159,6 +159,25 @@ export default function Visualizer({
     let raf = 0;
     let idlePhase = 0;
     let monoCheck = 0;
+    /** the accent as "r, g, b", refreshed each frame from the theme */
+    let accentRgb = '255, 85, 0';
+
+    /** Read a CSS colour off the document and return "r, g, b". */
+    const readAccent = (): string => {
+      const raw = getComputedStyle(document.documentElement).getPropertyValue('--orange').trim();
+      if (!raw) return '255, 85, 0';
+      // #rrggbb / #rgb
+      const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(raw);
+      if (hex) {
+        const h = hex[1].length === 3 ? hex[1].split('').map((c) => c + c).join('') : hex[1];
+        const n = parseInt(h, 16);
+        return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
+      }
+      // rgb()/rgba() written by a browser for other formats
+      const rgb = /rgba?\(([^)]+)\)/.exec(raw);
+      if (rgb) return rgb[1].split(',').slice(0, 3).map((v) => v.trim()).join(', ');
+      return '255, 85, 0';
+    };
 
     /** log-spaced band level, 0..1 — bass gets the room it needs */
     const band = (data: Uint8Array, ratio: number): number => {
@@ -185,6 +204,7 @@ export default function Visualizer({
       resumeIfNeeded();
 
       g.clearRect(0, 0, width, height);
+      accentRgb = readAccent();
 
       // the shared graph may appear after this component mounts (it is built on
       // the first play), so try again until it does
@@ -272,7 +292,13 @@ export default function Visualizer({
 
         const x = offsetX + i * (BAR_W + GAP);
         const h = peaks[i];
-        g.fillStyle = `rgba(255, 85, 0, ${(0.5 + v * 0.5).toFixed(3)})`;
+        /*
+         * The bar colour is read from the CSS custom property on every frame, so
+         * changing theme (or visiting a profile with a different colour) repaints
+         * the visualiser too — it used to be a hard-coded SoundCloud orange,
+         * which made it the one orange thing left on an ocean-blue page.
+         */
+        g.fillStyle = `rgba(${accentRgb}, ${(0.5 + v * 0.5).toFixed(3)})`;
         g.fillRect(x, (height - h) / 2, BAR_W, h);
       }
       // (mid is kept for clarity: the seam is between index half-1 and half)

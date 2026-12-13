@@ -1,0 +1,71 @@
+import { useDocumentTitle } from '../lib/router';
+import { RELEASES } from '../lib/changelog';
+import { appVersion } from '../lib/buildInfo';
+
+/**
+ * `/changelog` — every update, newest first.
+ *
+ * The point is that a user can see what changed without leaving the app or
+ * reading a git log. Each release states its date, one line of shape, the
+ * things it added and — separately — the things it fixed, because a repair is
+ * not a feature and listing them together flatters the release.
+ */
+export default function ChangelogPage() {
+  useDocumentTitle('Changelog');
+
+  return (
+    <div className="page container narrow changelog-page">
+      <header className="changelog-head">
+        <h1>Changelog</h1>
+        <p>
+          Everything that changed, newest first. You are running <strong>v{appVersion}</strong>.
+        </p>
+      </header>
+
+      <ol className="changelog-list">
+        {RELEASES.map((release, index) => (
+          <li key={release.version} id={`v${release.version}`} className={`release${index === 0 ? ' is-latest' : ''}`}>
+            <div className="release-head">
+              <h2>
+                v{release.version}
+                {index === 0 && <span className="release-tag">latest</span>}
+              </h2>
+              <time dateTime={release.date}>{formatDate(release.date)}</time>
+            </div>
+            <p className="release-headline">{release.headline}</p>
+
+            {release.items.length > 0 && (
+              <ul className="release-items">
+                {release.items.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            )}
+
+            {release.fixes && release.fixes.length > 0 && (
+              <>
+                <h3 className="release-sub">Fixed</h3>
+                <ul className="release-items release-fixes">
+                  {release.fixes.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </li>
+        ))}
+      </ol>
+
+      <p className="changelog-note">
+        Version numbers are in <code>package.json</code>. The <a href="/">home page</a> footer shows the build you are
+        actually running — if it is older than the top entry here, the deployed copy is stale, not the code.
+      </p>
+    </div>
+  );
+}
+
+function formatDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}

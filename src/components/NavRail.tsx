@@ -12,6 +12,7 @@ import InstallAppButton from './InstallAppButton';
 import { openSignIn } from '../lib/router';
 import { currentUsername, isSignedIn, onAccountChange } from '../lib/account';
 import { ChevronRightIcon, HeartIcon, HomeIcon, LibraryIcon, PlaylistIcon, SearchIcon } from './NavIcons';
+import { appVersion } from '../lib/buildInfo';
 
 /**
  * Desktop left rail — soundcloud.com's shape: browse links on top, then the
@@ -159,6 +160,18 @@ export default function NavRail() {
         <div className="rail-install">
           <InstallAppButton compact />
         </div>
+      </div>
+
+      <div className="rail-foot">
+        <a className={`rail-link rail-link-sm${route.name === 'changelog' ? ' is-active' : ''}`} href="/changelog">
+          <svg width={18} height={18} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M4.5 3.6h8.2a2.8 2.8 0 0 1 2.8 2.8v10H7.3a2.8 2.8 0 0 1-2.8-2.8z" />
+            <path d="M4.5 13.6a2.8 2.8 0 0 1 2.8-2.8h8.2" />
+            <path d="M7.6 7h5" />
+          </svg>
+          <span>Changelog</span>
+          <span className="rail-count">v{appVersion}</span>
+        </a>
       </div>
 
       <p className="rail-note">

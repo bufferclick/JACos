@@ -282,7 +282,7 @@ export default function PlayerBar() {
             <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
               <path
                 d="M8 14.2s-5.9-3.8-7.6-8.9C-.5 2.3 1.8.7 3.9.7c1.5 0 3 .9 4.1 2.4C9.1 1.6 10.6.7 12.1.7c2.1 0 4.4 1.6 3.5 4.6-1.7 5.1-7.6 8.9-7.6 8.9Z"
-                fill={isLiked ? '#ff5500' : 'none'}
+                fill={isLiked ? 'var(--orange)' : 'none'}
                 stroke="currentColor"
                 strokeWidth="1.3"
                 strokeLinejoin="round"

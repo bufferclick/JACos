@@ -116,7 +116,7 @@ export default function Waveform({
         <clipPath id={clipId}>
           <rect x="0" y="0" width={playedWidth} height={H} />
         </clipPath>
-        <g fill="#ff5500" clipPath={`url(#${clipId})`}>
+        <g fill="var(--orange)" clipPath={`url(#${clipId})`}>
           {bars.map((h, i) => {
             const bh = Math.max(4, h * maxH);
             return <rect key={i} x={i * 3.4 + 0.5} y={(H - bh) / 2} width="2.2" height={bh} rx="0.8" />;
