@@ -172,12 +172,17 @@ export default function UploadPage() {
         artwork_url: artworkTrack?.artwork_url ?? null,
         durationMs,
       },
+      // An unblock stands in for a song SoundCloud will not serve. One of
+      // JACo's own songs already plays, so linking it as an "unblock" would
+      // claim someone else's upload needs a stand-in.
       isUnblock
-        ? unblockPicks.map((t) => ({
-            sc_track_id: t.id,
-            title: t.title,
-            artist: t.user?.username ?? '',
-          }))
+        ? unblockPicks
+            .filter((t) => !(t as SCTrack & { jacos?: boolean }).jacos)
+            .map((t) => ({
+              sc_track_id: t.id,
+              title: t.title,
+              artist: t.user?.username ?? '',
+            }))
         : [],
       (fraction) => setProgress(fraction),
     );

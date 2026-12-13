@@ -199,7 +199,8 @@ export default function TrackRow({
           )}
 
           <AddToPlaylistButton track={track} />
-          {unblockCount > 0 && (
+          {/* only SoundCloud songs can have unblocked copies */}
+          {!track.jacos && unblockCount > 0 && (
             <button
               className="badge-btn unblocks-badge"
               onClick={() => setUnblocksOpen(true)}

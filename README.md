@@ -2,7 +2,7 @@
 
 **Just Another Copy of Sweden's Soundcloud** — paste a public SoundCloud profile or playlist URL and stream what they publish, straight from SoundCloud's own CDN.
 
-[![version](https://img.shields.io/badge/version-0.4.7-ff5500.svg)](package.json)
+[![version](https://img.shields.io/badge/version-0.4.8-ff5500.svg)](package.json)
 [![license](https://img.shields.io/badge/license-MIT-ff5500.svg)](LICENSE)
 
 Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all audio belongs to its uploaders.
@@ -114,6 +114,17 @@ Settings, **About**: version and build timestamp of the running build, GitHub li
 The version in the footer comes from `package.json` at build time (see `src/lib/buildInfo.ts`) — if the live site shows an older number, the deploy is stale, not the code.
 
 ## Changelog
+
+### 0.4.8
+
+**The wipe finishes, our own songs stop pretending to be blocked, and a song page shows its uploader.**
+
+- **The wipe clears the audio files too.** The database half worked, then storage answered “Direct deletion from storage tables is not allowed. Use the Storage API” — this project has a `protect_delete` trigger on `storage.objects`, so SQL cannot touch it. The function now counts the files and says so, and the panel removes them through the Storage API with the owner's own token; if that ever fails, it says exactly that instead of claiming success.
+- **A JACo's song has no unblocks.** Its page no longer offers “unblocked versions”, the `…` menu drops the whole unblock group (which was greyed out and useless), the unblocks chip never appears on its rows, and the upload form refuses to link one of our songs as an unblock — an unblock only means something for a song SoundCloud will not serve.
+- **No play counter on our songs.** `· 0 plays` read like a rating nobody had given; a JACo's song page now shows just the length and the tag.
+- **The song page shows the uploader's face** — their chosen profile picture, or their display name and `@handle` next to it, instead of only the `[\]` badge.
+- **The `…` menu stays on screen.** It could be clipped by the viewport once the page was scrolled, hiding its lower entries; it is now height-capped and scrolls instead.
+- Version 0.4.8.
 
 ### 0.4.7
 
