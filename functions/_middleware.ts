@@ -297,6 +297,26 @@ async function jacosProfile(username: string): Promise<JacosProfileRow | null> {
   return row && row.username ? row : null;
 }
 
+/**
+ * The site's own card — what / , /songs , /search and every route we do not
+ * describe should look like in a chat app. Discord caches aggressively, so the
+ * tags have to be right on the *first* fetch.
+ */
+function siteMeta(url: URL): Meta {
+  return {
+    title: "JACo's Soundcloud — free, ad-free SoundCloud",
+    description:
+      'Search the whole SoundCloud catalog, stream tracks and playlists, and hear what everyone uploaded to JACo\'s. Free, ad-free and open source.',
+    image: `${url.origin}/og.png`,
+    url: url.toString(),
+    type: 'website',
+    extra: [
+      ['og:site_name', SITE],
+      ['twitter:card', 'summary_large_image'],
+    ],
+  };
+}
+
 function inject(html: string, meta: Meta): string {
   const tags: [string, string][] = [
     ['og:title', meta.title],
@@ -316,7 +336,7 @@ function inject(html: string, meta: Meta): string {
   for (const [property, content] of tags) {
     const safe = escapeAttr(content);
     const attr = property.startsWith('twitter:') ? 'name' : 'property';
-    const existing = new RegExp(`<meta\\s+${attr}="${property}"\\s+content="[^"]*"\\s*/?>`);
+    const existing = new RegExp(`<meta\s+${attr}="${property}"\s+content="[^"]*"\s*/?>`);
     if (existing.test(out)) out = out.replace(existing, `<meta ${attr}="${property}" content="${safe}" />`);
     else out = out.replace('</head>', `<meta ${attr}="${property}" content="${safe}" />\n</head>`);
   }
@@ -333,9 +353,9 @@ export const onRequest = async (ctx: Ctx<Env>): Promise<Response> => {
 
   if (!isCrawlerOrPage) return ctx.next();
 
-  const meta = await describe(ctx.env, url).catch(() => null);
+  const described = await describe(ctx.env, url).catch(() => null);
   const response = await ctx.next();
-  if (!meta) return response;
+  const meta = described ?? siteMeta(url);
 
   const type = response.headers.get('content-type') ?? '';
   if (!type.includes('text/html')) return response;

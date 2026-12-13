@@ -7189,3 +7189,191 @@ body.has-player .footer { padding-bottom: calc(var(--playerbar-h) + var(--tabbar
   .section-head h2 { font-size: 16px; }
   .section-link { font-size: 11.5px; }
 }
+
+/* the unblock tag: it used to sit flush against the duration ("3:05 · 0
+   playsunblock"). A badge now, with its own space and its own colour. */
+.jacos-song-badge {
+  display: inline-block;
+  margin-left: 7px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--orange);
+  color: var(--orange);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1.5;
+  vertical-align: 1px;
+}
+
+/* ==========================================================================
+   Phones: a phone layout, not a shrunken desktop one
+   --------------------------------------------------------------------------
+   What was wrong: the top bar carried six controls (upload, bell, account,
+   theme, GitHub, settings) in a row that needed horizontal scrolling to reach,
+   pages were padded like a desktop column, and the player squeezed four
+   clusters into one row. Everything below turns that into an app: one header
+   row with only what is used on every screen, a search field you can reach
+   without hunting, generous touch targets and a player that stacks.
+   ========================================================================== */
+@media (max-width: 760px) {
+  /* ---- the header: brand, search, account. Nothing else ---- */
+  .topnav { height: 52px; }
+  .topnav-inner { height: 52px; padding: 0 12px; gap: 8px; }
+  .logo-word { font-size: 15.5px; }
+  .topnav-right { gap: 6px; }
+  /* the desktop-only chrome */
+  .topnav-right .theme-btn,
+  .topnav-right .topnav-github,
+  .topnav-right .settings-btn,
+  .topnav-right .topnav-upload { display: none; }
+  .topnav-account { max-width: 96px; padding: 0 8px; }
+  .topnav-username { display: none; }
+  .topnav-inner .search { display: none; }
+
+  /* ---- a real search box at the top of the page, where a thumb reaches ---- */
+  .mobile-search { display: block; margin: 10px 0 4px; }
+  .mobile-search form { position: relative; }
+  .mobile-search input {
+    width: 100%; height: 42px; border-radius: 12px;
+    border: 1px solid var(--border); background: var(--field);
+    padding: 0 12px 0 38px; font-size: 15px; color: var(--text);
+  }
+  .mobile-search input:focus { outline: none; border-color: var(--orange); }
+  .mobile-search .search-icon { position: absolute; left: 13px; top: 13px; color: var(--text-faint); }
+
+  /* ---- pages: tighter gutters, room for the bar above the nav ---- */
+  .container { padding-left: 14px; padding-right: 14px; }
+  .page { padding-top: 6px; }
+  .page-title { font-size: 24px; line-height: 1.15; }
+  .page-head { flex-wrap: wrap; gap: 10px; align-items: flex-start; }
+  .page-head .likes-actions { width: 100%; }
+  .page-head .likes-actions .btn { flex: 1 1 auto; justify-content: center; }
+  body.has-player .app-main { padding-bottom: 156px; }
+
+  /* ---- player: artwork+title on top, transport and seek underneath ---- */
+  .playerbar { bottom: calc(58px + env(safe-area-inset-bottom)); }
+  .pb-inner {
+    height: auto; padding: 8px 12px 10px;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      'art  track'
+      'seek seek'
+      'ctrl ctrl';
+    gap: 6px 10px;
+  }
+  .pb-art-btn { grid-area: art; }
+  .pb-art-btn img, .pb-art { width: 44px; height: 44px; border-radius: 8px; }
+  .pb-track { grid-area: track; }
+  .pb-title { font-size: 13px; }
+  .pb-artist-row { margin-top: 0; }
+  .pb-artist { font-size: 11px; }
+  /* the timeline gets its own full-width row — it was a 30px stub before */
+  .pb-timeline { grid-area: seek; width: 100%; }
+  .pb-controls { grid-area: ctrl; justify-content: center; gap: 6px; }
+  .pb-controls .pb-icon { width: 38px; height: 38px; }
+  .pb-play { width: 46px; height: 46px; }
+  /* the once-a-month controls leave the bar and live in the ··· sheet */
+  .pb-tools, .pb-shuffle, .pb-speed-btn, .pb-volume { display: none; }
+  .pb-more { display: inline-flex; }
+
+  /* ---- buttons: thumb-sized everywhere ---- */
+  .btn { min-height: 40px; }
+  .btn-sm { min-height: 34px; }
+  .icon-btn { width: 40px; height: 40px; }
+
+  /* ---- a bottom sheet instead of a centred dialog ---- */
+  .modal-overlay { align-items: flex-end; }
+  .modal, .modal-sm {
+    width: 100%; max-width: none;
+    border-radius: 18px 18px 0 0;
+    max-height: 88vh; overflow-y: auto;
+    padding-bottom: calc(14px + env(safe-area-inset-bottom));
+  }
+  .account-menu {
+    position: fixed; left: 8px; right: 8px; top: auto;
+    bottom: calc(58px + env(safe-area-inset-bottom) + 8px);
+    max-height: 70vh; overflow-y: auto;
+  }
+
+  /* ---- lists: one column, no horizontal scrolling ---- */
+  .track-list, .jacos-song-list { overflow-x: hidden; }
+  .recent-strip, .rail-scroll, .chip-row { -webkit-overflow-scrolling: touch; }
+
+  /* ---- the tab bar: taller targets, safe area respected ---- */
+  .tabbar { grid-template-columns: repeat(4, 1fr); }
+  .tab { height: 58px; gap: 2px; font-size: 10px; }
+}
+
+/* the mobile search row only exists on phones */
+.mobile-search { display: none; }
+
+/* the ··· button in the player only exists on phones */
+@media (min-width: 761px) {
+  
+}
+
+/* the phone player sheet */
+.player-sheet-body { display: flex; flex-direction: column; gap: 4px; }
+.sheet-row {
+  display: flex; align-items: center; gap: 12px;
+  min-height: 52px; border-bottom: 1px solid var(--border-soft);
+}
+.sheet-row:last-child { border-bottom: 0; }
+.sheet-label {
+  flex: 0 0 78px; font-size: 12px; font-weight: 700;
+  color: var(--text-secondary); text-transform: uppercase; letter-spacing: .05em;
+}
+.sheet-volume { flex: 1 1 auto; }
+
+/* ==========================================================================
+   Nothing is cut off on a phone
+   Rows, chips, stat lines and titles were written for a wide column: long
+   titles ran under the next control, number+label lines got clipped, and the
+   overflow-x on lists let the whole page scroll sideways. Text now wraps where
+   it can and truncates cleanly where it cannot.
+   ========================================================================== */
+@media (max-width: 760px) {
+  html, body { overflow-x: hidden; }
+  .page, .container { max-width: 100%; }
+
+  /* any meta line: "3:05 · 0 plays · unblock" now wraps instead of clipping */
+  .jacos-song-sub, .track-meta-sub, .lib-item-sub, .card-sub, .page-sub,
+  .account-handle, .top-plays, .most-played-count {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.45;
+  }
+
+  .jacos-song-row { flex-wrap: wrap; gap: 8px; }
+  .jacos-song-text { min-width: 0; flex: 1 1 auto; }
+  .jacos-song-title { white-space: normal; overflow-wrap: anywhere; }
+  /* the "/user/slug" footer link is desktop metadata, not a phone control */
+  .jacos-song-url { display: none; }
+
+  .track-row { gap: 10px; }
+  .track-title, .track-artist, .track-title a {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .track-actions { flex-wrap: wrap; }
+
+  /* headings never poke out of the viewport */
+  h1, h2, h3 { overflow-wrap: anywhere; }
+  .section-head h2, .page-title { white-space: normal; }
+
+  /* sideways-scrolling strips get a fade so it is obviously deliberate */
+  .recent-strip, .chip-row, .rail-scroll { padding-right: 16px; }
+
+  /* the long empty-state buttons and inline links wrap instead of overflowing */
+  .empty-actions { flex-wrap: wrap; }
+  .empty-actions .btn { flex: 1 1 auto; justify-content: center; }
+  .empty-panel { padding: 18px 14px; }
+  .empty-panel h2 { font-size: 17px; }
+  .empty-panel p { font-size: 13px; line-height: 1.6; }
+}

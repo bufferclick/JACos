@@ -1135,7 +1135,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     [audio, releaseSource],
   );
 
-  /** Offer the last session's track again — paused, at the saved second. */
+  /**
+   * Offer the last session's track again — paused, at 0:00.
+   *
+   * It used to restore the saved second too, and that was the bug the user kept
+   * hitting: press play on a song and it started 40 seconds in, because the app
+   * remembered where the *last* listen stopped. A song starts at the beginning,
+   * always. The track is still offered (so a refresh does not lose it), it just
+   * begins from 0:00 like any other play.
+   */
   const resumeLastSession = useCallback(async () => {
     if (resumeAppliedRef.current) return;
     resumeAppliedRef.current = true;
@@ -1161,9 +1169,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       // refresh the bar must already read 0:43 and the slider must already sit
       // at 0:43. `startAt` only recorded where to jump *if* playback started,
       // which is why a restored session looked like it had forgotten.
-      const at = Math.max(0, entry.position);
-      setResumedFrom(at);
-      setPendingStart(at);
+      const at = 0;
+      setResumedFrom(null);
+      setPendingStart(null);
       setQueue([track]);
       setIndex(0);
       setSource({ type: 'single', id: track.id, title: 'Resumed' });
@@ -1215,6 +1223,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const at = resumedFrom;
       void loadAndPlay(current, { startAt: at });
       return;
+    }
+    // A finished song played from the beginning, not from its last second: the
+    // element is parked at the end, so `play()` would do nothing at all.
+    const total = Number.isFinite(audio.duration) ? audio.duration : (current.duration || 0) / 1000;
+    if (audio.ended || (total > 0 && audio.currentTime >= total - 0.35)) {
+      try {
+        audio.currentTime = 0;
+      } catch {
+        /* seek before metadata is best-effort */
+      }
     }
     // the click is also the gesture that lets the effect graph run
     resumeEffects();

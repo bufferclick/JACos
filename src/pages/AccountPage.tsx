@@ -341,8 +341,15 @@ export default function AccountPage({ username }: { username: string }) {
                 middle of the page for no reason. It is just a number now; the
                 one line under the stats explains where it comes from.
               */}
-              <dd title="Fame comes from uploading songs — +1 per accepted song, +10 for an accepted unblock">
-                {fmtFullCount(profile.fame ?? 0)}
+              <dd>
+                <button
+                  type="button"
+                  className="stat-link"
+                  onClick={() => setFameOpen(true)}
+                  title="See every fame award — +1 per accepted song, +10 for an accepted unblock"
+                >
+                  {fmtFullCount(profile.fame ?? 0)}
+                </button>
               </dd>
             </div>
             <div>
@@ -772,7 +779,6 @@ function SongsSection({
                 </a>
                 <span className="jacos-song-sub">
                   {fmtDuration(song.duration_ms)}
-                  {typeof song.plays === 'number' ? ` · ${fmtFullCount(song.plays)} plays` : ''}
                   {song.is_unblock && <span className="jacos-song-badge">unblock</span>}
                 </span>
               </span>

@@ -80,6 +80,10 @@ export function parsePath(pathname: string): Route {
   if (lower === 'resolve' && rest.length > 0) return { name: 'resolve', scPath: rest.join('/') };
   if (lower === 'search') return { name: 'search', q: rest.join('/') };
   if (lower === 'library') return { name: 'library' };
+  // /songs — every song uploaded to JACo's. `songs` is in RESERVED_FIRST so the
+  // path was reserved *and* unmatched, which is exactly a 404: the rail link and
+  // the "your songs" link both landed on it.
+  if (lower === 'songs' && !rest[0]) return { name: 'allsongs' };
   if (lower === 'likes') return { name: 'likes' };
   if (lower === 'recent' || lower === 'recently-played') return { name: 'recent' };
   // /most-played is shorthand; the canonical URL is /<username>/most-played,

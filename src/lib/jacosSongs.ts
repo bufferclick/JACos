@@ -728,3 +728,38 @@ export async function announceRelease(version: string): Promise<boolean> {
     return false;
   }
 }
+
+/* ------------------------------------------------------- other people's plays */
+
+export interface PublicMostPlayed {
+  username: string;
+  /** true when the profile is private (or banned) and this is not its owner */
+  private: boolean;
+  plays: number;
+  tracks: {
+    id: number | string;
+    title: string;
+    artwork_url?: string | null;
+    username?: string;
+    jacos_slug?: string | null;
+    permalink_url?: string;
+    plays?: number;
+  }[];
+}
+
+/**
+ * Someone's most played, as the server is willing to show it.
+ *
+ * Play counts are listening history, so a private profile answers with
+ * `private: true` and no tracks at all — the page says so instead of pretending
+ * the person has never played anything.
+ */
+export async function getMostPlayedOf(profileUsername: string): Promise<PublicMostPlayed | null> {
+  try {
+    const res = await rpcCall<PublicMostPlayed>('jacos_most_played', { p_username: profileUsername.toLowerCase() });
+    if (!res || typeof res !== 'object' || !res.username) return null;
+    return { ...res, tracks: Array.isArray(res.tracks) ? res.tracks : [] };
+  } catch {
+    return null;
+  }
+}
