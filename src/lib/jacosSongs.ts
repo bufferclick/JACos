@@ -656,3 +656,55 @@ export function soundcloudPageFor(track: {
   const slug = track.permalink || track.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   return `/soundcloud/${encodeURIComponent(artist)}/${encodeURIComponent(slug || String(track.id))}`;
 }
+
+/* ------------------------------------------- is this song already being hunted? */
+
+export interface UnblockState {
+  status: 'none' | 'open' | 'claimed' | 'fulfilled';
+  request_id?: string;
+  title?: string;
+  artist?: string | null;
+  requester?: string | null;
+  fulfilled_by?: string | null;
+  /** did *you* ask for this one */
+  you_requested: boolean;
+  /** have you asked to be told when it lands */
+  watching: boolean;
+}
+
+function trackRef(track: { id?: number | null; title: string; artist?: string | null; link?: string | null }) {
+  return {
+    sc_track_id: track.id && track.id > 0 ? String(track.id) : null,
+    title: track.title,
+    artist: track.artist ?? null,
+    link: track.link ?? null,
+  };
+}
+
+/** What is already happening for this blocked song, if anything. */
+export async function getUnblockState(track: {
+  id?: number | null;
+  title: string;
+  artist?: string | null;
+  link?: string | null;
+}): Promise<UnblockState | null> {
+  try {
+    const res = await rpcCall<UnblockState>('jacos_unblock_state', { p_track: trackRef(track) });
+    return res && typeof res.status === 'string' ? res : null;
+  } catch {
+    return null;
+  }
+}
+
+/** "Tell me when it lands" — yes also commits you to hyping the uploader. */
+export async function watchUnblock(
+  track: { id?: number | null; title: string; artist?: string | null; link?: string | null },
+  watch: boolean,
+): Promise<boolean> {
+  try {
+    await rpcCall('jacos_watch_unblock', { p_track: trackRef(track), p_watch: watch });
+    return true;
+  } catch {
+    return false;
+  }
+}

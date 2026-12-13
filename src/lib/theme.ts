@@ -30,6 +30,8 @@ export function applyTheme(pref: ThemePref): void {
   const mode = resolved(pref);
   document.documentElement.dataset.theme = mode;
   document.documentElement.style.colorScheme = mode;
+  // a tint is built *from* the light/dark mode, so it has to be rebuilt with it
+  if (lastPaint !== undefined) applyProfileTheme(lastPaint.theme, lastPaint.custom);
 }
 
 export function setThemePref(pref: ThemePref): void {
@@ -110,12 +112,43 @@ export function shade(hex: string, amount = -0.16): string {
   return `#${parts.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
 }
 
+/** What is painted right now, so a light/dark switch can repaint the same tint. */
+let lastPaint: { theme: ProfileTheme | null; custom: string | null } | undefined = undefined;
+
+/** Who owns the current colours: a profile being viewed, or nobody. */
+let owner: string | null = null;
+
+export function themeOwner(): string | null {
+  return owner;
+}
+
+export function setThemeOwner(username: string | null): void {
+  owner = username;
+}
+
 /**
- * Paint a profile's colours — a named theme, a custom hex, or nothing.
- *
- * `custom` is the colour picked from the wheel; it is saved on the profile and
- * travels with the page, so a visitor sees your colour the moment they land.
+ * How dark a colour is, 0 (black) to 1 (white) — the WCAG weighting, which
+ * matches what an eye reports better than a plain average.
  */
+export function luminance(hex: string): number {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return 0.5;
+  const n = parseInt(m[1], 16);
+  const channel = (v: number) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const r = channel((n >> 16) & 255);
+  const g = channel((n >> 8) & 255);
+  const b = channel(n & 255);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** Black on light accents, white on dark ones — never grey on grey. */
+export function inkOn(hex: string): string {
+  return luminance(hex) > 0.45 ? '#121212' : '#ffffff';
+}
+
 export function applyProfileTheme(theme: ProfileTheme | null, custom?: string | null): void {
   const root = document.documentElement;
   const picked =
@@ -124,21 +157,52 @@ export function applyProfileTheme(theme: ProfileTheme | null, custom?: string | 
       : theme && theme !== 'default'
         ? PROFILE_THEMES.find((t) => t.id === theme) ?? null
         : null;
+  lastPaint = { theme, custom: custom ?? null };
   if (!picked) {
     root.removeAttribute('data-profile-theme');
-    root.style.removeProperty('--orange');
-    root.style.removeProperty('--orange-hover');
-    root.style.removeProperty('--orange-active');
-    root.style.removeProperty('--orange-tint');
+    for (const v of ['--orange', '--orange-hover', '--orange-active', '--orange-tint', '--on-accent', '--bg', '--panel', '--panel-grey', '--field', '--selection']) {
+      root.style.removeProperty(v);
+    }
+    // back to the visitor's own look: the stored app theme, or the OS's
+    const pref = getThemePref();
+    if (pref) applyTheme(pref);
     return;
   }
+
+  /*
+   * A theme is the whole app, not a highlight.
+   *
+   * The accent comes first, then every surface is built *from* it: the dark
+   * theme gets a near-black tinted with your colour, the light theme a paper
+   * one. That is what makes a profile feel painted rather than tagged — and it
+   * is the same treatment for the whole app while you wear it.
+   */
+  const dark = resolved(getThemePref()) === 'dark';
+  const base = dark ? '#0e0e11' : '#ffffff';
+  const mixPct = dark ? 10 : 4;
+  const surface = (pct: number) => `color-mix(in srgb, ${picked.swatch} ${pct}%, ${base})`;
+
   root.setAttribute('data-profile-theme', picked.id);
   root.style.setProperty('--orange', picked.swatch);
-  root.style.setProperty('--orange-hover', picked.deep);
-  root.style.setProperty('--orange-active', picked.deep);
-  const dark = root.dataset.theme === 'dark';
+  root.style.setProperty('--orange-hover', shade(picked.swatch, dark ? 0.12 : -0.14));
+  root.style.setProperty('--orange-active', shade(picked.swatch, dark ? 0.06 : -0.24));
   root.style.setProperty(
     '--orange-tint',
     dark ? `color-mix(in srgb, ${picked.swatch} 22%, #000)` : `color-mix(in srgb, ${picked.swatch} 12%, #fff)`,
   );
+
+  // text on top of the accent, inverted when the accent is pale
+  root.style.setProperty('--on-accent', inkOn(picked.swatch));
+
+  // surfaces: the page, cards, inputs, all pulled toward the theme colour
+  root.style.setProperty('--bg', surface(mixPct));
+  root.style.setProperty('--panel', surface(mixPct * 2));
+  root.style.setProperty('--panel-grey', surface(mixPct * 2.6));
+  root.style.setProperty('--field', surface(mixPct * 1.5));
+  root.style.setProperty('--selection', `color-mix(in srgb, ${picked.swatch} 28%, ${base})`);
+
+  // and the ink, so a very pale theme is still readable
+  if (luminance(picked.swatch) > 0.82) {
+    root.style.setProperty('--text', dark ? '#f2f2f2' : '#121212');
+  }
 }

@@ -7066,3 +7066,31 @@ body.has-player .footer { padding-bottom: calc(var(--playerbar-h) + var(--tabbar
 /* a quiet footnote under the /songs grid */
 .search-note { margin: 18px 0 0; font-size: 12px; color: var(--text-secondary); }
 .search-note strong { color: var(--text); font-weight: 600; }
+
+/* ==========================================================================
+   Theme ink: text on top of the accent inverts when the accent is pale.
+   `--on-accent` is set by lib/theme.ts (black on light, white on dark); these
+   rules make every accent-filled surface use it instead of hard-coded #fff.
+   ========================================================================== */
+:root { --on-accent: #ffffff; }
+
+.btn-orange-solid,
+.theme-option.is-active,
+.signin-tab.is-active,
+.speed-preset.is-active,
+.songs-filter.is-active,
+.person-go,
+.tab-count,
+.card-play,
+.playlist-art-play,
+.track-page-play,
+.jacos-song-badge,
+.song-like.is-liked { color: var(--on-accent); }
+
+.btn-orange-solid svg,
+.card-play svg,
+.track-page-play svg { fill: currentColor; }
+
+/* the orange solid button keeps its ink through hover/active */
+.btn-orange-solid:hover,
+.btn-orange-solid:active { color: var(--on-accent); }

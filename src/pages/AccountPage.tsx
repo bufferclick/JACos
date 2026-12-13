@@ -28,7 +28,7 @@ import {
   type JacosSong,
 } from '../lib/jacosSongs';
 import { onLiveChange } from '../lib/live';
-import { applyProfileTheme, isProfileTheme } from '../lib/theme';
+import { applyProfileTheme, isProfileTheme, setThemeOwner } from '../lib/theme';
 import { fmtDuration } from '../lib/format';
 
 /**
@@ -173,6 +173,11 @@ export default function AccountPage({ username }: { username: string }) {
    * anywhere else it is torn back off to your own theme. There is no state
    * stored for a visitor beyond the profile row itself.
    */
+  useEffect(() => {
+    setThemeOwner(username);
+    return () => setThemeOwner(null);
+  }, [username]);
+
   useEffect(() => {
     const theme = profile?.theme;
     const custom = profile?.theme_custom ?? null;

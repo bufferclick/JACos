@@ -9,7 +9,7 @@ import TrackMenu from '../components/TrackMenu';
 import AddToPlaylistButton from '../components/AddToPlaylistButton';
 import { toast } from '../lib/toast';
 import { isTrackLiked, toggleLikedTrack } from '../lib/localLibrary';
-import { getUnblockedVersions, songToTrack } from '../lib/jacosSongs';
+import { getUnblockedVersions, getUnblockState, songToTrack, soundcloudPageFor, type UnblockState } from '../lib/jacosSongs';
 import BlockedPrompt from '../components/BlockedPrompt';
 
 /**
@@ -77,6 +77,24 @@ export default function TrackPage({ permalink, trackSlug }: { permalink: string;
     };
   }, [track]);
 
+  // a blocked song is not a dead end: it is either being hunted or can be asked for
+  useEffect(() => {
+    let alive = true;
+    setState(null);
+    if (!track) return;
+    void getUnblockState({
+      id: track.id,
+      title: track.title,
+      artist: track.user?.username ?? null,
+      link: soundcloudPageFor(track),
+    }).then((s) => {
+      if (alive) setState(s);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [track?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useDocumentTitle(track ? track.title : null);
 
   /**
@@ -88,6 +106,8 @@ export default function TrackPage({ permalink, trackSlug }: { permalink: string;
    * is the only thing left.
    */
   const { failedTrack } = usePlayer();
+  /** is somebody (maybe you) already on this one? */
+  const [state, setState] = useState<UnblockState | null>(null);
   const [askOpen, setAskOpen] = useState(false);
   const blockedHard =
     !!track && !copy && failedTrack?.id === track.id && (track.streamable === false || track.policy === 'BLOCK');
@@ -208,15 +228,30 @@ export default function TrackPage({ permalink, trackSlug }: { permalink: string;
           <code>{soundcloudTrackPath(artist?.permalink ?? permalink, track.permalink ?? trackSlug)}</code>
         </p>
 
-        {offerRequest && (
+        {(offerRequest || state?.status === 'open' || state?.status === 'claimed') && !copy && (
           <div className="unblock-offer">
-            <p>
-              This song is blocked, and can&rsquo;t be played. Please request an unblock — anyone who has the file can
-              stand in for it, and the first accepted copy earns +10 fame.
-            </p>
-            <button className="btn btn-orange-solid btn-sm" onClick={() => setAskOpen(true)}>
-              Request unblock
-            </button>
+            {state?.status === 'open' || state?.status === 'claimed' ? (
+              <>
+                <p>
+                  {state.you_requested
+                    ? 'Your unblock is pending — you’ll be told here in JACo’s the moment it is accepted.'
+                    : 'We are working on unblocking this song. Want to be told when it lands?'}
+                </p>
+                <button className="btn btn-outline btn-sm" onClick={() => setAskOpen(true)}>
+                  {state.you_requested ? 'See the request' : 'Notify me'}
+                </button>
+              </>
+            ) : (
+              <>
+                <p>
+                  This song is blocked, and can&rsquo;t be played. Please request an unblock — anyone who has the file
+                  can stand in for it, and the first accepted copy earns +10 fame.
+                </p>
+                <button className="btn btn-orange-solid btn-sm" onClick={() => setAskOpen(true)}>
+                  Request unblock
+                </button>
+              </>
+            )}
           </div>
         )}
 
