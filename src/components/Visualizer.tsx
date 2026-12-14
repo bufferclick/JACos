@@ -25,7 +25,7 @@
  *     settle instead of flickering.
  */
 import { useEffect, useRef } from 'react';
-import { effectAnalysers } from '../lib/audioEffects';
+import { effectAnalysers, shouldUseAudioGraph } from '../lib/audioEffects';
 
 interface Tap {
   ctx: AudioContext;
@@ -55,7 +55,10 @@ let silentFrames = 0;
 
 function ensureTap(audio: HTMLAudioElement): Tap | null {
   if (tap) return tap;
-  if (tapFailed) return null;
+  if (tapFailed || !shouldUseAudioGraph()) {
+    tapFailed = true;
+    return null;
+  }
 
   // The player routes the element through one shared graph. That
   // graph cannot be re-created — a second `createMediaElementSource` on the
@@ -241,7 +244,7 @@ export default function Visualizer({
       // element's own clock is advancing). Synthesise a beat-locked level from
       // the playhead so the strip still moves with the song.
       const untouchedAudio =
-        playing && silentFrames > 45 && Number.isFinite(audio.currentTime) && audio.currentTime > 0;
+        playing && (!t || silentFrames > 45) && Number.isFinite(audio.currentTime) && audio.currentTime > 0;
       const beatLevel = untouchedAudio
         ? Math.max(
             0.18,

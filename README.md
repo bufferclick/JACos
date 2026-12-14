@@ -2,7 +2,7 @@
 
 **Just Another Copy of Sweden's Soundcloud** — paste a public SoundCloud profile or playlist URL and stream what they publish, straight from SoundCloud's own CDN.
 
-[![version](https://img.shields.io/badge/version-0.9.6-ff5500.svg)](package.json)
+[![version](https://img.shields.io/badge/version-0.9.7-ff5500.svg)](package.json)
 [![license](https://img.shields.io/badge/license-MIT-ff5500.svg)](LICENSE)
 
 Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all audio belongs to its uploaders.
@@ -115,13 +115,23 @@ The version in the footer comes from `package.json` at build time (see `src/lib/
 
 ## Changelog
 
+### 0.9.7
+
+**Phone playback, clearer profile privacy, and profile links that go where they should.**
+
+- On phones, playback stays on the browser’s native audio path; lock-screen details and controls appear where supported.
+- Plays and listening time can be hidden separately from Most played. Privacy settings are enforced by the profile endpoints as well as the page.
+- Likes and Playlists counts open their matching profile sections, while Hypes and Hyped open their people lists.
+- Profile switches keep their saved values after refresh and revert if saving fails. Most-played artwork links and play buttons are separate controls.
+- The notification inbox stays in normal page flow, and profile-song Like buttons keep their compact, readable treatment.
+
 ### 0.5.0
 
 **Every surface follows your colour, our own songs look like songs, and the app can tell you what changed.**
 
 - **The theme is the app, all of it.** The one orange thing left in a blue theme was the site mark itself; the logo glyph, the visualiser and every waveform now read the accent instead of hard-coding SoundCloud orange. Surfaces (page, cards, fields, selection) are tinted from your colour, and text on top of it flips to black or white by how bright the colour is, so a pale theme stays readable. Visiting a profile wears that person's colour until you leave.
 - **JACo's songs are a list, not a grid.** `/songs` renders one song per row in exactly the shape a search result uses — artwork, play button, artist, title, waveform, likes, length — instead of cards that made our own uploads look like a different product.
-- **A changelog in the app.** A button at the foot of the sidebar (and an Updates tab on phones, and an entry in the account menu) opens `/changelog`, which lists every release with its date, what it added and, separately, what it fixed.
+- **A changelog in the app.** A button at the foot of the sidebar (and an Updates tab on phones, and an entry in the account menu) opens `/changelog`, which lists every release with its month, what it added and, separately, what it fixed.
 - **Update notifications.** The first time a new version is loaded, everyone gets one notification — “JACo's updated to v0.5.0 — to see what changed, please view the changelog” — with a **View changelog** button that lands on that exact release. One per version, not one per reload.
 - **Mark all as read** in notifications, instead of the page quietly doing it for you.
 - **Link previews.** A Cloudflare Function now rewrites the Open Graph tags per URL, so a song previews with its artwork, title, artist and length, a profile with its name, bio and picture, and the site with its own mark. Discord does not play a website's audio in an embed — that needs a partner integration, not a tag — so the embed shows the artwork and the details and pressing it opens the song here.

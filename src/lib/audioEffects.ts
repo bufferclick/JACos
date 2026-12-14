@@ -71,11 +71,29 @@ let bypassed = false;
 let currentEffects: TrackEffects = { ...DEFAULT_EFFECTS };
 
 /**
+ * Keep phone playback on the browser's native media path. Mobile browsers may
+ * suspend a Web Audio context when the screen locks or the tab is backgrounded;
+ * once a media element is routed through a MediaElementSource it cannot be
+ * restored to native output. The graph only powers a non-essential limiter and
+ * visualiser, so mobile devices use the native audio element for reliable
+ * background playback.
+ */
+export function shouldUseAudioGraph(): boolean {
+  if (typeof navigator === 'undefined') return true;
+  const ua = navigator.userAgent || '';
+  const iOS = /iPad|iPhone|iPod/i.test(ua) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const android = /Android/i.test(ua);
+  return !(iOS || android || /\bMobile\b/i.test(ua));
+}
+
+/**
  * Route an audio element through the effect graph. Safe to call repeatedly; the
  * graph is built once (a MediaElementSource can only be created once per
  * element, and creating a second one throws).
  */
 export function attachEffects(audio: HTMLAudioElement): Graph | null {
+  if (!shouldUseAudioGraph()) return null;
   if (graph) return graph;
   if (bypassed) return null;
   try {

@@ -396,6 +396,7 @@ export interface RemoteProfile {
   song_count?: number;
   /** the owner hid these from everybody else; the server already zeroed them */
   hide_plays?: boolean;
+  hide_most_played?: boolean;
   hide_likes?: boolean;
   hide_playlists?: boolean;
   hide_fame?: boolean;
@@ -407,6 +408,7 @@ export interface RemoteProfile {
    * after a reload — the bug where a section you switched off came back.
    */
   my_hide_plays?: boolean | null;
+  my_hide_most_played?: boolean | null;
   my_hide_likes?: boolean | null;
   my_hide_playlists?: boolean | null;
   my_hide_fame?: boolean | null;
@@ -624,6 +626,7 @@ export async function updateProfile(patch: {
   is_public?: boolean;
   /** per-section privacy; omitted means "leave it as it is" */
   hide_plays?: boolean;
+  hide_most_played?: boolean;
   hide_likes?: boolean;
   hide_playlists?: boolean;
   hide_fame?: boolean;
@@ -634,6 +637,7 @@ export async function updateProfile(patch: {
     p_bio: patch.bio ?? null,
     p_is_public: patch.is_public ?? null,
     p_hide_plays: patch.hide_plays ?? null,
+    p_hide_most_played: patch.hide_most_played ?? null,
     p_hide_likes: patch.hide_likes ?? null,
     p_hide_playlists: patch.hide_playlists ?? null,
     p_hide_fame: patch.hide_fame ?? null,

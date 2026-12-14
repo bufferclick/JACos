@@ -59,6 +59,12 @@ create table if not exists public.jacos_profiles (
   display_name text,
   bio          text,
   is_public    boolean not null default true,
+  hide_plays   boolean not null default false,
+  hide_most_played boolean not null default false,
+  hide_likes   boolean not null default false,
+  hide_playlists boolean not null default false,
+  hide_fame    boolean not null default false,
+  hide_songs   boolean not null default false,
   plays        bigint not null default 0,
   track_plays  jsonb not null default '{}'::jsonb,   -- { "<trackId>": count }
   top_tracks   jsonb not null default '[]'::jsonb,   -- snapshot cards, max 4
@@ -66,6 +72,23 @@ create table if not exists public.jacos_profiles (
   updated_at   timestamptz not null default now(),
   constraint jacos_username_shape check (username ~ '^[a-z0-9][a-z0-9._!?-]{1,23}$')
 );
+
+alter table public.jacos_profiles add column if not exists hide_plays boolean not null default false;
+do $migration$
+begin
+  if not exists (
+    select 1 from information_schema.columns
+     where table_schema = 'public' and table_name = 'jacos_profiles' and column_name = 'hide_most_played'
+  ) then
+    alter table public.jacos_profiles add column hide_most_played boolean not null default false;
+    update public.jacos_profiles set hide_most_played = hide_plays;
+  end if;
+end;
+$migration$;
+alter table public.jacos_profiles add column if not exists hide_likes boolean not null default false;
+alter table public.jacos_profiles add column if not exists hide_playlists boolean not null default false;
+alter table public.jacos_profiles add column if not exists hide_fame boolean not null default false;
+alter table public.jacos_profiles add column if not exists hide_songs boolean not null default false;
 
 create table if not exists public.jacos_libraries (
   user_id      uuid primary key references auth.users (id) on delete cascade,
@@ -163,11 +186,23 @@ begin
 end;
 $$;
 
--- Profile edits (display name, bio, visibility). Null means "leave as is".
+-- Keep one named-argument signature: older overloads make PostgREST RPC calls ambiguous.
+drop function if exists public.jacos_update_profile(text, text, boolean);
+drop function if exists public.jacos_update_profile(text, text, boolean, boolean, boolean, boolean, boolean, boolean);
+drop function if exists public.jacos_update_profile(text, text, boolean, boolean, boolean, boolean, boolean, boolean, boolean);
+
+-- Profile edits (display name, bio, visibility and per-section privacy). Null means "leave as is".
 create or replace function public.jacos_update_profile(
   p_display_name text,
   p_bio text,
-  p_is_public boolean
+  p_is_public boolean,
+  p_hide_plays boolean,
+  p_hide_likes boolean,
+  p_hide_playlists boolean,
+  p_hide_fame boolean,
+  p_hide_songs boolean default null,
+  -- Keep the new setting optional so already-open 0.9.6 tabs can still save.
+  p_hide_most_played boolean default null
 )
 returns void
 language plpgsql
@@ -178,13 +213,19 @@ declare
   v_uid uuid := auth.uid();
 begin
   if v_uid is null then
-    raise exception 'not signed in';
+    raise exception 'not signed in' using errcode = '42501';
   end if;
   update public.jacos_profiles
-     set display_name = coalesce(p_display_name, display_name),
-         bio          = coalesce(p_bio, bio),
-         is_public    = coalesce(p_is_public, is_public),
-         updated_at   = now()
+     set display_name    = coalesce(p_display_name, display_name),
+         bio             = coalesce(p_bio, bio),
+         is_public       = coalesce(p_is_public, is_public),
+         hide_plays      = coalesce(p_hide_plays, hide_plays),
+         hide_most_played = coalesce(p_hide_most_played, hide_most_played),
+         hide_likes      = coalesce(p_hide_likes, hide_likes),
+         hide_playlists  = coalesce(p_hide_playlists, hide_playlists),
+         hide_fame       = coalesce(p_hide_fame, hide_fame),
+         hide_songs      = coalesce(p_hide_songs, hide_songs),
+         updated_at      = now()
    where user_id = v_uid;
 end;
 $$;
@@ -292,7 +333,7 @@ $$;
 
 grant execute on function public.jacos_ensure_profile(text) to authenticated;
 grant execute on function public.jacos_public_profile(text) to anon, authenticated;
-grant execute on function public.jacos_update_profile(text, text, boolean) to authenticated;
+grant execute on function public.jacos_update_profile(text, text, boolean, boolean, boolean, boolean, boolean, boolean, boolean) to authenticated;
 grant execute on function public.jacos_push_library(jsonb) to authenticated;
 grant execute on function public.jacos_pull_library() to authenticated;
 grant execute on function public.jacos_record_play(jsonb) to authenticated;
@@ -352,7 +393,7 @@ begin
     'bio', v_profile.bio, 'is_public', v_profile.is_public, 'is_banned', v_profile.is_banned,
     'pfp_track', v_profile.pfp_track, 'theme', v_profile.theme, 'theme_custom', v_profile.theme_custom,
     'plays', case when v_profile.hide_plays and not v_mine then 0 else v_profile.plays end,
-    'top_tracks', case when v_profile.hide_plays and not v_mine then '[]'::jsonb else v_profile.top_tracks end,
+    'top_tracks', case when v_profile.hide_most_played and not v_mine then '[]'::jsonb else v_profile.top_tracks end,
     'track_count', case when v_profile.hide_likes and not v_mine then 0
                         else coalesce(jsonb_array_length(coalesce(v_library.payload->'likes', '[]'::jsonb)), 0) end,
     'playlist_count', case when v_profile.hide_playlists and not v_mine then 0
@@ -363,6 +404,7 @@ begin
     'song_count', (select count(*) from public.jacos_uploads u where u.user_id = v_profile.user_id and u.status = 'approved'),
     'created_at', v_profile.created_at,
     'hide_plays', v_profile.hide_plays and not v_mine,
+    'hide_most_played', v_profile.hide_most_played and not v_mine,
     'hide_likes', v_profile.hide_likes and not v_mine,
     'hide_playlists', v_profile.hide_playlists and not v_mine,
     'hide_fame', v_profile.hide_fame and not v_mine);
@@ -423,7 +465,7 @@ begin
     'bio', v_profile.bio, 'is_public', v_profile.is_public, 'is_banned', v_profile.is_banned,
     'pfp_track', v_profile.pfp_track, 'theme', v_profile.theme, 'theme_custom', v_profile.theme_custom,
     'plays', case when v_profile.hide_plays and not v_mine then 0 else v_profile.plays end,
-    'top_tracks', case when v_profile.hide_plays and not v_mine then '[]'::jsonb else v_profile.top_tracks end,
+    'top_tracks', case when v_profile.hide_most_played and not v_mine then '[]'::jsonb else v_profile.top_tracks end,
     'track_count', case when v_profile.hide_likes and not v_mine then 0
                         else coalesce(jsonb_array_length(coalesce(v_library.payload->'likes', '[]'::jsonb)), 0) end,
     'playlist_count', case when v_profile.hide_playlists and not v_mine then 0
@@ -436,6 +478,7 @@ begin
     'upload_count', (select count(*) from public.jacos_uploads u where u.user_id = v_profile.user_id and u.status = 'approved'),
     'created_at', v_profile.created_at,
     'hide_plays', v_profile.hide_plays and not v_mine,
+    'hide_most_played', v_profile.hide_most_played and not v_mine,
     'hide_likes', v_profile.hide_likes and not v_mine,
     'hide_playlists', v_profile.hide_playlists and not v_mine,
     'hide_fame', v_profile.hide_fame and not v_mine,
@@ -464,16 +507,10 @@ grant execute on function public.jacos_me() to authenticated;
    ========================================================================== */
 
 /*
- * One overload, forever.
- *
- * `create or replace` with a different argument list does not replace — it adds
- * a second function. Two `jacos_update_profile`s then made every named-argument
- * call ambiguous ("could not choose the best candidate function"), which meant
- * Save profile failed for everybody. The nine-argument version is dropped here
- * and the eight-argument one is the only one left.
+ * `jacos_update_profile` is normalized near the start of this file to one
+ * nine-argument signature. Do not add another overload here: PostgREST named
+ * argument calls become ambiguous when old signatures survive.
  */
-drop function if exists public.jacos_update_profile(
-  text, text, boolean, boolean, boolean, boolean, boolean, boolean, boolean);
 
 /* listening time is per account and starts at zero — this reset is the 0.9.2
    baseline, because the old fallback made the first figure meaningless */
@@ -610,7 +647,7 @@ begin
       'fame', 0, 'hypes', v_hypes, 'hypes_of', v_hypes_of, 'song_count', 0, 'created_at', v_profile.created_at,
       'is_site_owner', v_profile.is_site_owner, 'badge', v_profile.badge,
       'listen_seconds', 0, 'following_count', v_profile.following_count,
-      'hide_plays', true, 'hide_likes', true, 'hide_playlists', true, 'hide_fame', true, 'hide_songs', true,
+      'hide_plays', true, 'hide_most_played', true, 'hide_likes', true, 'hide_playlists', true, 'hide_fame', true, 'hide_songs', true,
       'hide_hypes', false);
   end if;
 
@@ -619,7 +656,7 @@ begin
     'bio', v_profile.bio, 'is_public', v_profile.is_public, 'is_banned', v_profile.is_banned,
     'pfp_track', v_profile.pfp_track, 'theme', v_profile.theme, 'theme_custom', v_profile.theme_custom,
     'plays', case when v_profile.hide_plays then 0 else v_profile.plays end,
-    'top_tracks', case when v_profile.hide_plays then '[]'::jsonb else v_profile.top_tracks end,
+    'top_tracks', case when v_profile.hide_most_played then '[]'::jsonb else v_profile.top_tracks end,
     'track_count', case when v_profile.hide_likes then 0
                         else coalesce(jsonb_array_length(coalesce(v_library.payload->'likes', '[]'::jsonb)), 0) end,
     'playlist_count', case when v_profile.hide_playlists then 0
@@ -634,6 +671,7 @@ begin
     'upload_count', (select count(*) from public.jacos_uploads u where u.user_id = v_profile.user_id and u.status = 'approved'),
     'created_at', v_profile.created_at,
     'hide_plays', v_profile.hide_plays,
+    'hide_most_played', v_profile.hide_most_played,
     'hide_likes', v_profile.hide_likes,
     'hide_playlists', v_profile.hide_playlists,
     'hide_fame', v_profile.hide_fame,
@@ -699,7 +737,7 @@ begin
       'fame', 0, 'hypes', v_hypes, 'hypes_of', v_hypes_of, 'song_count', 0, 'created_at', v_profile.created_at,
       'is_site_owner', v_profile.is_site_owner, 'badge', v_profile.badge,
       'listen_seconds', 0, 'following_count', v_profile.following_count,
-      'hide_plays', true, 'hide_likes', true, 'hide_playlists', true, 'hide_fame', true, 'hide_songs', true,
+      'hide_plays', true, 'hide_most_played', true, 'hide_likes', true, 'hide_playlists', true, 'hide_fame', true, 'hide_songs', true,
       'hide_hypes', false);
   end if;
 
@@ -708,7 +746,7 @@ begin
     'bio', v_profile.bio, 'is_public', v_profile.is_public, 'is_banned', v_profile.is_banned,
     'pfp_track', v_profile.pfp_track, 'theme', v_profile.theme, 'theme_custom', v_profile.theme_custom,
     'plays', case when v_profile.hide_plays and not v_mine then 0 else v_profile.plays end,
-    'top_tracks', case when v_profile.hide_plays and not v_mine then '[]'::jsonb else v_profile.top_tracks end,
+    'top_tracks', case when v_profile.hide_most_played and not v_mine then '[]'::jsonb else v_profile.top_tracks end,
     'track_count', case when v_profile.hide_likes and not v_mine then 0
                         else coalesce(jsonb_array_length(coalesce(v_library.payload->'likes', '[]'::jsonb)), 0) end,
     'playlist_count', case when v_profile.hide_playlists and not v_mine then 0
@@ -723,11 +761,13 @@ begin
     'upload_count', (select count(*) from public.jacos_uploads u where u.user_id = v_profile.user_id and u.status = 'approved'),
     'created_at', v_profile.created_at,
     'hide_plays', v_profile.hide_plays and not v_mine,
+    'hide_most_played', v_profile.hide_most_played and not v_mine,
     'hide_likes', v_profile.hide_likes and not v_mine,
     'hide_playlists', v_profile.hide_playlists and not v_mine,
     'hide_fame', v_profile.hide_fame and not v_mine,
     'hide_songs', v_profile.hide_songs and not v_mine,
     'my_hide_plays', case when v_mine then v_profile.hide_plays else null end,
+    'my_hide_most_played', case when v_mine then v_profile.hide_most_played else null end,
     'my_hide_likes', case when v_mine then v_profile.hide_likes else null end,
     'my_hide_playlists', case when v_mine then v_profile.hide_playlists else null end,
     'my_hide_fame', case when v_mine then v_profile.hide_fame else null end,

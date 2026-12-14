@@ -15,8 +15,8 @@
 
 export interface ReleaseNote {
   version: string;
-  /** ISO date of the release */
-  date: string;
+  /** ISO year-month of the release; exact day is intentionally not shown */
+  month: string;
   /** one line: the shape of the update */
   headline: string;
   /** the things it changed */
@@ -27,8 +27,24 @@ export interface ReleaseNote {
 
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '0.9.7',
+    month: '2026-12',
+    headline: 'Phone playback, clearer profile privacy, and profile links that go where they should',
+    items: [
+      'On phones, playback stays on the browser’s native audio path; track details and transport controls appear on the lock screen where supported. Background playback still depends on the browser and operating system.',
+      'Plays and listening time can be hidden separately from the Most played list. Privacy settings are enforced by the profile endpoints as well as the page.',
+      'Likes and Playlists counts open the matching profile sections, while Hypes and Hyped open their people lists.',
+    ],
+    fixes: [
+      'Profile switches keep their saved values after a refresh and revert if saving fails.',
+      'Most-played artwork links and play buttons are separate controls, so playing a track no longer swallows the profile link.',
+      'The notification inbox stays in normal page flow so older entries remain scrollable on a phone.',
+      'Profile-song Like buttons match the other Like chips, and active hearts and play controls use foreground colours chosen for the profile accent.',
+    ],
+  },
+  {
     version: '0.9.6',
-    date: '2026-12-12',
+    month: '2026-12',
     headline: 'No flash on load, an unblock hunt that knows when it is done, and artwork where it was missing',
     items: [
       'The unblock hunt is honest now. A request leaves the list the moment an accepted copy of that song exists — whether or not the request row itself was ever marked done. Harvey was accepted, playing, and still being asked for.',
@@ -43,7 +59,7 @@ export const RELEASES: ReleaseNote[] = [
   },
   {
     version: '0.9.5',
-    date: '2026-12-13',
+    month: '2026-12',
     headline: 'Switches that stay switched, an unblock hunt that closes, and a playlist you can really drag',
     items: [
       'Profile switches now remember themselves. Turning Likes off keeps it off — the two editors were reading "is it hidden from *me*", which is always no, instead of the value you saved.',
@@ -64,7 +80,7 @@ export const RELEASES: ReleaseNote[] = [
   },
   {
     version: '0.9.4',
-    date: '2026-12-13',
+    month: '2026-12',
     headline: 'A phone gets one column, and the player keeps its ···',
     items: [
       'The home page on a phone is a single column again: the wordmark, the tagline, the search box and the leaderboard stack under each other, full width, nothing underneath anything else.',
@@ -77,7 +93,7 @@ export const RELEASES: ReleaseNote[] = [
   },
   {
     version: '0.9.3',
-    date: '2026-12-12',
+    month: '2026-12',
     headline: 'The phone player, the phone menu, and profile switches that mean what they say',
     items: [
       'Every player control is back on a phone: shuffle, previous, play, next and repeat sit on their own row, with the like and the ··· beside the title.',
@@ -92,7 +108,7 @@ export const RELEASES: ReleaseNote[] = [
   },
   {
     version: '0.9.2',
-    date: '2026-12-12',
+    month: '2026-12',
     headline: 'A follow is a hype, playlists start on the first press, and the layout fits the screen you have.',
     items: [
       'Hypes and Hyped are the pair now: Hypes is who hyped you, Hyped is who you hyped — the follow list, with names and pictures. The separate "Following" number is gone, because hyping someone *is* following them and two numbers for one thing was never right.',
@@ -117,7 +133,7 @@ export const RELEASES: ReleaseNote[] = [
   },
   {
     version: '0.9.1',
-    date: '2026-12-12',
+    month: '2026-12',
     headline: 'Listening time on the leaderboard, a Hyped count with receipts, and a wipe that really wipes.',
     items: [
       'The leaderboard now ranks total listening time instead of play counts — seconds, then minutes, then hours, then days. The old plays board is still there as the second tab, beside Fame and Hypes.',
@@ -136,7 +152,7 @@ export const RELEASES: ReleaseNote[] = [
   },
   {
     version: '0.9.0',
-    date: '2026-12-13',
+    month: '2026-12',
     headline: 'Choose what your profile shows, a second account with the owner powers, and a removal that really removes.',
     items: [
       'Profile settings now has What your profile shows: Plays, Likes, Playlists, Fame and Songs, each on or off. Off means it disappears for everybody but you — the number, the list and the section. Nothing is deleted.',
@@ -155,7 +171,7 @@ export const RELEASES: ReleaseNote[] = [
   },
   {
     version: '0.8.1',
-    date: '2026-12-13',
+    month: '2026-12',
     headline: 'An update that reaches the tab you already have open, and a real phone pass on everything v0.8.0 added.',
     items: [
       'The app now checks whether the server is running a newer build than this tab — every few minutes, and whenever you come back to the tab. If it is, a Reload button appears; nothing reloads under you mid-song.',
@@ -177,7 +193,7 @@ export const RELEASES: ReleaseNote[] = [
   },
   {
     version: '0.8.0',
-    date: '2026-12-13',
+    month: '2026-12',
     headline: 'A leaderboard, prime IDs, hype you can click, and a phone player that steps aside.',
     items: [
       'Leaderboard: /leaderboard ranks everyone by total plays, fame and hypes, with the picture and the number. The home page had an empty right half; that is where it lives now.',
@@ -201,7 +217,7 @@ export const RELEASES: ReleaseNote[] = [
   },
   {
     version: '0.7.0',
-    date: '2026-12-13',
+    month: '2026-12',
     headline: 'Profiles you control, a card that is just the song, and a phone player that gets out of the way.',
     items: [
       'Liking a song from a profile works on the first press and stays liked. The heart fills, the count moves, and a refresh no longer puts it back.',
@@ -227,7 +243,7 @@ export const RELEASES: ReleaseNote[] = [
   },
   {
     version: '0.6.0',
-    date: '2026-12-13',
+    month: '2026-12',
     headline: 'An unblock request is a page, a phone layout that behaves, and fame that adds up honestly.',
     items: [
       'An unblock request has its own page at /request/<id>. It shows the song, who asked and when, whether anybody can already play it, and a Submit a file button that opens the upload form with that song already attached. Before, the notification opened the whole songs list.',
@@ -246,7 +262,7 @@ export const RELEASES: ReleaseNote[] = [
   },
   {
     version: '0.5.2',
-    date: '2026-12-13',
+    month: '2026-12',
     headline: 'A chromatic logo, a fame history you can actually read, and a refresh that starts in your own colours.',
     items: [
       'The link preview is now the JACo\'s mark in a chromatic gradient on a dark card — the same image on phones and on desktop, with no small-text version for mobile.',
@@ -257,7 +273,7 @@ export const RELEASES: ReleaseNote[] = [
   },
   {
     version: '0.5.1',
-    date: '2026-12-13',
+    month: '2026-12',
     headline: 'The song list works again, a play always starts at the beginning, and the phone layout is a phone layout.',
     items: [
       'A song always starts from 0:00. Nothing remembers where you were any more — the last session is still offered, it just begins at the beginning.',
@@ -276,7 +292,7 @@ export const RELEASES: ReleaseNote[] = [
   },
   {
     version: '0.5.0',
-    date: '2026-12-13',
+    month: '2026-12',
     headline: 'Every surface follows your colour, our own songs look like songs, and the app can tell you what changed.',
     items: [
       'The site mark, the audio visualiser and the waveforms now use your theme colour instead of staying SoundCloud orange.',
@@ -294,7 +310,7 @@ export const RELEASES: ReleaseNote[] = [
   },
   {
     version: '0.4.9',
-    date: '2026-12-13',
+    month: '2026-12',
     headline: 'Themes that cover the whole app, unblock requests you can follow, and a changelog you can read here.',
     items: [
       'Your theme now paints every page, not just your profile — and visiting someone else wears their colour until you leave.',
@@ -315,7 +331,7 @@ export const RELEASES: ReleaseNote[] = [
   },
   {
     version: '0.4.8',
-    date: '2026-12-12',
+    month: '2026-12',
     headline: 'The wipe finishes, our own songs stop pretending to be blocked, and a song page shows its uploader.',
     items: [
       'The wipe clears the audio files too, through the storage API instead of SQL.',
@@ -326,7 +342,7 @@ export const RELEASES: ReleaseNote[] = [
   },
   {
     version: '0.4.7',
-    date: '2026-12-12',
+    month: '2026-12',
     headline: 'Your own songs link to your own pages, blocked songs play their copies, and profiles get a colour.',
     items: [
       'JACo’s songs in the player bar link to /<user>/<song> instead of a SoundCloud address that does not exist.',

@@ -6,7 +6,7 @@ import { appVersion } from '../lib/buildInfo';
  * `/changelog` — every update, newest first.
  *
  * The point is that a user can see what changed without leaving the app or
- * reading a git log. Each release states its date, one line of shape, the
+ * reading a git log. Each release states its month, one line of shape, the
  * things it added and — separately — the things it fixed, because a repair is
  * not a feature and listing them together flatters the release.
  */
@@ -30,7 +30,7 @@ export default function ChangelogPage() {
                 v{release.version}
                 {index === 0 && <span className="release-tag">latest</span>}
               </h2>
-              <time dateTime={release.date}>{formatDate(release.date)}</time>
+              <time dateTime={release.month}>{formatMonth(release.month)}</time>
             </div>
             <p className="release-headline">{release.headline}</p>
 
@@ -64,8 +64,13 @@ export default function ChangelogPage() {
   );
 }
 
-function formatDate(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+function formatMonth(isoMonth: string): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(isoMonth);
+  if (!match) return isoMonth;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  if (month < 1 || month > 12) return isoMonth;
+  const date = new Date(Date.UTC(year, month - 1, 1));
+  if (Number.isNaN(date.getTime())) return isoMonth;
+  return new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(date);
 }

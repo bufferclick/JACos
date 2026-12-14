@@ -38,6 +38,7 @@ export default function ProfileSettingsSection() {
    */
   const [shows, setShows] = useState({
     plays: true,
+    most_played: true,
     likes: true,
     playlists: true,
     fame: true,
@@ -62,12 +63,13 @@ export default function ProfileSettingsSection() {
          * reading it here made every switch spring back to ON after a reload.
          * `my_hide_*` is the stored preference, sent only to the owner.
          */
-        const hidden = (key: 'plays' | 'likes' | 'playlists' | 'fame' | 'songs') => {
+        const hidden = (key: 'plays' | 'most_played' | 'likes' | 'playlists' | 'fame' | 'songs') => {
           const stored = profile ? profile[`my_hide_${key}` as keyof typeof profile] : undefined;
           return typeof stored === 'boolean' ? stored : !!(profile ? profile[`hide_${key}` as keyof typeof profile] : false);
         };
         setShows({
           plays: !hidden('plays'),
+          most_played: !hidden('most_played'),
           likes: !hidden('likes'),
           playlists: !hidden('playlists'),
           fame: !hidden('fame'),
@@ -134,7 +136,8 @@ export default function ProfileSettingsSection() {
   };
 
   const LABELS = {
-    plays: 'Plays',
+    plays: 'Plays and listening',
+    most_played: 'Most played',
     likes: 'Likes',
     playlists: 'Playlists',
     fame: 'Fame',
@@ -161,8 +164,9 @@ export default function ProfileSettingsSection() {
   return (
     <>
       <p className="modal-help">
-        Your page is <code>/{username}</code>. Public by default: it shows your likes,
-        playlists, play count and the four tracks you have played most, arranged as the artwork.
+        Your page is <code>/{username}</code>. Public by default: it shows your play and listening counts,
+        Likes and Playlists counts, your four most-played tracks, and songs you have uploaded. Use the switches
+        below to hide any section from visitors.
       </p>
 
       <label className="field-label" htmlFor="profile-display-name">
@@ -375,16 +379,17 @@ export default function ProfileSettingsSection() {
       {/* ---- what this profile shows ------------------------------------- */}
       <span className="field-label">What your profile shows</span>
       <p className="modal-help">
-        Switch something off and it disappears for everyone but you — the number, the list and the section.
-        Nothing is deleted. Hypes and Hyped are not on the list on purpose: who hyped you and who you hyped is
-        the public record of the site, so it always shows.
+        Switch something off and that part of your profile disappears for everyone but you. Nothing is deleted.
+        Hypes and Hyped are not on the list on purpose: who hyped you and who you hyped is the public record of
+        the site, so it always shows.
       </p>
       <div className="privacy-list">
         {(
           [
-            ['plays', 'Plays and listening', 'Your play count, listening time and the four tracks you played most.'],
-            ['likes', 'Likes', 'The songs you have liked, and the count.'],
-            ['playlists', 'Playlists', 'The playlists on your page. Public links still work.'],
+            ['plays', 'Plays and listening', 'Your total play count and listening time.'],
+            ['most_played', 'Most played', 'The four tracks you played most and their artwork grid.'],
+            ['likes', 'Likes', 'The number of tracks you have liked.'],
+            ['playlists', 'Playlists', 'The number of playlists you have made. Shared playlist links still work.'],
             ['fame', 'Fame', 'Fame earned from uploads, and its history.'],
             ['songs', 'Songs', 'The songs you have uploaded to JACo’s.'],
           ] as const

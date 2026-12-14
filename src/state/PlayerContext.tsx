@@ -1509,6 +1509,18 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     };
   }, [audio]);
 
+  // Desktop browsers may suspend Web Audio while backgrounded. Resume the
+  // optional visual/effects graph when returning; mobile devices never route
+  // playback through it (see shouldUseAudioGraph) so their native audio session
+  // can continue while the screen is locked.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && !audio.paused) resumeEffects();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [audio]);
+
   useEffect(() => {
     // Some browsers drop the rate when a new source is attached, so this runs
     // on every speed change *and* whenever a track starts.
@@ -1759,27 +1771,125 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(timer);
   }, [status, current]);
 
-  // Media Session API — lock-screen / OS-media-key integration
+  // Native lock-screen / OS controls. Keep them in sync with the actual media
+  // element so they still work when the page is backgrounded or the screen locks.
   useEffect(() => {
-    if (!('mediaSession' in navigator) || !current) return;
-    try {
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: current.title,
-        artist: current.user?.username ?? 'SoundCloud',
-        artwork: current.artwork_url
-          ? [
-              { src: current.artwork_url.replace(/-(large|original|t\d+x\d+)(?=\.)/i, '-t300x300'), sizes: '300x300', type: 'image/jpeg' },
-            ]
-          : [],
-      });
-      navigator.mediaSession.setActionHandler('play', () => void audio.play());
-      navigator.mediaSession.setActionHandler('pause', () => { audio.pause(); cutEffects(); });
-      navigator.mediaSession.setActionHandler('previoustrack', () => prev());
-      navigator.mediaSession.setActionHandler('nexttrack', () => next());
-    } catch {
-      /* media session is best effort */
+    if (!('mediaSession' in navigator)) return;
+    const mediaSession = navigator.mediaSession;
+    const actions: MediaSessionAction[] = [
+      'play', 'pause', 'stop', 'previoustrack', 'nexttrack',
+      'seekbackward', 'seekforward', 'seekto',
+    ];
+    const setHandler = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
+      try {
+        mediaSession.setActionHandler(action, handler);
+      } catch {
+        // Action handlers vary by browser; one unsupported action must not
+        // prevent the rest of the lock-screen controls from working.
+      }
+    };
+    const updatePosition = () => {
+      const duration = audio.duration;
+      if (!Number.isFinite(duration) || duration <= 0 || typeof mediaSession.setPositionState !== 'function') return;
+      try {
+        mediaSession.setPositionState({
+          duration,
+          playbackRate: Number.isFinite(audio.playbackRate) && audio.playbackRate > 0 ? audio.playbackRate : 1,
+          position: Math.min(duration, Math.max(0, audio.currentTime || 0)),
+        });
+      } catch {
+        // Some engines do not expose position state consistently.
+      }
+    };
+    const updatePlaybackState = () => {
+      try {
+        mediaSession.playbackState = audio.ended ? 'paused' : audio.paused ? 'paused' : 'playing';
+      } catch {
+        // Best effort; HTML media playback remains authoritative.
+      }
+      updatePosition();
+    };
+
+    if (!current) {
+      try {
+        mediaSession.metadata = null;
+        mediaSession.playbackState = 'none';
+      } catch {
+        /* unsupported metadata state */
+      }
+      return;
     }
-  }, [current, audio, next, prev]);
+
+    if (typeof MediaMetadata !== 'undefined') {
+      try {
+        mediaSession.metadata = new MediaMetadata({
+          title: current.title,
+          artist: current.user?.username ?? 'SoundCloud',
+          artwork: current.artwork_url
+            ? [
+                { src: current.artwork_url.replace(/-(large|original|t\d+x\d+)(?=\.)/i, '-t300x300'), sizes: '300x300', type: 'image/jpeg' },
+              ]
+            : [],
+        });
+      } catch {
+        /* metadata is optional */
+      }
+    }
+
+    setHandler('play', () => {
+      void (async () => {
+        try {
+          await resumeEffectsAsync();
+          if (!audio.paused || !current) return;
+          if (!audio.currentSrc || audio.readyState === 0) {
+            await loadAndPlay(current, resumedFrom === null ? undefined : { startAt: resumedFrom });
+          } else {
+            if (audio.ended) audio.currentTime = 0;
+            await audio.play();
+          }
+          setBlocked(false);
+        } catch (error) {
+          if (isAutoplayBlock(error)) setBlocked(true);
+        }
+      })();
+    });
+    setHandler('pause', () => pauseNow());
+    setHandler('stop', () => {
+      pauseNow();
+      seekTo(0);
+    });
+    setHandler('previoustrack', () => prev());
+    setHandler('nexttrack', () => next());
+    setHandler('seekbackward', (details) => seekTo(audio.currentTime - (details?.seekOffset ?? 10)));
+    setHandler('seekforward', (details) => seekTo(audio.currentTime + (details?.seekOffset ?? 10)));
+    setHandler('seekto', (details) => {
+      if (typeof details?.seekTime === 'number') seekTo(details.seekTime);
+    });
+
+    audio.addEventListener('timeupdate', updatePosition);
+    audio.addEventListener('durationchange', updatePosition);
+    audio.addEventListener('ratechange', updatePosition);
+    audio.addEventListener('play', updatePlaybackState);
+    audio.addEventListener('pause', updatePlaybackState);
+    audio.addEventListener('ended', updatePlaybackState);
+    updatePlaybackState();
+
+    return () => {
+      audio.removeEventListener('timeupdate', updatePosition);
+      audio.removeEventListener('durationchange', updatePosition);
+      audio.removeEventListener('ratechange', updatePosition);
+      audio.removeEventListener('play', updatePlaybackState);
+      audio.removeEventListener('pause', updatePlaybackState);
+      audio.removeEventListener('ended', updatePlaybackState);
+      actions.forEach((action) => setHandler(action, null));
+      try {
+        mediaSession.metadata = null;
+        mediaSession.playbackState = 'none';
+      } catch {
+        /* best effort */
+      }
+    };
+  }, [current, audio, next, prev, loadAndPlay, resumedFrom, setBlocked, pauseNow, seekTo]);
 
   // Keyboard shortcuts (space / arrows), ignored while typing
   useEffect(() => {

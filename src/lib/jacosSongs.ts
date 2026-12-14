@@ -773,7 +773,7 @@ export async function announceRelease(version: string): Promise<boolean> {
 
 export interface PublicMostPlayed {
   username: string;
-  /** true when the profile is private (or banned) and this is not its owner */
+  /** true when this caller cannot see the list: private/banned profile or hidden Most played */
   private: boolean;
   plays: number;
   tracks: {

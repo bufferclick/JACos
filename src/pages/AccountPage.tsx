@@ -77,7 +77,7 @@ export default function AccountPage({ username, preview = false }: { username: s
   const [bio, setBio] = useState('');
   const [isPublic, setIsPublic] = useState(true);
   /** per-section privacy, saved the moment it is toggled */
-  const [privacy, setPrivacy] = useState({ plays: false, likes: false, playlists: false, fame: false, songs: false });
+  const [privacy, setPrivacy] = useState({ plays: false, most_played: false, likes: false, playlists: false, fame: false, songs: false });
   const [savingProfile, setSavingProfile] = useState(false);
   /** a playlist with the same name, offered as a link — never auto-redirected to */
   const [sameName, setSameName] = useState<{ kind: 'local' | 'public'; slug: string } | null>(null);
@@ -147,19 +147,21 @@ export default function AccountPage({ username, preview = false }: { username: s
        * section you had switched off "came back". `my_hide_*` is the saved
        * value and is only ever sent to the owner.
        */
-      const mine = (key: 'plays' | 'likes' | 'playlists' | 'fame' | 'songs') => {
+      const mine = (key: 'plays' | 'most_played' | 'likes' | 'playlists' | 'fame' | 'songs') => {
         const stored = p[`my_hide_${key}` as keyof typeof p];
         return typeof stored === 'boolean' ? stored : !!p[`hide_${key}` as keyof typeof p];
       };
       setPrivacy({
         plays: mine('plays'),
+        most_played: mine('most_played'),
         likes: mine('likes'),
         playlists: mine('playlists'),
         fame: mine('fame'),
         songs: mine('songs'),
       });
       setState('ready');
-      // the library is only readable for your own account (RLS)
+      // Owners get their private library through owner-only RLS. Public visitors
+      // load only a visible Likes/Playlists section through the guarded RPC above.
       if (isMe) {
         const lib = (await pullLibrary()) as { likes?: SCTrack[]; playlists?: LocalPlaylist[] } | null;
         if (!cancelled) setLibrary(lib);
@@ -169,6 +171,30 @@ export default function AccountPage({ username, preview = false }: { username: s
       cancelled = true;
     };
   }, [username, isMe, preview, liveTick]);
+
+  // Keep the hash deep links used by profile stat counts functional on both
+  // direct loads and browser back/forward, including on mobile.
+  useEffect(() => {
+    if (state !== 'ready' || !profile) return;
+    let scrollTimer: number | null = null;
+    const syncHash = () => {
+      const section = window.location.hash.slice(1).toLowerCase();
+      if (section === 'likes' && !profile.hide_likes) setTab('likes');
+      else if (section === 'playlists' && !profile.hide_playlists) setTab('playlists');
+      else if (section === 'songs') setTab('songs');
+      else return;
+      if (scrollTimer !== null) window.clearTimeout(scrollTimer);
+      scrollTimer = window.setTimeout(() => scrollToSection(section), 80);
+    };
+    syncHash();
+    window.addEventListener('hashchange', syncHash);
+    window.addEventListener('popstate', syncHash);
+    return () => {
+      if (scrollTimer !== null) window.clearTimeout(scrollTimer);
+      window.removeEventListener('hashchange', syncHash);
+      window.removeEventListener('popstate', syncHash);
+    };
+  }, [state, profile?.username, profile?.hide_likes, profile?.hide_playlists]);
 
   /*
    * Numbers on this page change while you are on it (a hype, a review, an
@@ -324,8 +350,10 @@ export default function AccountPage({ username, preview = false }: { username: s
       try {
         await updateProfile(patch);
         setSavedAt(Date.now());
+        return true;
       } catch (err) {
         toast(err instanceof Error ? err.message : 'Could not save the profile.');
+        return false;
       } finally {
         setSavingProfile(false);
       }
@@ -350,50 +378,39 @@ export default function AccountPage({ username, preview = false }: { username: s
 
   /** switches: write immediately, and reflect the value the user just chose */
   const setPublic = (next: boolean) => {
+    const previous = isPublic;
     setIsPublic(next);
     setProfile((p) => (p ? { ...p, is_public: next } : p));
-    void saveNow({ is_public: next });
+    void saveNow({ is_public: next }).then((saved) => {
+      if (!saved) {
+        setIsPublic(previous);
+        setProfile((p) => (p ? { ...p, is_public: previous } : p));
+      }
+    });
   };
-  const togglePrivacy = (key: 'plays' | 'likes' | 'playlists' | 'fame' | 'songs', next: boolean) => {
+  const togglePrivacy = (key: 'plays' | 'most_played' | 'likes' | 'playlists' | 'fame' | 'songs', next: boolean) => {
     /*
      * One switch, one write, and the stored value follows.
      *
-     * `hide_*` in the payload is "hidden from you" — false for the owner — so the
-     * optimistic update below used to be undone by the very next fetch. The
-     * `my_hide_*` field is the one the switches read, and it is updated here too.
+     * `hide_*` is the visitor-facing view, so keep the owner's profile data
+     * intact while optimistically updating only the switch. `my_hide_*` is the
+     * server-supplied preference that seeds it again after a refresh.
      */
+    const previous = privacy[key];
     const updated = { ...privacy, [key]: next };
     setPrivacy(updated);
-    // a hidden section shows as hidden for this visitor too, at once
-    setProfile((p) =>
-      p
-        ? {
-            ...p,
-            hide_plays: updated.plays,
-            hide_likes: updated.likes,
-            hide_playlists: updated.playlists,
-            hide_fame: updated.fame,
-            hide_songs: updated.songs,
-            my_hide_plays: updated.plays,
-            my_hide_likes: updated.likes,
-            my_hide_playlists: updated.playlists,
-            my_hide_fame: updated.fame,
-            my_hide_songs: updated.songs,
-            song_count: updated.songs ? 0 : p.song_count,
-            plays: updated.plays ? 0 : p.plays,
-            track_count: updated.likes ? 0 : p.track_count,
-            playlist_count: updated.playlists ? 0 : p.playlist_count,
-            fame: updated.fame ? 0 : p.fame,
-            top_tracks: updated.plays ? [] : p.top_tracks,
-          }
-        : p,
-    );
+    // Owners keep seeing their own data; only the visitor-facing response hides it.
     void saveNow({
       hide_plays: updated.plays,
+      hide_most_played: updated.most_played,
       hide_likes: updated.likes,
       hide_playlists: updated.playlists,
       hide_fame: updated.fame,
       hide_songs: updated.songs,
+    }).then((saved) => {
+      if (!saved) {
+        setPrivacy((current) => current[key] === next ? { ...current, [key]: previous } : current);
+      }
     });
   };
 
@@ -520,12 +537,11 @@ export default function AccountPage({ username, preview = false }: { username: s
             {!profile.is_public && <span className="account-private">private</span>}
           </p>
           {profile.bio && <p className="account-bio">{profile.bio}</p>}
-          {/* Each stat is a link to the thing behind it — Likes → likes,
-              Playlists → playlists, Hypes and Hyped → the people. Plays is a
-              plain number on purpose: someone else's listening history is not
-              a page, and even on your own page the count is not the way in
-              (Most played is in the rail, where a list of your things belongs).
-              "Plays" here means songs, and "Listening" means time. */}
+          {/* On your own profile, Likes and Playlists open the matching library
+              tab; visitors only get the public count, not an inert link to the
+              owner-only library payload. Hypes and Hyped open their public people
+              lists for everyone. Plays stays a number: another person's listening
+              history is not a page. */}
           <dl className="account-stats">
             <div>
               <dt>Plays</dt>
@@ -563,7 +579,12 @@ export default function AccountPage({ username, preview = false }: { username: s
                 {profile.hide_likes ? (
                   <span className="stat-hidden" title="This profile keeps its likes private">—</span>
                 ) : (
-                  <a className="stat-link" href="#likes" onClick={(e) => { e.preventDefault(); setTab('likes'); scrollToSection('account-library'); }} title="See the liked tracks">
+                  <a
+                    className="stat-link"
+                    href={`/${encodeURIComponent(profile.username)}#likes`}
+                    onClick={(event) => { event.preventDefault(); openLibraryTab('likes'); }}
+                    title={`See ${isMe ? 'your' : `${title}’s`} liked tracks`}
+                  >
                     {fmtFullCount(profile.track_count)}
                   </a>
                 )}
@@ -575,7 +596,12 @@ export default function AccountPage({ username, preview = false }: { username: s
                 {profile.hide_playlists ? (
                   <span className="stat-hidden" title="This profile keeps its playlists private">—</span>
                 ) : (
-                  <a className="stat-link" href="#playlists" onClick={(e) => { e.preventDefault(); setTab('playlists'); scrollToSection('account-library'); }} title="See the playlists">
+                  <a
+                    className="stat-link"
+                    href={`/${encodeURIComponent(profile.username)}#playlists`}
+                    onClick={(event) => { event.preventDefault(); openLibraryTab('playlists'); }}
+                    title={`See ${isMe ? 'your' : `${title}’s`} public playlists`}
+                  >
                     {fmtFullCount(profile.playlist_count)}
                   </a>
                 )}
@@ -607,43 +633,29 @@ export default function AccountPage({ username, preview = false }: { username: s
             <div>
               <dt>Hypes</dt>
               <dd>
-                {/*
-                 * A visitor sees a number; only you can open the list.
-                 *
-                 * Hypes and Hyped are always public (they are the record of who
-                 * wants to hear what), but the *people* behind them is your
-                 * business: pressing your own hype count used to open the same
-                 * list to anyone who pressed it on your page.
-                 */}
-                {!isMe ? (
-                  <span title="People who want to hear this profile’s next upload">{fmtFullCount(profile.hypes ?? 0)}</span>
-                ) : (
-                  <button
-                    type="button"
-                    className="stat-link"
-                    onClick={() => setHypesOpen(true)}
-                    title="Everyone who hyped this profile"
-                  >
-                    {fmtFullCount(profile.hypes ?? 0)}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className="stat-link"
+                  onClick={() => setHypesOpen(true)}
+                  title="See everyone who hyped this profile"
+                  aria-label={`See everyone who hyped ${profile.username}`}
+                >
+                  {fmtFullCount(profile.hypes ?? 0)}
+                </button>
               </dd>
             </div>
             <div>
               <dt>Hyped</dt>
               <dd>
-                {!isMe ? (
-                  <span title="People this profile wants to hear from">{profile.hypes_of != null ? fmtFullCount(profile.hypes_of) : '—'}</span>
-                ) : (
-                  <button
-                    type="button"
-                    className="stat-link"
-                    onClick={() => setHypedOpen(true)}
-                    title="Everyone this profile has hyped"
-                  >
-                    {profile.hypes_of != null ? fmtFullCount(profile.hypes_of) : '—'}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className="stat-link"
+                  onClick={() => setHypedOpen(true)}
+                  title="See everyone this profile has hyped"
+                  aria-label={`See the profiles ${profile.username} has hyped`}
+                >
+                  {profile.hypes_of != null ? fmtFullCount(profile.hypes_of) : '—'}
+                </button>
               </dd>
             </div>
           </dl>
@@ -761,7 +773,8 @@ export default function AccountPage({ username, preview = false }: { username: s
 
           <div className={`privacy-list${isPublic ? '' : ' is-muted'}`} aria-label="Sections others can see">
             {([
-              ['plays', 'Plays and most played', 'Your play counts and the four most-played tiles.'],
+              ['most_played', 'Most played', 'The four tracks you played most and the artwork grid.'],
+              ['plays', 'Plays and listening', 'Your total play count and listening time.'],
               ['likes', 'Likes', 'How many tracks you have liked.'],
               ['playlists', 'Playlists', 'How many playlists you have made.'],
               ['fame', 'Fame', 'Your fame total and the history behind it.'],
@@ -806,12 +819,12 @@ export default function AccountPage({ username, preview = false }: { username: s
       )}
 
       {/* ---------------- top 4 grid ---------------- */}
-      {profile.hide_plays ? (
+      {profile.hide_most_played ? (
         <section className="account-section" aria-label="Most played">
           <div className="section-head"><h2>Most played</h2></div>
           <div className="empty-panel">
             <h2>Hidden</h2>
-            <p>@{profile.username} keeps their listening to themselves.</p>
+            <p>@{profile.username} keeps their Most played list private.</p>
           </div>
         </section>
       ) : (
@@ -848,42 +861,35 @@ export default function AccountPage({ username, preview = false }: { username: s
                 jacos_slug: (t as { jacos_slug?: string | null }).jacos_slug ?? null,
                 permalink_url: (t as { permalink_url?: string | null }).permalink_url ?? null,
               });
+              const cardTitle = `${t.title}${rank ? ` — ${rank} play${rank === 1 ? '' : 's'}` : ''}`;
               return (
-                <a
-                  key={`${t.id}-${i}`}
-                  className="top-card"
-                  href={href ?? '#'}
-                  onClick={(e) => {
-                    if (e.target instanceof HTMLElement && e.target.closest('[data-card-play]')) e.preventDefault();
-                  }}
-                  title={`${t.title}${rank ? ` — ${rank} play${rank === 1 ? '' : 's'}` : ''}`}
-                >
-                  <span className="top-art">
-                    {art ? <img src={art} alt="" loading="lazy" /> : <span className="top-art-fallback" aria-hidden="true">{t.title.slice(0, 1)}</span>}
-                    <span className="top-rank" aria-hidden="true">#{i + 1}</span>
+                <article key={`${t.id}-${i}`} className="top-card">
+                  <div className="top-art">
+                    <a className="top-art-link" href={href ?? undefined} aria-label={`Open ${t.title}`} title={cardTitle}>
+                      {art ? <img src={art} alt="" loading="lazy" /> : <span className="top-art-fallback" aria-hidden="true">{t.title.slice(0, 1)}</span>}
+                      <span className="top-rank" aria-hidden="true">#{i + 1}</span>
+                      {rank > 0 && <span className="top-plays">{fmtFullCount(rank)} play{rank === 1 ? '' : 's'}</span>}
+                    </a>
                     <button
                       type="button"
                       className="top-play"
-                      data-card-play
                       aria-label={`Play ${t.title}`}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        playQueue(
-                          [{ id: Number(t.id), title: t.title, duration: 0, artwork_url: t.artwork_url }],
-                          0,
-                          { type: 'single', id: Number(t.id), title: t.title },
-                        );
-                      }}
+                      title={`Play ${t.title}`}
+                      onClick={() => playQueue(
+                        [{ id: Number(t.id), title: t.title, duration: 0, artwork_url: t.artwork_url }],
+                        0,
+                        { type: 'single', id: Number(t.id), title: t.title },
+                      )}
                     >
-                      <svg viewBox="0 0 24 24" width="18" height="18" fill="#fff" aria-hidden="true"><path d="M9 6.4v11.2a.85.85 0 0 0 1.3.72l8.9-5.6a.85.85 0 0 0 0-1.44l-8.9-5.6A.85.85 0 0 0 9 6.4Z" /></svg>
+                      <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M9 6.4v11.2a.85.85 0 0 0 1.3.72l8.9-5.6a.85.85 0 0 0 0-1.44l-8.9-5.6A.85.85 0 0 0 9 6.4Z" /></svg>
                     </button>
-                    {rank > 0 && <span className="top-plays">{fmtFullCount(rank)} play{rank === 1 ? '' : 's'}</span>}
                     <CardUnblocks track={t} />
-                  </span>
-                  <span className="top-title">{t.title}</span>
+                  </div>
+                  <a className="top-title-link" href={href ?? undefined} title={cardTitle}>
+                    <span className="top-title">{t.title}</span>
+                  </a>
                   <span className="top-sub">{t.username ?? 'SoundCloud'}</span>
-                </a>
+                </article>
               );
             })}
           </div>
@@ -892,30 +898,56 @@ export default function AccountPage({ username, preview = false }: { username: s
       )}
 
       {/* ---------------- library ---------------- */}
-      {!isMe && (profile.hide_likes || profile.hide_playlists) && (
-        <section className="account-section" aria-label="Library">
-          <div className="section-head"><h2>Library</h2></div>
+      <section
+        className="account-section"
+        id="account-library"
+        aria-label={isMe ? 'Your library' : `${title}'s library`}
+      >
+        {!isMe && (profile.hide_likes || profile.hide_playlists) && (
           <div className="empty-panel">
-            <h2>Kept private</h2>
-            <p>@{profile.username} does not share their {profile.hide_likes && profile.hide_playlists ? 'likes or playlists' : profile.hide_likes ? 'likes' : 'playlists'}.</p>
+            <h2>Library privacy</h2>
+            <p>
+              @{profile.username} keeps their {profile.hide_likes && profile.hide_playlists ? 'Likes and Playlists' : profile.hide_likes ? 'Likes' : 'Playlists'} private.
+            </p>
           </div>
-        </section>
-      )}
-      {isMe ? (
-        <section className="account-section" id="account-library" aria-label="Your library">
-          <div className="tabs" role="tablist">
-            <button role="tab" aria-selected={tab === 'songs'} className={`tab${tab === 'songs' ? ' is-active' : ''}`} onClick={() => setTab('songs')}>
-              Songs <span className="tab-count">{songs.length}</span>
+        )}
+        <div className="tabs" role="tablist" aria-label={isMe ? 'Your library' : `${title}'s profile sections`}>
+          <button
+            role="tab"
+            aria-selected={tab === 'songs'}
+            aria-controls="songs"
+            className={`tab${tab === 'songs' ? ' is-active' : ''}`}
+            onClick={() => openLibraryTab('songs')}
+          >
+            Songs <span className="tab-count">{isMe ? songs.length : fmtFullCount(profile.song_count ?? 0)}</span>
+          </button>
+          {!profile.hide_likes && (
+            <button
+              role="tab"
+              aria-selected={tab === 'likes'}
+              aria-controls="likes"
+              className={`tab${tab === 'likes' ? ' is-active' : ''}`}
+              onClick={() => openLibraryTab('likes')}
+            >
+              Likes <span className="tab-count">{isMe ? library?.likes?.length ?? profile.track_count : profile.track_count}</span>
             </button>
-            <button role="tab" aria-selected={tab === 'likes'} className={`tab${tab === 'likes' ? ' is-active' : ''}`} onClick={() => setTab('likes')}>
-              Likes <span className="tab-count">{library?.likes?.length ?? profile.track_count}</span>
+          )}
+          {!profile.hide_playlists && (
+            <button
+              role="tab"
+              aria-selected={tab === 'playlists'}
+              aria-controls="playlists"
+              className={`tab${tab === 'playlists' ? ' is-active' : ''}`}
+              onClick={() => openLibraryTab('playlists')}
+            >
+              Playlists <span className="tab-count">{isMe ? library?.playlists?.length ?? profile.playlist_count : profile.playlist_count}</span>
             </button>
-            <button role="tab" aria-selected={tab === 'playlists'} className={`tab${tab === 'playlists' ? ' is-active' : ''}`} onClick={() => setTab('playlists')}>
-              Playlists <span className="tab-count">{library?.playlists?.length ?? profile.playlist_count}</span>
-            </button>
-          </div>
-          {tab === 'songs' && (
-            <div id="account-songs">
+          )}
+        </div>
+
+        {tab === 'songs' && (
+          <div id="songs" role="tabpanel">
+            {isMe ? (
               <SongsSection
                 key="mine"
                 songs={songs}
@@ -923,74 +955,90 @@ export default function AccountPage({ username, preview = false }: { username: s
                 isMe
                 onDeleted={(id) => setSongs((prev) => prev.filter((x) => x.id !== id))}
               />
-            </div>
-          )}
-
-          {tab === 'likes' && ((library?.likes?.length ?? 0) > 0 ? (
-              <div className="track-list">
-                {library!.likes!.map((track, i) => (
-                  <TrackRow
-                    key={track.id}
-                    track={track}
-                    index={i}
-                    queueTracks={library!.likes!}
-                    source={{ type: 'tracks', id: 2_000_000_001, title: 'Likes' }}
-                  />
-                ))}
+            ) : profile.hide_songs ? (
+              <div className="empty-panel">
+                <h2>Songs kept private</h2>
+                <p>{title} does not share the songs they have uploaded.</p>
               </div>
             ) : (
-              <div className="empty-panel">
-                <h2>No likes yet</h2>
-                <p>Tap the heart on any track and it lands here, on every device you sign in to.</p>
-                <a className="btn btn-orange-solid btn-sm" href="/search">Find tracks</a>
-              </div>
-            )
-          )}
-          {tab === 'playlists' && ((library?.playlists?.length ?? 0) > 0 ? (
-            <ul className="lib-list">
-              {library!.playlists!.map((p) => (
-                <li key={p.id}>
-                  <a className="lib-item" href={`/playlist/${encodeURIComponent(playlistSlug(p))}`}>
-                    <span className="lib-item-art">
-                      {artwork(p.tracks[0]?.artwork_url, 't200x200') ? (
-                        <img src={artwork(p.tracks[0]?.artwork_url, 't200x200') ?? ''} alt="" loading="lazy" />
-                      ) : (
-                        <span className="lib-item-fallback" aria-hidden="true">{p.name.slice(0, 1).toUpperCase()}</span>
-                      )}
-                    </span>
-                    <span className="lib-item-meta">
-                      <span className="lib-item-title">{p.name}</span>
-                      <span className="lib-item-sub">Playlist · {p.tracks.length} track{p.tracks.length === 1 ? '' : 's'}</span>
-                    </span>
-                  </a>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <div className="empty-panel">
-              <h2>No playlists yet</h2>
-              <p>Make one from any track with the ＋ button — it follows you to other devices.</p>
-            </div>
-          ))}
-        </section>
-      ) : (
-        <section className="account-section" id="account-songs">
-          {/* the Songs switch in Profile settings decides this half too: hiding
-              the shelf must not leave the songs listed underneath it */}
-          {profile.hide_songs ? (
-            <div className="empty-panel">
-              <h2>Songs kept private</h2>
-              <p>{title} does not share the songs they have uploaded.</p>
-            </div>
-          ) : (
-            <SongsSection key={profile.username} songs={songs} username={profile.username} isMe={false} />
-          )}
-          <div className="empty-panel">
-            <h2>{profile.track_count} like{profile.track_count === 1 ? '' : 's'} · {profile.playlist_count} playlist{profile.playlist_count === 1 ? '' : 's'}</h2>
-            <p>{title} keeps their library private — the songs above are what they share.</p>
+              <SongsSection key={profile.username} songs={songs} username={profile.username} isMe={false} />
+            )}
           </div>
-        </section>
-      )}
+        )}
+
+        {tab === 'likes' && !profile.hide_likes && (
+          <div id="likes" role="tabpanel">
+            {isMe ? (
+              (library?.likes?.length ?? 0) > 0 ? (
+                <div className="track-list">
+                  {library!.likes!.map((track, i) => (
+                    <TrackRow
+                      key={track.id}
+                      track={track}
+                      index={i}
+                      queueTracks={library!.likes!}
+                      source={{ type: 'tracks', id: 2_000_000_001, title: 'Likes' }}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="empty-panel">
+                  <h2>No likes yet</h2>
+                  <p>Tap the heart on any track and it lands here, on every device you sign in to.</p>
+                  <a className="btn btn-orange-solid btn-sm" href="/search">Find tracks</a>
+                </div>
+              )
+            ) : (
+              <div className="empty-panel">
+                <h2>Likes</h2>
+                <p>
+                  {title} has liked {fmtFullCount(profile.track_count)} track{profile.track_count === 1 ? '' : 's'}. The full Likes list is only available to the profile owner.
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === 'playlists' && !profile.hide_playlists && (
+          <div id="playlists" role="tabpanel">
+            {isMe ? (
+              (library?.playlists?.length ?? 0) > 0 ? (
+                <ul className="lib-list">
+                  {library!.playlists!.map((p) => (
+                    <li key={p.id}>
+                      <a className="lib-item" href={`/playlist/${encodeURIComponent(playlistSlug(p))}`}>
+                        <span className="lib-item-art">
+                          {artwork(p.tracks[0]?.artwork_url, 't200x200') ? (
+                            <img src={artwork(p.tracks[0]?.artwork_url, 't200x200') ?? ''} alt="" loading="lazy" />
+                          ) : (
+                            <span className="lib-item-fallback" aria-hidden="true">{p.name.slice(0, 1).toUpperCase()}</span>
+                          )}
+                        </span>
+                        <span className="lib-item-meta">
+                          <span className="lib-item-title">{p.name}</span>
+                          <span className="lib-item-sub">Playlist · {p.tracks.length} track{p.tracks.length === 1 ? '' : 's'}</span>
+                        </span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="empty-panel">
+                  <h2>No playlists yet</h2>
+                  <p>Make one from any track with the ＋ button — it follows you to other devices.</p>
+                </div>
+              )
+            ) : (
+              <div className="empty-panel">
+                <h2>Playlists</h2>
+                <p>
+                  {title} has made {fmtFullCount(profile.playlist_count)} playlist{profile.playlist_count === 1 ? '' : 's'}. The full list is only available to the profile owner.
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
 
       {current && status === 'playing' && (
         <p className="list-note">Now playing: {current.title}</p>
@@ -1150,8 +1198,17 @@ export default function AccountPage({ username, preview = false }: { username: s
     </div>
   );
 
+  function openLibraryTab(next: 'songs' | 'likes' | 'playlists'): void {
+    if (!profile || (next === 'likes' && profile.hide_likes) || (next === 'playlists' && profile.hide_playlists)) return;
+    setTab(next);
+    const url = new URL(window.location.href);
+    url.hash = next;
+    if (window.location.href !== url.href) window.history.pushState({ profileTab: next }, '', url);
+    scrollToSection(next);
+  }
+
   function scrollToSection(id: string): void {
-    window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
+    window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
   }
 
   async function copyLink(): Promise<void> {
@@ -1361,7 +1418,7 @@ function SongsSection({
               </span>
               <button
                 type="button"
-                className={`jacos-song-like${liked.has(song.slug) ? ' is-liked' : ''}`}
+                className={`badge-btn jacos-song-like${liked.has(song.slug) ? ' is-liked' : ''}`}
                 onClick={() => void likeSong(song)}
                 disabled={busyLike.has(song.slug)}
                 aria-pressed={liked.has(song.slug)}
@@ -1432,12 +1489,7 @@ function CardUnblocks({ track }: { track: { id: number | string; title: string; 
       <button
         type="button"
         className="card-unblocks"
-        data-card-play
-        onClick={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          setOpen(true);
-        }}
+        onClick={() => setOpen(true)}
       >
         unblocks{count > 1 ? ` ${count}` : ''}
       </button>

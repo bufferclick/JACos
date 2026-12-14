@@ -24,6 +24,22 @@ alter table public.jacos_profiles add column if not exists fame integer not null
 alter table public.jacos_profiles add column if not exists pfp_track jsonb;
 alter table public.jacos_profiles add column if not exists is_banned boolean not null default false;
 alter table public.jacos_profiles add column if not exists ban_reason text;
+alter table public.jacos_profiles add column if not exists hide_plays boolean not null default false;
+do $migration$
+begin
+  if not exists (
+    select 1 from information_schema.columns
+     where table_schema = 'public' and table_name = 'jacos_profiles' and column_name = 'hide_most_played'
+  ) then
+    alter table public.jacos_profiles add column hide_most_played boolean not null default false;
+    update public.jacos_profiles set hide_most_played = hide_plays;
+  end if;
+end;
+$migration$;
+alter table public.jacos_profiles add column if not exists hide_likes boolean not null default false;
+alter table public.jacos_profiles add column if not exists hide_playlists boolean not null default false;
+alter table public.jacos_profiles add column if not exists hide_fame boolean not null default false;
+alter table public.jacos_profiles add column if not exists hide_songs boolean not null default false;
 
 /* Usernames drop the fancy punctuation: letters, digits and `_` only.
    Existing rows are rewritten in place (dots, dashes, ? and ! become `_`). */
@@ -516,9 +532,7 @@ end;
 $fn$;
 grant execute on function public.jacos_set_pfp(jsonb) to authenticated;
 
-/* Public profile — now carries the picture, fame, hype count and song count.
-   A private profile still answers, with nothing but the picture: the point of
-   "private" is to hide what you do, not who you are. */
+/* Public profile — counts and the visitor's view of every privacy section. */
 create or replace function public.jacos_public_profile(p_username text)
 returns jsonb
 language plpgsql security definer
@@ -528,54 +542,62 @@ declare
   v_profile public.jacos_profiles;
   v_library public.jacos_libraries;
   v_hypes   integer;
+  v_mine    boolean;
 begin
   select * into v_profile from public.jacos_profiles where username = lower(p_username);
   if v_profile.user_id is null then return null; end if;
+  v_mine := auth.uid() is not distinct from v_profile.user_id;
   select * into v_library from public.jacos_libraries where user_id = v_profile.user_id;
   select count(*) into v_hypes from public.jacos_hypes where to_id = v_profile.user_id;
 
-  if v_profile.is_banned and auth.uid() is distinct from v_profile.user_id then
+  if v_profile.is_banned and not v_mine then
     return jsonb_build_object(
-      'username', v_profile.username,
-      'is_public', false,
-      'is_banned', true,
+      'username', v_profile.username, 'is_public', false, 'is_banned', true,
       'pfp_track', v_profile.pfp_track,
-      'plays', 0, 'top_tracks', '[]'::jsonb,
-      'track_count', 0, 'playlist_count', 0,
-      'fame', 0, 'hypes', 0, 'song_count', 0,
-      'created_at', v_profile.created_at);
+      'plays', 0, 'top_tracks', '[]'::jsonb, 'track_count', 0, 'playlist_count', 0,
+      'fame', 0, 'hypes', 0, 'song_count', 0, 'created_at', v_profile.created_at,
+      'hide_plays', true, 'hide_most_played', true, 'hide_likes', true,
+      'hide_playlists', true, 'hide_fame', true, 'hide_songs', true);
   end if;
 
-  if not v_profile.is_public and auth.uid() is distinct from v_profile.user_id then
+  if not v_profile.is_public and not v_mine then
     return jsonb_build_object(
-      'username', v_profile.username,
-      'is_public', false,
-      'is_banned', v_profile.is_banned,
-      'pfp_track', v_profile.pfp_track,
-      'display_name', v_profile.display_name,
-      'plays', 0, 'top_tracks', '[]'::jsonb,
-      'track_count', 0, 'playlist_count', 0,
-      'fame', v_profile.fame, 'hypes', v_hypes, 'song_count', 0,
-      'created_at', v_profile.created_at);
+      'username', v_profile.username, 'is_public', false, 'is_banned', v_profile.is_banned,
+      'pfp_track', v_profile.pfp_track, 'display_name', v_profile.display_name,
+      'plays', 0, 'top_tracks', '[]'::jsonb, 'track_count', 0, 'playlist_count', 0,
+      'fame', 0, 'hypes', v_hypes, 'song_count', 0, 'created_at', v_profile.created_at,
+      'hide_plays', true, 'hide_most_played', true, 'hide_likes', true,
+      'hide_playlists', true, 'hide_fame', true, 'hide_songs', true);
   end if;
 
   return jsonb_build_object(
-    'username', v_profile.username,
-    'display_name', v_profile.display_name,
-    'bio', v_profile.bio,
-    'is_public', v_profile.is_public,
-    'is_banned', v_profile.is_banned,
+    'username', v_profile.username, 'display_name', v_profile.display_name,
+    'bio', v_profile.bio, 'is_public', v_profile.is_public, 'is_banned', v_profile.is_banned,
     'pfp_track', v_profile.pfp_track,
-    'plays', v_profile.plays,
-    'top_tracks', v_profile.top_tracks,
-    'track_count', coalesce(jsonb_array_length(coalesce(v_library.payload->'likes', '[]'::jsonb)), 0),
-    'playlist_count', coalesce(jsonb_array_length(coalesce(v_library.payload->'playlists', '[]'::jsonb)), 0),
-    'fame', v_profile.fame,
+    'plays', case when v_profile.hide_plays and not v_mine then 0 else v_profile.plays end,
+    'top_tracks', case when v_profile.hide_most_played and not v_mine then '[]'::jsonb else v_profile.top_tracks end,
+    'track_count', case when v_profile.hide_likes and not v_mine then 0
+                        else coalesce(jsonb_array_length(coalesce(v_library.payload->'likes', '[]'::jsonb)), 0) end,
+    'playlist_count', case when v_profile.hide_playlists and not v_mine then 0
+                           else coalesce(jsonb_array_length(coalesce(v_library.payload->'playlists', '[]'::jsonb)), 0) end,
+    'fame', case when v_profile.hide_fame and not v_mine then 0 else v_profile.fame end,
     'hypes', v_hypes,
-    'song_count', (select count(*) from public.jacos_uploads u
-                    where u.user_id = v_profile.user_id and u.status = 'approved'),
-    'created_at', v_profile.created_at
-  );
+    'song_count', case when v_profile.hide_songs and not v_mine then 0 else
+                    (select count(*) from public.jacos_uploads u
+                      where u.user_id = v_profile.user_id and u.status = 'approved') end,
+    'created_at', v_profile.created_at,
+    'hide_plays', v_profile.hide_plays and not v_mine,
+    'hide_most_played', v_profile.hide_most_played and not v_mine,
+    'hide_likes', v_profile.hide_likes and not v_mine,
+    'hide_playlists', v_profile.hide_playlists and not v_mine,
+    'hide_fame', v_profile.hide_fame and not v_mine,
+    'hide_songs', v_profile.hide_songs and not v_mine,
+    'my_hide_plays', case when v_mine then v_profile.hide_plays else null end,
+    'my_hide_most_played', case when v_mine then v_profile.hide_most_played else null end,
+    'my_hide_likes', case when v_mine then v_profile.hide_likes else null end,
+    'my_hide_playlists', case when v_mine then v_profile.hide_playlists else null end,
+    'my_hide_fame', case when v_mine then v_profile.hide_fame else null end,
+    'my_hide_songs', case when v_mine then v_profile.hide_songs else null end);
 end;
 $fn$;
 grant execute on function public.jacos_public_profile(text) to anon, authenticated;
@@ -957,6 +979,34 @@ create table if not exists public.jacos_fame_log (
   created_at timestamptz not null default now()
 );
 
+create or replace function public.jacos_fame_of(p_username text)
+returns jsonb language plpgsql stable security definer set search_path = public
+as $fn$
+declare
+  v_profile public.jacos_profiles;
+  v_mine boolean;
+begin
+  select * into v_profile
+    from public.jacos_profiles
+   where username = lower(p_username);
+  if v_profile.user_id is null then return '[]'::jsonb; end if;
+
+  v_mine := auth.uid() is not distinct from v_profile.user_id;
+  if (v_profile.is_banned or not v_profile.is_public or v_profile.hide_fame) and not v_mine then
+    return '[]'::jsonb;
+  end if;
+
+  return coalesce((
+    select jsonb_agg(jsonb_build_object(
+             'amount', f.amount, 'reason', f.reason, 'detail', f.detail, 'at', f.created_at)
+           order by f.created_at desc, f.id desc)
+      from public.jacos_fame_log f
+     where f.user_id = v_profile.user_id
+  ), '[]'::jsonb);
+end;
+$fn$;
+grant execute on function public.jacos_fame_of(text) to anon, authenticated;
+
 /*
  * Reads used by the client
  *   jacos_fame_of(username)        → [{amount, reason, detail, at}]
@@ -1099,9 +1149,9 @@ grant execute on function public.jacos_announce_release(text, text) to anon, aut
  * Someone's most played.
  *
  * Play counts are a listening history, so this is the one place that decides
- * who may read it: the owner, and anyone when the profile is public. A private
- * (or banned) profile answers `private: true` with no tracks, which the page
- * turns into a sentence rather than an empty list.
+ * who may read it: the owner, and anyone when the profile is public and keeps
+ * Most played visible. A private/banned profile, or a public profile that hides
+ * Most played, answers `private: true` with no tracks.
  */
 create or replace function public.jacos_most_played(p_username text)
 returns jsonb
@@ -1119,10 +1169,21 @@ begin
     return jsonb_build_object('username', v_profile.username, 'private', true, 'plays', 0, 'tracks', '[]'::jsonb);
   end if;
 
+  -- Hiding Most played must also protect this RPC, not only the profile payload.
+  -- Plays has its own switch, so its public count may remain visible while the
+  -- track-by-track list is withheld.
+  if v_profile.hide_most_played and not v_mine then
+    return jsonb_build_object(
+      'username', v_profile.username,
+      'private', true,
+      'plays', case when v_profile.hide_plays then 0 else v_profile.plays end,
+      'tracks', '[]'::jsonb);
+  end if;
+
   return jsonb_build_object(
     'username', v_profile.username,
     'private', false,
-    'plays', v_profile.plays,
+    'plays', case when v_profile.hide_plays and not v_mine then 0 else v_profile.plays end,
     'tracks', coalesce(v_profile.top_tracks, '[]'::jsonb));
 end;
 $fn$;
@@ -1640,8 +1701,7 @@ alter table public.jacos_profiles drop constraint if exists jacos_profiles_badge
 alter table public.jacos_profiles add constraint jacos_profiles_badge_len
   check (badge is null or length(badge) between 2 and 32);
 
-/* one more thing a profile may choose to hide */
-alter table public.jacos_profiles add column if not exists hide_songs boolean not null default false;
+/* Section privacy flags were created with the other profile columns above. */
 
 /*
  * Hypes and Following are never private. There is deliberately no hide_hypes
@@ -1649,10 +1709,16 @@ alter table public.jacos_profiles add column if not exists hide_songs boolean no
  * "hide who hyped me" switch would make the site's own history unreadable.
  */
 
+drop function if exists public.jacos_update_profile(text, text, boolean);
+drop function if exists public.jacos_update_profile(text, text, boolean, boolean, boolean, boolean, boolean, boolean);
+drop function if exists public.jacos_update_profile(text, text, boolean, boolean, boolean, boolean, boolean, boolean, boolean);
+
 create or replace function public.jacos_update_profile(
   p_display_name text, p_bio text, p_is_public boolean,
   p_hide_plays boolean, p_hide_likes boolean, p_hide_playlists boolean,
-  p_hide_fame boolean, p_hide_songs boolean default null)
+  p_hide_fame boolean, p_hide_songs boolean default null,
+  -- Keep the new setting optional so already-open 0.9.6 tabs can still save.
+  p_hide_most_played boolean default null)
 returns void language plpgsql security definer set search_path = public
 as $fn$
 declare
@@ -1660,19 +1726,20 @@ declare
 begin
   if v_uid is null then raise exception 'not signed in' using errcode = '42501'; end if;
   update public.jacos_profiles
-     set display_name   = coalesce(p_display_name, display_name),
-         bio            = coalesce(p_bio, bio),
-         is_public      = coalesce(p_is_public, is_public),
-         hide_plays     = coalesce(p_hide_plays, hide_plays),
-         hide_likes     = coalesce(p_hide_likes, hide_likes),
-         hide_playlists = coalesce(p_hide_playlists, hide_playlists),
-         hide_fame      = coalesce(p_hide_fame, hide_fame),
-         hide_songs     = coalesce(p_hide_songs, hide_songs),
-         updated_at     = now()
+     set display_name     = coalesce(p_display_name, display_name),
+         bio              = coalesce(p_bio, bio),
+         is_public        = coalesce(p_is_public, is_public),
+         hide_plays       = coalesce(p_hide_plays, hide_plays),
+         hide_most_played = coalesce(p_hide_most_played, hide_most_played),
+         hide_likes       = coalesce(p_hide_likes, hide_likes),
+         hide_playlists   = coalesce(p_hide_playlists, hide_playlists),
+         hide_fame        = coalesce(p_hide_fame, hide_fame),
+         hide_songs       = coalesce(p_hide_songs, hide_songs),
+         updated_at       = now()
    where user_id = v_uid;
 end;
 $fn$;
-grant execute on function public.jacos_update_profile(text, text, boolean, boolean, boolean, boolean, boolean, boolean) to authenticated;
+grant execute on function public.jacos_update_profile(text, text, boolean, boolean, boolean, boolean, boolean, boolean, boolean) to authenticated;
 
 /*
  * Forgetting a play.
