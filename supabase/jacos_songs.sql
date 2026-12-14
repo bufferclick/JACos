@@ -1715,8 +1715,10 @@ drop function if exists public.jacos_update_profile(text, text, boolean, boolean
 
 create or replace function public.jacos_update_profile(
   p_display_name text, p_bio text, p_is_public boolean,
-  p_hide_plays boolean, p_hide_most_played boolean, p_hide_likes boolean,
-  p_hide_playlists boolean, p_hide_fame boolean, p_hide_songs boolean)
+  p_hide_plays boolean, p_hide_likes boolean, p_hide_playlists boolean,
+  p_hide_fame boolean, p_hide_songs boolean default null,
+  -- Keep the new setting optional so already-open 0.9.6 tabs can still save.
+  p_hide_most_played boolean default null)
 returns void language plpgsql security definer set search_path = public
 as $fn$
 declare
