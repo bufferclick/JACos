@@ -1,0 +1,12 @@
+# JACos mirror worker — free Cloudflare Workers deploy.
+#   npm i -g wrangler && wrangler login
+#   cd infra/mirror-worker && wrangler deploy
+# Then paste the printed URL (with /?url= on the end) into
+# JACos → Settings → Mirror audio.
+name = "jacos-mirror"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+# Personal use: keep it on the free plan and don't publish the URL broadly.
+[observability]
+enabled = true

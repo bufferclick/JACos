@@ -20,7 +20,9 @@
  */
 
 import { getStreamCandidates, hydrateTrack, type SCTrack } from './soundcloud';
+import { downloadMirrorAudio, getMirrorUrl, resolveMirrorAudio } from './mirrors';
 import { getCachedAudio, hasCachedAudio, isAudioCacheEnabled, putCachedAudio, MAX_TRACK_BYTES } from './audioCache';
+import { getFallbackProvider, resolveFallbackAudio, downloadFallbackAudio } from './ytFallback';
 import { readJSON, readString, removeKey, writeJSON, writeString } from './storage';
 
 export interface AudioSource {
@@ -127,6 +129,18 @@ export function getSourceMemory(): SourceMemory {
       .map(([key, s]) => ({ key, ok: s.ok, fail: s.fail, rate: quality(s) }))
       .sort((a, b) => b.ok - a.ok || b.rate - a.rate),
   };
+}
+
+/**
+ * Drop what we remember about *this track* — used when a failure retry needs
+ * the chain rebuilt from scratch instead of skipping what just failed.
+ */
+export function forgetTrackSource(trackId: number): void {
+  const prefs = readPrefs();
+  if (prefs[String(trackId)]) {
+    delete prefs[String(trackId)];
+    writeJSON(PREF_KEY, prefs);
+  }
 }
 
 export function forgetSourceMemory(): void {
@@ -313,6 +327,21 @@ async function resolveDownloadApi(track: SCTrack): Promise<string> {
  * — i.e. "this track has no playable stream" without a single attempt.
  */
 export async function buildAudioChain(track: SCTrack): Promise<AudioSource[]> {
+  // A JACo's upload is a file in our own bucket: one source, no fallbacks, no
+  // SoundCloud round-trip. It plays (and downloads) exactly like a normal track.
+  if (track.jacos && track.jacos_audio) {
+    const url = track.jacos_audio;
+    return [
+      {
+        key: 'jacos',
+        label: "JACo's",
+        kind: 'file',
+        cacheRank: 0,
+        resolveUrl: async () => url,
+        download: async () => fetchAudioBytes(url),
+      },
+    ];
+  }
   const full = await hydrateTrack(track).catch(() => track);
   const sources: AudioSource[] = getStreamCandidates(full).map((candidate) => ({
     key: candidate.key,
@@ -326,6 +355,32 @@ export async function buildAudioChain(track: SCTrack): Promise<AudioSource[]> {
       return candidate.kind === 'hls' ? downloadHls(url) : fetchAudioBytes(url);
     },
   }));
+
+  // The mirror comes *before* a plain download API because it streams (playback
+  // starts immediately) and only exists to fetch what SoundCloud won't hand out.
+  if (getMirrorUrl()) {
+    sources.push({
+      key: 'mirror',
+      label: 'your mirror',
+      kind: 'file',
+      cacheRank: 2,
+      resolveUrl: async () => (await resolveMirrorAudio(full)).url,
+      download: () => downloadMirrorAudio(full),
+    });
+  }
+
+  // Blocked/geo-locked tracks: SoundCloud has no stream at all for these, so a
+  // second provider is the only honest way to play or save them.
+  if (getFallbackProvider()) {
+    sources.push({
+      key: 'fallback-provider',
+      label: 'fallback provider',
+      kind: 'file',
+      cacheRank: 3,
+      resolveUrl: async () => (await resolveFallbackAudio(full)).url,
+      download: () => downloadFallbackAudio(full),
+    });
+  }
 
   if (getDownloadApi()) {
     sources.push({

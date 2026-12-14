@@ -9,12 +9,29 @@ import {
   type ReactNode,
 } from 'react';
 import type Hls from 'hls.js';
-import { hydrateTrack, type SCTrack } from '../lib/soundcloud';
+import { getTrackById, hydrateTrack, type SCTrack } from '../lib/soundcloud';
 import { toast } from '../lib/toast';
+import { applyEffects, attachEffects, cutEffects, resumeEffects, resumeEffectsAsync, detachEffects, effectAnalysers } from '../lib/audioEffects';
 import { readString, writeString } from '../lib/storage';
-import { getLikedTracks, recordPlayedTrack, toggleLikedTrack } from '../lib/localLibrary';
+import {
+  recordQualifiedPlay,
+  noteUnblockSwitch,
+  getLikedTracks,
+  recordPlayedTrack,
+  toggleLikedTrack,
+  getUpNext,
+  setUpNext as persistUpNext,
+  saveResumeEntry,
+  getResumeEntry,
+  clearResumeEntry,
+} from '../lib/localLibrary';
+import { getMirrorUrl, soundCloudHasStream } from '../lib/mirrors';
+import { isSignedIn, recordPlayForAccount } from '../lib/account';
 import { getCachedAudio, putCachedAudio, removeCachedAudio } from '../lib/audioCache';
-import { buildAudioChain, cacheTrackAudio, rememberSourceResult, type AudioSource } from '../lib/mediaSources';
+import { addListenTime, addLocalListenSeconds } from '../lib/supabase';
+import { announceSocialChange } from '../lib/jacosSongs';
+import { getUnblockedVersions, songToTrack } from '../lib/jacosSongs';
+import { buildAudioChain, cacheTrackAudio, forgetTrackSource, rememberSourceResult, type AudioSource } from '../lib/mediaSources';
 
 export type PlayerStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'error';
 export type RepeatMode = 'off' | 'all' | 'one';
@@ -32,24 +49,54 @@ interface PlayerContextValue {
   current: SCTrack | null;
   status: PlayerStatus;
   errorMessage: string | null;
+  /** the track that failed to play, if the error is about a track */
+  failedTrack: SCTrack | null;
+  /** autoplay policy blocked the start — one click on play fixes it */
+  blocked: boolean;
   duration: number;
   volume: number;
+  /** playback rate (0.5–2) — podcasts, mixes, slowed-down listens */
+  speed: number;
+  /** pitch follows speed, like CapCut's "change audio pitch" (default on) */
+  pitchFollowsSpeed: boolean;
+  setPitchFollowsSpeed: (v: boolean) => void;
+  /** speed remembered per track id; anything not listed plays at 1× */
+  trackSpeeds: Record<string, number>;
   muted: boolean;
   shuffle: boolean;
   repeat: RepeatMode;
   liked: Set<number>;
   source: PlaySource | null;
+  /** tracks after the current one — what the Up next panel shows */
+  upNext: SCTrack[];
+  /** a resumable spot was restored from the last visit */
+  resumedFrom: number | null;
+  /** a restored position that no audio element is attached to yet */
+  pendingStart: number | null;
   playQueue: (tracks: SCTrack[], startIndex: number, source: PlaySource) => void;
+  /** play this track right after the current one */
+  playNext: (track: SCTrack) => void;
+  /** append this track to the end of the queue */
+  addToQueue: (track: SCTrack) => void;
+  removeFromQueue: (index: number) => void;
+  /** jump to a queue position (also used by the Up next panel) */
+  jumpTo: (index: number) => void;
+  clearUpNext: () => void;
+  /** drop a half-listened-to track so "resume" stops offering it */
+  dismissResume: () => void;
   toggle: () => void;
   next: () => void;
   prev: () => void;
   seekTo: (seconds: number) => void;
   setVolume: (v: number) => void;
+  setSpeed: (v: number) => void;
   toggleMute: () => void;
   toggleShuffle: () => void;
   cycleRepeat: () => void;
   toggleLike: (track: SCTrack) => void;
   isCurrent: (trackId: number) => boolean;
+  /** re-run the whole source chain for the current track (the Retry button) */
+  retry: () => void;
 }
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
@@ -58,18 +105,72 @@ const isFullTrack = (t: SCTrack | { kind?: string; id: number }): t is SCTrack =
   !!t && typeof t === 'object' && typeof (t as SCTrack).duration === 'number';
 
 /** Precise wording for "we tried nothing because SoundCloud offered nothing". */
-function noSourceReason(track: SCTrack): string {
-  if (track.streamable === false) {
-    return 'The uploader disabled streaming for this track.';
-  }
-  if (track.policy === 'BLOCK' || track.policy === 'DENY') {
-    return 'SoundCloud blocks streaming for this track in your region.';
-  }
-  return 'SoundCloud listed no stream formats for this track (it may be region-locked or unavailable).';
+function noSourceReason(track: SCTrack, mirrorConfigured: boolean): string {
+  const why =
+    track.streamable === false
+      ? 'The uploader disabled streaming for this track'
+      : track.policy === 'BLOCK' || track.policy === 'DENY'
+        ? 'SoundCloud blocks this track in your region'
+        : 'SoundCloud lists no stream for this track (removed or unavailable)';
+  return mirrorConfigured
+    ? `${why}, and the mirror couldn\u2019t fetch it either.`
+    : `${why}. A mirror can fetch it — Settings \u2192 Mirror audio.`;
 }
+
+/** True when play() failed because of the browser's autoplay policy. */
+function isAutoplayBlock(err: unknown): boolean {
+  const e = err as { name?: string; message?: string } | null;
+  return !!e && (e.name === 'NotAllowedError' || /not allowed|user gesture|gesture/i.test(e.message ?? ''));
+}
+
+/**
+ * The best uploaded copy standing in for a track that will not play — by
+ * SoundCloud id first, then by title/artist, since a blocked page is often only
+ * known by its name. Never throws: a failure here must not mask the real error.
+ */
+async function findUnblockedCopy(track: SCTrack) {
+  try {
+    const copies = await getUnblockedVersions(track.id, track.title, track.user?.username ?? '');
+    return copies[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Where the listener actually was, in seconds, or null.
+ *
+ * Used when a source has to be swapped mid-song (stream → downloaded copy) so
+ * the replacement starts at the same place instead of at 0:00.
+ */
+function resumeFromSeconds(audio: HTMLAudioElement): number | null {
+  const at = audio.currentTime;
+  if (!Number.isFinite(at) || at < 1) return null;
+  if (audio.ended) return null;
+  return at;
+}
+
+/**
+ * Would pressing this list's row actually start the song the listener meant?
+ *
+ * Rows hand the whole list to `playQueue` and play ONE of them. Depending on
+ * where the list came from (a cache hit, a restored session, a queue that
+ * already had the track), that first press could land on "already current →
+ * treat as a toggle" and come out as a pause or a no-op — the press-tice that
+ * made people tap twice. A press on a row is always meant as "play this, from
+ * the start", unless this exact track is the one already playing.
+ */
+function sameTrack(a: SCTrack | null | undefined, b: SCTrack | null | undefined): boolean {
+  return !!a && !!b && a.id === b.id;
+}
+
+/** A stalled stream gets this long to resume before we switch sources. */
+const STALL_TIMEOUT_MS = 15_000;
 
 /** How long a source gets to produce audio before the next one is tried. */
 const SOURCE_TIMEOUT_MS = 12_000;
+/** Retries with freshly minted URLs get more room: a cold CDN is slow once. */
+const PATIENT_TIMEOUT_MS = 22_000;
 /** Sanity cap on automatic source switches for one track. */
 const MAX_FALLBACKS = 6;
 
@@ -80,13 +181,33 @@ interface LoadOptions {
   attempt?: number;
   /** the stored copy of this track already failed — re-fetch it from the API */
   forceFresh?: boolean;
+  /** seek here (seconds) as soon as playback starts — used by "continue" */
+  startAt?: number;
+  /** give each source a longer window (fresh-URL retries after a failure) */
+  patient?: boolean;
 }
 
 /** Resolve as soon as the media element can actually play, reject on error/timeout. */
+/**
+ * Wait until the element can actually play.
+ *
+ * Two kinds of "ready" matter here, and they are not the same moment:
+ * `loadeddata` means the browser has *a* frame of audio, `canplay` means enough
+ * to start. A progressive MP3 over a cold CDN often reaches `loadeddata`
+ * immediately and can still sit at `readyState 1` for several seconds — the
+ * player then called `play()`, the promise resolved with the element still
+ * starved, and sound began whenever the buffer caught up. That is the five
+ * seconds of nothing after pressing a song in a playlist.
+ *
+ * So: a source is "ready" at `canplay`, and a source that only reaches
+ * `loadeddata` gets a short patience window (~1.2s) to make it to `canplay`
+ * before the player gives up on it and walks to the next one.
+ */
 function waitForPlayable(audio: HTMLAudioElement, timeoutMs = SOURCE_TIMEOUT_MS): { promise: Promise<void>; cancel: () => void } {
   let cleanup = () => {};
   const promise = new Promise<void>((resolve, reject) => {
     let settled = false;
+    let patience: number | null = null;
     const finish = (err?: Error) => {
       if (settled) return;
       settled = true;
@@ -95,16 +216,30 @@ function waitForPlayable(audio: HTMLAudioElement, timeoutMs = SOURCE_TIMEOUT_MS)
       else resolve();
     };
     const onReady = () => finish();
+    const onLoadedData = () => {
+      if (audio.readyState >= 3) {
+        finish();
+        return;
+      }
+      if (patience !== null) return;
+      patience = window.setTimeout(() => {
+        if (audio.readyState >= 3) finish();
+        else finish(new Error('the audio never buffered enough to start'));
+      }, 1_200);
+    };
     const onError = () => finish(new Error('the audio element reported an error'));
     const timer = setTimeout(() => finish(new Error('timed out waiting for audio')), timeoutMs);
     cleanup = () => {
       clearTimeout(timer);
+      if (patience !== null) clearTimeout(patience);
       audio.removeEventListener('canplay', onReady);
-      audio.removeEventListener('loadeddata', onReady);
+      audio.removeEventListener('canplaythrough', onReady);
+      audio.removeEventListener('loadeddata', onLoadedData);
       audio.removeEventListener('error', onError);
     };
     audio.addEventListener('canplay', onReady);
-    audio.addEventListener('loadeddata', onReady);
+    audio.addEventListener('canplaythrough', onReady);
+    audio.addEventListener('loadeddata', onLoadedData);
     audio.addEventListener('error', onError);
   });
   return {
@@ -130,6 +265,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [current, setCurrent] = useState<SCTrack | null>(null);
   const [status, setStatus] = useState<PlayerStatus>('idle');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  /** autoplay policy is holding the audio — needs one click, not a reload */
+  const [blocked, setBlockedState] = useState(false);
+  /** the track behind the current error, so a page can offer "request unblock" */
+  const [failedTrack, setFailedTrack] = useState<SCTrack | null>(null);
+  const blockedRef = useRef(false);
+  const setBlocked = useCallback((v: boolean) => {
+    blockedRef.current = v;
+    setBlockedState(v);
+  }, []);
   const [duration, setDuration] = useState(0);
   const [volume, setVolumeState] = useState<number>(() => {
     const raw = readString('volume');
@@ -138,6 +282,39 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     return Number.isFinite(v) && v >= 0 && v <= 1 ? v : 0.5;
   });
   const [muted, setMuted] = useState<boolean>(() => readString('muted') === '1');
+  /**
+   * Speed is a property of a *track*, not of the player.
+   *
+   * Slowing down one song to learn it must not slow down everything after it:
+   * the map below remembers the rate for each track id, and a track that has
+   * never been touched plays at 1×. `speed` is the rate of whatever is playing.
+   */
+  const [trackSpeeds, setTrackSpeeds] = useState<Record<string, number>>(() => {
+    const raw = readString('track_speeds');
+    if (!raw) {
+      // migrate the old global setting: it applied to whatever was playing
+      const old = Number(readString('speed'));
+      return Number.isFinite(old) && old >= 0.1 && old <= 10 && old !== 1 ? { global: old } : {};
+    }
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      const out: Record<string, number> = {};
+      for (const [id, v] of Object.entries(parsed ?? {})) {
+        const n = Number(v);
+        if (Number.isFinite(n) && n >= 0.1 && n <= 10) out[id] = n;
+      }
+      return out;
+    } catch {
+      return {};
+    }
+  });
+  const [speed, setSpeedState] = useState<number>(1);
+  // Pitch follows speed by default: 1.5× is higher and chipmunk-ish, 0.75× is
+  // deeper — the way a tape or CapCut's pitch option behaves. Turn it off to
+  // keep voices natural (browser pitch-preservation).
+  const [pitchFollowsSpeed, setPitchFollowsSpeedState] = useState<boolean>(
+    () => readString('pitch_follows_speed') !== '0',
+  );
   const [shuffle, setShuffle] = useState<boolean>(() => readString('shuffle') === '1');
   const [repeat, setRepeat] = useState<RepeatMode>(() => {
     const r = readString('repeat');
@@ -145,6 +322,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   });
   const [likedArr, setLikedArr] = useState<number[]>(() => getLikedTracks().map((t) => t.id));
   const [source, setSource] = useState<PlaySource | null>(null);
+  const [upNext, setUpNextState] = useState<SCTrack[]>(() => getUpNext());
+  const [resumedFrom, setResumedFrom] = useState<number | null>(null);
+  /** where the playhead should sit once a source is attached */
+  const [pendingStart, setPendingStart] = useState<number | null>(null);
+  const currentRef = useRef<SCTrack | null>(null);
+  currentRef.current = current;
+  const upNextRef = useRef(upNext);
+  upNextRef.current = upNext;
+  const resumeAppliedRef = useRef(false);
 
   const liked = useMemo(() => new Set(likedArr), [likedArr]);
   const hlsRef = useRef<Hls | null>(null);
@@ -162,6 +348,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const attemptingRef = useRef(false);
   /** the source currently attached, e.g. `hls:aac_160k` or `cache` */
   const activeKeyRef = useRef<string | null>(null);
+  /** last time the media element made progress (for stall recovery) */
+  const lastProgressRef = useRef<number>(0);
+  /** stall watchdog: fires when a playing stream silently stops advancing */
+  const stallTimerRef = useRef<number>(0);
   const currentTrackRef = useRef<SCTrack | null>(null);
   const skipRef = useRef<Set<string>>(new Set());
   const fallbackDepthRef = useRef(0);
@@ -191,6 +381,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     (track: SCTrack, message: string) => {
       setStatus('error');
       setErrorMessage(message);
+      // A song that will not play is a request waiting to happen: the page
+      // offers "request an unblock" instead of only pointing at a mirror.
+      setFailedTrack(track);
       toast(message, {
         actionLabel: 'Open on SoundCloud',
         onAction: () => window.open(scSourceUrl(track), '_blank', 'noopener'),
@@ -234,48 +427,99 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       token: number,
       skip: Set<string>,
       attempt: number,
+      patient = false,
     ): Promise<void> => {
+      const budget = patient ? PATIENT_TIMEOUT_MS : SOURCE_TIMEOUT_MS;
       if (kind === 'hls') {
         let attached = false;
         try {
           const { default: HlsJs } = await import('hls.js'); // code-split: only loaded for HLS sources
           if (token !== loadToken.current) throw new Error('superseded');
           if (HlsJs.isSupported()) {
-            const hls = new HlsJs({ enableWorker: true, lowLatencyMode: false });
+            const hls = new HlsJs({
+              enableWorker: true,
+              lowLatencyMode: false,
+              // SoundCloud's HLS is a single quality ladder of short segments;
+              // asking for contiguous buffering avoids the "empty buffer, never
+              // fires canplay" state that some of their playlists land in.
+              backBufferLength: 30,
+            });
             hlsRef.current = hls;
             await new Promise<void>((resolve, reject) => {
               let settled = false;
               let switched = false;
+              let manifestParsed = false;
               const fail = (message: string) => {
                 if (settled) return;
                 settled = true;
                 clearTimeout(timer);
                 reject(new Error(message));
               };
-              const timer = setTimeout(() => fail('the HLS playlist did not load in time'), SOURCE_TIMEOUT_MS);
+              const timer = setTimeout(() => fail('the HLS playlist did not load in time'), budget);
               const switchToNext = () => {
                 if (switched || token !== loadToken.current || attempt >= MAX_FALLBACKS) return;
                 switched = true;
                 const nextSkip = new Set(skip);
                 nextSkip.add(sourceKey);
-                void loadRef.current(track, { skip: nextSkip, attempt: attempt + 1 });
+                // an HLS stream dying at 2:31 must not send you back to 0:00
+                const at = audio.currentTime;
+                void loadRef.current(track, {
+                  skip: nextSkip,
+                  attempt: attempt + 1,
+                  startAt: Number.isFinite(at) && at > 2 ? at : undefined,
+                });
               };
-              hls.on(HlsJs.Events.MANIFEST_PARSED, () => {
+              const parsed = () => {
                 if (settled) return;
                 settled = true;
                 clearTimeout(timer);
                 resolve();
+              };
+              hls.on(HlsJs.Events.MANIFEST_PARSED, () => {
+                manifestParsed = true;
+                // A 2-of-2 attempt used to die here: the manifest parsed, the
+                // downloader then found nothing playable, and nobody was told.
+                // Keep a short leash: if no level is loading shortly after the
+                // manifest, this source is dead and the next one gets a turn.
+                window.setTimeout(() => {
+                  if (settled) return;
+                  if ((hls.currentLevel ?? -1) < 0 && audio.readyState < 2) {
+                    fail('the HLS stream never started buffering');
+                  }
+                }, Math.min(budget, 6_000));
+                parsed();
               });
               hls.on(HlsJs.Events.ERROR, (_evt, data) => {
                 if (!data?.fatal) return;
-                // before playback starts this is just a bad source; afterwards
-                // it means the stream died mid-track — retry on another one.
+                // Before playback this is just a bad source; afterwards it
+                // means the stream died mid-track — retry on a different one.
                 if (!settled) fail(`HLS error: ${data.details ?? 'fatal'}`);
                 else switchToNext();
+              });
+              hls.on(HlsJs.Events.LEVEL_LOADED, () => {
+                // a real segment list arrived; give the element a moment to be
+                // playable instead of trusting manifest-parsed alone
+                window.setTimeout(() => {
+                  if (settled) return;
+                  if (audio.readyState >= 2) parsed();
+                  else if (manifestParsed && (hls.currentLevel ?? -1) < 0) {
+                    fail('the HLS stream has no playable level');
+                  }
+                }, 1_500);
               });
               hls.loadSource(url);
               hls.attachMedia(audio);
             });
+            // hls.js can need a nudge: a paused element with a loaded source
+            // sometimes only reports canplay after an explicit play() attempt.
+            if (audio.readyState < 2) {
+              try {
+                await audio.play();
+                audio.pause();
+              } catch {
+                /* the real play() below decides */
+              }
+            }
             attached = true;
           }
         } catch (err) {
@@ -283,7 +527,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           /* hls.js missing or unusable — Safari plays HLS natively */
         }
         if (attached) {
-          const probe = waitForPlayable(audio);
+          const probe = waitForPlayable(audio, budget);
           try {
             await probe.promise;
           } catch (err) {
@@ -300,7 +544,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         audio.load();
       }
 
-      const probe = waitForPlayable(audio);
+      const probe = waitForPlayable(audio, budget);
       try {
         await probe.promise;
       } catch (err) {
@@ -323,6 +567,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (attempt === 0) fallbackDepthRef.current = 0;
 
       attemptingRef.current = true;
+      // Web Audio refuses to carry cross-origin media that was fetched without
+      // CORS: the element plays, the graph outputs silence. JACo's uploads come
+      // from the storage CDN, so ask for CORS explicitly (the bucket allows it).
+      // Same-origin blobs and the cache do not care either way.
+      audio.crossOrigin = track.jacos ? 'anonymous' : null;
+      // A fresh start (no saved second handed in) abandons the old spot: the
+      // last session's position belongs to the last session's song.
+      if (opts.startAt === undefined && attempt === 0) clearResumeEntry();
       releaseSource();
       currentTrackRef.current = track;
       setCurrent(track);
@@ -330,14 +582,145 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setErrorMessage(null);
       setDuration((track.duration || 0) / 1000);
 
-      const play = async () => {
+      /**
+       * Is this element already pointed at the source we just attached?
+       *
+       * A load that raced another one (our own probe, a stop, a second press)
+       * can be left with `src === ""`; `play()` then rejects with NotSupportedError
+       * and the whole press looks like "nothing happens, press again". Re-arming
+       * once is cheap and turns that into a normal play.
+       */
+      const rearm = async () => {
+        const src = audio.currentSrc || audio.getAttribute('src') || '';
+        if (src) return;
+        const chain = await buildAudioChain(track).catch(() => []);
+        const first = chain[0];
+        if (!first) throw new Error('lost the stream while preparing it');
+        const url = await first.resolveUrl();
+        activeKeyRef.current = first.key;
+        await attachSource(track, url, first.kind, first.key, token, skip, attempt, opts.patient === true);
+      };
+
+      /** `true` when sound is actually coming out. */
+      const play = async (override?: { startAt?: number }): Promise<boolean> => {
         try {
-          await audio.play();
+          // the effect chain must be running before sound goes through it, and
+          // the resume has to *finish* — starting play while the context is
+          // still suspended is what made the first press of a JACo's upload
+          // silent until you pressed it again.
+          attachEffects(audio);
+          resumeEffects();
+          await resumeEffectsAsync();
+          try {
+            await audio.play();
+          } catch (playErr) {
+            const name = playErr instanceof Error ? playErr.name : '';
+            // Nothing attached (raced load) and not an autoplay refusal → re-arm.
+            if ((name === 'NotSupportedError' || name === 'AbortError') && !isAutoplayBlock(playErr)) {
+              await rearm();
+              await resumeEffectsAsync();
+              await audio.play();
+            } else {
+              throw playErr;
+            }
+          }
+          const startAt = override?.startAt ?? opts.startAt;
+          if (typeof startAt === 'number' && startAt > 1) {
+            const at = startAt;
+            try {
+              audio.currentTime = at;
+            } catch {
+              /* seeking before metadata is best-effort */
+            }
+            // HLS and freshly-attached blobs often ignore the first seek; set
+            // it again once the element knows its duration, and only if the
+            // user has not already moved the playhead somewhere else.
+            const reapply = () => {
+              if (Math.abs(audio.currentTime - at) > 1.5 && audio.currentTime < 1) {
+                try {
+                  audio.currentTime = at;
+                } catch {
+                  /* ignore */
+                }
+              }
+            };
+            audio.addEventListener('loadedmetadata', reapply, { once: true });
+            window.setTimeout(reapply, 900);
+          }
           // playback actually started — remember it for the Library page
           recordPlayedTrack(track);
-        } catch {
-          if (!superseded()) setStatus('paused');
+          setBlocked(false);
+          setResumedFrom(null);
+          return true;
+        } catch (err) {
+          if (superseded()) return false;
+          // Browsers block audio that starts without a user gesture (autoplay
+          // policy) and that used to be indistinguishable from "this track is
+          // broken": the bar said paused forever until the page was reloaded,
+          // which is the one refresh that regrants activation. Name it instead.
+          const blocked = isAutoplayBlock(err);
+          if (blocked) {
+            setBlocked(true);
+            setStatus('paused');
+            setErrorMessage('Press play to start audio.');
+          } else {
+            setStatus('paused');
+          }
+          return false;
         }
+      };
+
+      /**
+       * "It loaded but nothing happened, press it five times."
+       *
+       * A source can answer `canplay` and still never produce sound: the element
+       * stays paused (a lost user gesture, a suspended context, a stream that
+       * dies the moment it starts). That used to leave the button spinning
+       * forever. Now the press escalates on its own — re-play, then the next
+       * source in the chain, then an uploaded copy — so one press is enough.
+       */
+      const ensurePlaying = async (): Promise<boolean> => {
+        for (let attemptNo = 0; attemptNo < 3; attemptNo += 1) {
+          if (superseded()) return false;
+          if (!audio.paused) {
+            /*
+             * `play()` resolved but no sound is coming out yet.
+             *
+             * A starved buffer keeps the element "playing" with the clock
+             * frozen at 0 for as long as it takes to fill — which is the five
+             * silent seconds. If the element has not advanced within a moment,
+             * this source is not delivering and the next one gets the press.
+             */
+            if (audio.readyState >= 3 || audio.currentTime > 0.15) return true;
+            await new Promise<void>((resolve) => {
+              const guard = window.setTimeout(resolve, 900);
+              const tick = () => {
+                if (audio.currentTime > 0.15 || audio.readyState >= 3) {
+                  window.clearTimeout(guard);
+                  audio.removeEventListener('timeupdate', tick);
+                  resolve();
+                }
+              };
+              audio.addEventListener('timeupdate', tick);
+            });
+            if (superseded()) return false;
+            if (audio.readyState >= 3 || audio.currentTime > 0.15) return true;
+          }
+          try {
+            await resumeEffectsAsync();
+            await audio.play();
+            if (!audio.paused && (audio.readyState >= 3 || audio.currentTime > 0.15)) return true;
+          } catch (err) {
+            if (isAutoplayBlock(err)) {
+              setBlocked(true);
+              setStatus('paused');
+              setErrorMessage('Press play to start audio.');
+              return false;
+            }
+          }
+          await new Promise((r) => window.setTimeout(r, 220));
+        }
+        return false;
       };
 
       const tried: string[] = [];
@@ -348,10 +731,21 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
        * telling the user a song is dead, ask SoundCloud for a fresh copy of it
        * and walk the chain once more.
        */
+      /**
+       * Last-chance retry with freshly signed URLs.
+       *
+       * The old version carried `skip` forward — so the retry skipped every
+       * source it had just failed on and concluded "no working source" without
+       * trying anything. A reload worked because it started clean: that is
+       * exactly the "refresh and press play again" bug. Now the retry clears
+       * the source memory for this track and rebuilds the chain from scratch,
+       * with a longer per-source timeout (a cold CDN often answers slowly the
+       * first time it is asked).
+       */
       const retryWithFreshTrack = (): boolean => {
         if (opts.forceFresh) return false;
-        const nextSkip = new Set([...skip, 'cache']);
-        void loadRef.current(track, { skip: nextSkip, attempt, forceFresh: true });
+        forgetTrackSource(track.id);
+        void loadRef.current(track, { skip: new Set(['cache']), attempt, forceFresh: true, patient: true });
         return true;
       };
 
@@ -394,8 +788,22 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         const chain = await buildAudioChain(full);
         if (superseded()) return;
         if (chain.length === 0) {
+          // No stream at all is exactly the case an uploaded copy exists for.
+          // This used to pop a card saying "add a mirror" while the same song
+          // sat unblocked one tap away. Try the copies *first*, and only then
+          // report the failure.
+          if (!track.jacos) {
+            const copy = await findUnblockedCopy(full);
+            if (superseded()) return;
+            if (copy) {
+              noteUnblockSwitch(track.id);
+              toast(`“${track.title}” has no stream — playing the unblocked version by ${copy.username}.`, { ttl: 6000 });
+              void loadRef.current(songToTrack(copy), { attempt });
+              return;
+            }
+          }
           if (retryWithFreshTrack()) return;
-          reportFailure(track, noSourceReason(full));
+          reportFailure(track, noSourceReason(full, !!getMirrorUrl()));
           return;
         }
 
@@ -406,7 +814,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             const url = await source.resolveUrl();
             if (superseded()) return;
             activeKeyRef.current = source.key;
-            await attachSource(track, url, source.kind, source.key, token, skip, attempt);
+            await attachSource(track, url, source.kind, source.key, token, skip, attempt, opts.patient === true);
             if (superseded()) return;
 
             rememberSourceResult(track.id, source.key, true);
@@ -417,8 +825,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             fallbackDepthRef.current = attempt;
             // Fill the cache from whichever source is delivering audio.
             void cacheTrackAudio(full, source);
-            await play();
-            return;
+            if (await play()) {
+              if (await ensurePlaying()) return;
+            }
+            // loaded but silent: give the next source this press
+            rememberSourceResult(track.id, source.key, false);
+            tried.push(source.label);
+            releaseSource();
           } catch {
             if (superseded()) return;
             rememberSourceResult(track.id, source.key, false);
@@ -455,14 +868,21 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             }
             if (superseded()) return;
             rememberSourceResult(track.id, source.key, true);
-            if (tried.length > 0) {
-              toast(`Streamed playback failed — downloaded the track instead (${source.label}).`);
-            }
+            // Silence is not a feature: the old version announced this and then
+            // started the song from 0:00, which read as "the song paused and
+            // jumped to the beginning" for no reason. Resuming from where the
+            // listener already was makes the swap inaudible, so there is
+            // nothing to announce.
+            const resumeAt = resumeFromSeconds(audio);
             // keep what we just downloaded
             void putCachedAudio(track.id, blob, { title: track.title, source: source.key });
             attemptingRef.current = false;
-            await play();
-            return;
+            /* this path is a *recovery*: always come back to where the failure
+               happened, not to the top of the file */
+            if (await play({ startAt: resumeAt ?? (audio.currentTime > 1 ? audio.currentTime : undefined) })) {
+              if (await ensurePlaying()) return;
+            }
+            releaseSource();
           } catch {
             if (superseded()) return;
             releaseSource();
@@ -470,12 +890,42 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         }
 
         if (superseded()) return;
+
+        /* ---- 4. somebody else's unblocked copy of this song ---- */
+        // Whatever went wrong — blocked region, dead CDN, no stream at all — an
+        // uploaded copy is the answer if one exists. This runs on *every*
+        // failure, not only on "SoundCloud refuses this track", because from the
+        // listener's side the two are the same thing: it did not play.
+        if (!track.jacos) {
+          const copy = await findUnblockedCopy(full);
+          if (superseded()) return;
+          if (copy) {
+            // Remember that this happened, but do not make it permanent: the
+            // original gets tried again next time (see `noteUnblockSwitch`).
+            noteUnblockSwitch(track.id);
+            toast(`“${track.title}” would not play — playing the unblocked version by ${copy.username}.`, { ttl: 6000 });
+            void loadRef.current(songToTrack(copy), { attempt });
+            return;
+          }
+        }
+
         if (retryWithFreshTrack()) return;
         reportFailure(
           track,
           `No working source for “${track.title}” — tried ${tried.length} of ${chain.length} (${tried.join(', ')}).`,
         );
       } catch (err) {
+        if (superseded()) return;
+        // even a thrown error gets one last chance at an unblocked copy
+        if (!track.jacos) {
+          const copy = await findUnblockedCopy(track).catch(() => null);
+          if (copy && !superseded()) {
+            noteUnblockSwitch(track.id);
+            toast(`“${track.title}” would not play — playing the unblocked version by ${copy.username}.`, { ttl: 6000 });
+            void loadRef.current(songToTrack(copy), { attempt });
+            return;
+          }
+        }
         if (superseded()) return;
         const message = err instanceof Error ? err.message : 'Could not load this track.';
         setStatus('error');
@@ -489,21 +939,106 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   loadRef.current = loadAndPlay;
 
+
+  /* ---------------- up next (the editable tail of the queue) ---------------- */
+
+  const setUpNext = useCallback((tracks: SCTrack[]) => {
+    setUpNextState(tracks);
+    persistUpNext(tracks);
+  }, []);
+
+  const playNext = useCallback(
+    (track: SCTrack) => {
+      if (!isFullTrack(track)) return;
+      if (currentTrackRef.current?.id === track.id) return;
+      const next = [track, ...upNextRef.current];
+      setUpNext(next);
+      toast(`Playing “${track.title}” next.`);
+    },
+    [setUpNext],
+  );
+
+  const addToQueue = useCallback(
+    (track: SCTrack) => {
+      if (!isFullTrack(track)) return;
+      if (upNextRef.current.some((t) => t.id === track.id)) {
+        toast(`“${track.title}” is already in the queue.`);
+        return;
+      }
+      setUpNext([...upNextRef.current, track]);
+      toast(`Added “${track.title}” to the queue.`);
+    },
+    [setUpNext],
+  );
+
+  const removeFromQueue = useCallback(
+    (index: number) => {
+      setUpNext(upNextRef.current.filter((_, i) => i !== index));
+    },
+    [setUpNext],
+  );
+
+  const clearUpNext = useCallback(() => setUpNext([]), [setUpNext]);
+
+  const jumpTo = useCallback(
+    (index: number) => {
+      const tail = upNextRef.current;
+      if (index < 0 || index >= tail.length) return;
+      const track = tail[index];
+      setUpNext(tail.slice(index + 1));
+      // Splice the picked track in as the queue's *current* entry so next/prev
+      // and the source label keep pointing at the right list. The old current
+      // track stays in history (index - 1) so Prev still works.
+      const q = queueRef.current;
+      const cut = Math.max(0, indexRef.current + 1);
+      const extended = [...q.slice(0, cut), track, ...q.slice(cut)];
+      setQueue(extended);
+      setIndex(cut);
+      queueRef.current = extended;
+      indexRef.current = cut;
+      void loadAndPlay(track);
+    },
+    [loadAndPlay, setUpNext],
+  );
+
   const playQueue = useCallback(
     (tracks: SCTrack[], startIndex: number, src: PlaySource) => {
-      const playable = tracks.filter(isFullTrack);
+      // A list that arrived malformed must never take the page down with it.
+      const list = Array.isArray(tracks) ? tracks : [];
+      const playable = list.filter(isFullTrack);
       if (playable.length === 0) {
         toast('No streamable tracks in this list.');
         return;
       }
-      const fullIndex = tracks.filter(isFullTrack).indexOf(tracks[startIndex] as SCTrack);
+      const fullIndex = list.filter(isFullTrack).indexOf(list[startIndex] as SCTrack);
       const clamped = Math.max(0, Math.min(playable.length - 1, fullIndex === -1 ? 0 : fullIndex));
       setQueue(playable);
       setIndex(clamped);
       setSource(src);
-      void loadAndPlay(playable[clamped]);
+      // a new list replaces whatever was queued by hand from the old one
+      setUpNextState([]);
+      persistUpNext([]);
+      const wanted = playable[clamped];
+      const already = currentTrackRef.current;
+      /*
+       * Pressing a song in a list plays it. If it is already the current track
+       * and paused, resume instead of reloading (that keeps your place); if it
+       * is the current track and *playing*, leave it alone — the toggle lives on
+       * the row's own button and in the player bar, not in the list press.
+       */
+      if (sameTrack(already, wanted) && status !== 'error') {
+        // already the current song: never reload it. Playing means "leave it
+        // alone", paused means "carry on from where it was".
+        if (audio.paused && status !== 'loading') {
+          void audio.play().catch(() => {
+            /* the next press is the gesture */
+          });
+        }
+        return;
+      }
+      void loadAndPlay(wanted);
     },
-    [loadAndPlay],
+    [audio, loadAndPlay, status],
   );
 
   const next = useCallback(() => {
@@ -520,12 +1055,27 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (n < q.length) {
       setIndex(n);
       void loadAndPlay(q[n]);
-    } else if (repeatRef.current === 'all') {
+      return;
+    }
+    // queue finished: play the hand-queued tail before repeating anything
+    const tail = upNextRef.current;
+    if (tail.length > 0) {
+      const [head, ...rest] = tail;
+      setUpNextState(rest);
+      persistUpNext(rest);
+      const extended = [...q, head];
+      setQueue(extended);
+      setIndex(extended.length - 1);
+      void loadAndPlay(head);
+      return;
+    }
+    if (repeatRef.current === 'all') {
       setIndex(0);
       void loadAndPlay(q[0]);
     } else {
       setStatus('paused');
       audio.pause();
+      cutEffects();
     }
   }, [audio, loadAndPlay]);
 
@@ -544,16 +1094,323 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
   }, [audio, loadAndPlay]);
 
+  /* ---------------- honest play counting ---------------- */
+  /*
+   * A play counts only when at least three quarters of the track have been
+   * actually *heard*.
+   * We accumulate real elapsed playback time (wall clock while playing, capped
+   * so a stalled stream doesn't count) instead of looking at `currentTime`,
+   * because dragging the timeline to the end would otherwise register a play
+   * without a single second of listening.
+   */
+  /** seconds listened since the last flush to the account */
+  const spentRef = useRef(0);
+  const listenedRef = useRef<{ trackId: number; seconds: number; counted: boolean; last: number }>({
+    trackId: 0,
+    seconds: 0,
+    counted: false,
+    last: 0,
+  });
+
+  useEffect(() => {
+    const reset = () => {
+      listenedRef.current = {
+        trackId: currentTrackRef.current?.id ?? 0,
+        seconds: 0,
+        counted: false,
+        last: Date.now(),
+      };
+    };
+    reset();
+
+    const tick = () => {
+      const state = listenedRef.current;
+      const track = currentTrackRef.current;
+      if (!track) return;
+      if (state.trackId !== track.id) {
+        listenedRef.current = { trackId: track.id, seconds: 0, counted: false, last: Date.now() };
+        return;
+      }
+      const now = Date.now();
+      const delta = Math.min(1.5, Math.max(0, (now - state.last) / 1000));
+      state.last = now;
+      if (audio.paused || audio.ended || audio.readyState < 2) return;
+      state.seconds += delta;
+      // Listening time is *all* the time sound is coming out, not only the
+      // songs that reach 75%: a track you stopped halfway still had your ears.
+      spentRef.current += delta;
+
+      const total =
+        Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : (track.duration || 0) / 1000;
+      /*
+       * What counts as "played": three quarters of the song, actually heard.
+       *
+       * It has been 50%, then a third, then 20 seconds — each one a different
+       * way of saying "almost anything counts". The number people care about is
+       * how much of a song you sat through, so it is 75% now, and it is measured
+       * in listened seconds: skipping past the middle does not count, because the
+       * seconds either side are what add up. Playback speed does not change it —
+       * the counter watches the clock, not the playhead, so a 3× listen still has
+       * to last three quarters of the track's length.
+       */
+      const enough = total > 0 ? total * 0.75 : Infinity;
+      if (!state.counted && total > 0 && state.seconds >= enough) {
+        state.counted = true;
+        recordQualifiedPlay(track);
+        // the play itself adds nothing to listening time — the clock above
+        // already counted these seconds, and counting them twice is how a
+        // leaderboard stops meaning anything
+        recordPlayForAccount(track, 0);
+        // JACo's songs count as *your* plays too — same as a SoundCloud one,
+        // instead of waiting for the very end of the file.
+      }
+    };
+
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [audio, current]);
+
+  /* ---------------- listening time ---------------- */
+
+  /**
+   * Seconds actually listened, sent to the account.
+   *
+   * The leaderboard ranks *time spent listening*, which is not the same as the
+   * number of songs started: a four-minute song listened to twice is eight
+   * minutes, two one-minute songs are two minutes. This accumulates real
+   * elapsed playback (the same clock the play counter uses, so a stalled or
+   * paused stream adds nothing) and flushes it every half minute while
+   * playing, plus once on pause, on a hidden tab and on unload.
+   */
+  useEffect(() => {
+    const flush = () => {
+      const seconds = Math.floor(spentRef.current);
+      if (seconds < 5) return;
+      spentRef.current -= seconds;
+      // count it here first: a failed flush must not lose the time
+      addLocalListenSeconds(seconds);
+      void addListenTime(seconds).then((total: number | null) => {
+        if (total !== null) announceSocialChange();
+      });
+    };
+    const timer = window.setInterval(() => {
+      if (!audio.paused && !audio.ended) flush();
+    }, 30_000);
+    const onHide = () => flush();
+    audio.addEventListener('pause', onHide);
+    window.addEventListener('pagehide', onHide);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flush();
+    });
+    return () => {
+      window.clearInterval(timer);
+      audio.removeEventListener('pause', onHide);
+      window.removeEventListener('pagehide', onHide);
+      flush();
+    };
+  }, [audio]);
+
+  /* ---------------- continue where you left off ---------------- */
+
+  // Save the spot (throttled by the audio element's own timeupdate cadence).
+  useEffect(() => {
+    const save = () => {
+      const t = currentTrackRef.current;
+      // A spot is only worth keeping if listening had actually started. The old
+      // rule (>5 s of playhead) still matched a *stale* playhead from the last
+      // track, so opening a song and reading its page put you 10 seconds in
+      // before you pressed anything. Only real playback counts now.
+      if (!t || !Number.isFinite(audio.currentTime)) return;
+      if (audio.currentTime < 5 || listenedRef.current.seconds < 3) return;
+      if (audio.ended || audio.paused) return;
+      saveResumeEntry(
+        t.id,
+        audio.currentTime,
+        Number.isFinite(audio.duration) ? audio.duration : (t.duration || 0) / 1000,
+        t,
+      );
+    };
+    const timer = window.setInterval(save, 1_000);
+    window.addEventListener('pagehide', save);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('pagehide', save);
+      save();
+    };
+  }, [audio]);
+
+  /**
+   * Attach a track's audio and park the playhead at `at`, without starting
+   * playback. Used when restoring the last session: the element needs a source
+   * for `currentTime` to mean anything, and the bar should show the restored
+   * second immediately.
+   */
+  const primeAt = useCallback(
+    async (track: SCTrack, at: number) => {
+      try {
+        const chain = await buildAudioChain(track).catch(() => []);
+        const cached = await getCachedAudio(track.id).catch(() => null);
+        releaseSource();
+        if (cached) {
+          const url = URL.createObjectURL(cached);
+          objectUrlRef.current = url;
+          audio.src = url;
+        } else if (chain[0]) {
+          const url = await chain[0].resolveUrl();
+          audio.src = url;
+        } else {
+          // no source yet: show the restored second anyway, so the UI is right
+          setPendingStart(at);
+          return;
+        }
+        audio.load();
+        const apply = () => {
+          try {
+            audio.currentTime = Math.min(at, Math.max(0, (audio.duration || Infinity) - 0.5));
+          } catch {
+            /* duration not known yet — the loadedmetadata retry will fix it */
+          }
+        };
+        if (audio.readyState >= 1) apply();
+        else audio.addEventListener('loadedmetadata', apply, { once: true });
+        setPendingStart(null);
+      } catch {
+        /* restoring is a convenience, never a reason to fail the boot */
+      }
+    },
+    [audio, releaseSource],
+  );
+
+  /**
+   * Offer the last session's track again — paused, at 0:00.
+   *
+   * It used to restore the saved second too, and that was the bug the user kept
+   * hitting: press play on a song and it started 40 seconds in, because the app
+   * remembered where the *last* listen stopped. A song starts at the beginning,
+   * always. The track is still offered (so a refresh does not lose it), it just
+   * begins from 0:00 like any other play.
+   */
+  const resumeLastSession = useCallback(async () => {
+    if (resumeAppliedRef.current) return;
+    resumeAppliedRef.current = true;
+    const entry = getResumeEntry();
+    if (!entry) return;
+    const ageDays = (Date.now() - entry.updatedAt) / 86_400_000;
+    if (ageDays > 30) {
+      clearResumeEntry();
+      return;
+    }
+    try {
+      // Prefer the stored copy: a JACo's upload cannot be looked up on
+      // SoundCloud at all, and its id is negative, so the old lookup always
+      // failed for exactly the songs that most needed restoring.
+      const stored = entry.track && entry.track.id === entry.trackId ? entry.track : null;
+      const track = stored ?? (await getTrackById(entry.trackId).catch(() => null));
+      if (!track) return;
+      setCurrent(track);
+      currentTrackRef.current = track;
+      setDuration(Number.isFinite(entry.duration) && entry.duration > 0 ? entry.duration : (track.duration || 0) / 1000);
+      setStatus('paused');
+      /*
+       * A refresh puts you back exactly where you were: same song, same
+       * second, paused, with "Resume at 0:43" and one press to continue.
+       *
+       * This is the *only* place a saved position is used. Pressing a song
+       * anywhere in the app always starts it at 0:00 — that was the other
+       * complaint ("it remembered where I was when I pressed play") — because a
+       * fresh press clears the saved spot on its way through `loadAndPlay`.
+       */
+      const at = Math.max(0, entry.position);
+      setResumedFrom(at > 0 ? at : null);
+      setPendingStart(at > 0 ? at : null);
+      setQueue([track]);
+      setIndex(0);
+      setSource({ type: 'single', id: track.id, title: 'Resumed' });
+      // load the audio (paused) so seeking and the duration are real
+      void primeAt(track, at);
+    } catch {
+      /* offline, or the track is gone — resuming is a convenience, never a
+         reason to fail the boot */
+    }
+  }, []);
+
+  const dismissResume = useCallback(() => {
+    clearResumeEntry();
+    setResumedFrom(null);
+  }, []);
+
+  // A page unload is the one save that must not be missed. The interval save
+  // covers a normal refresh, but a closed tab can be killed before it ticks.
+  useEffect(() => {
+    const save = () => {
+      const t = currentTrackRef.current;
+      if (!t || !Number.isFinite(audio.currentTime) || audio.currentTime < 5) return;
+      if (audio.paused || audio.ended) return;
+      saveResumeEntry(t.id, audio.currentTime, Number.isFinite(audio.duration) ? audio.duration : 0, t);
+    };
+    window.addEventListener('pagehide', save);
+    return () => window.removeEventListener('pagehide', save);
+  }, [audio]);
+
+  /** Pause, with a click-free mute of the output. */
+  const pauseNow = useCallback(() => {
+    audio.pause();
+    cutEffects();
+  }, [audio]);
+
   const toggle = useCallback(() => {
     if (!current) return;
+    // a press while the track is still being fetched is not a pause: pausing a
+    // load is what made the first press "do nothing" and the second one work
+    if (status === 'loading') return;
     // pressing play on a failed track retries the whole source chain
     if (status === 'error') {
       void loadAndPlay(current);
       return;
     }
-    if (status === 'playing') audio.pause();
-    else void audio.play().catch(() => setStatus('paused'));
-  }, [audio, current, status, loadAndPlay]);
+    if (status === 'playing') {
+      pauseNow();
+      return;
+    }
+    // resuming a restored session: load the source, then jump to the saved second
+    if (resumedFrom !== null) {
+      const at = resumedFrom;
+      void loadAndPlay(current, { startAt: at });
+      return;
+    }
+    // A finished song played from the beginning, not from its last second: the
+    // element is parked at the end, so `play()` would do nothing at all.
+    const total = Number.isFinite(audio.duration) ? audio.duration : (current.duration || 0) / 1000;
+    if (audio.ended || (total > 0 && audio.currentTime >= total - 0.35)) {
+      try {
+        audio.currentTime = 0;
+      } catch {
+        /* seek before metadata is best-effort */
+      }
+    }
+    // the click is also the gesture that lets the effect graph run
+    resumeEffects();
+    // resume in place; if the browser started blocked, this click is the
+    // user gesture that unblocks it (no reload needed)
+    if (blockedRef.current) {
+      void loadAndPlay(current);
+      return;
+    }
+    void audio.play().then(
+      () => setBlocked(false),
+      (err) => {
+        if (isAutoplayBlock(err)) {
+          setBlocked(true);
+          setErrorMessage('Press play to start audio.');
+        }
+        setStatus('paused');
+      },
+    );
+  }, [audio, current, status, loadAndPlay, setBlocked, resumedFrom, pauseNow]);
+
+  const retry = useCallback(() => {
+    if (current) void loadAndPlay(current, { forceFresh: true });
+  }, [current, loadAndPlay]);
 
   const seekTo = useCallback(
     (seconds: number) => {
@@ -571,6 +1428,36 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setMuted(false);
       writeString('muted', '0');
     }
+  }, []);
+
+  /**
+   * Set the rate for the track that is playing (0.25×–3×, 0.05 steps). Other
+   * tracks keep their own rate, and new ones start at 1×.
+   */
+  const setSpeed = useCallback(
+    (v: number) => {
+      if (!Number.isFinite(v)) return;
+      const clamped = Math.round(Math.max(0.25, Math.min(3, v)) * 20) / 20;
+      setSpeedState(clamped);
+      setTrackSpeeds((prev) => {
+        const next = { ...prev };
+        const key = currentRef.current ? String(currentRef.current.id) : 'global';
+        if (Math.abs(clamped - 1) < 0.001) delete next[key];
+        else next[key] = clamped;
+        try {
+          writeString('track_speeds', JSON.stringify(next));
+        } catch {
+          /* storage full — the rate still applies to this session */
+        }
+        return next;
+      });
+    },
+    [],
+  );
+
+  const setPitchFollowsSpeed = useCallback((v: boolean) => {
+    setPitchFollowsSpeedState(v);
+    writeString('pitch_follows_speed', v ? '1' : '0');
   }, []);
 
   const toggleMute = useCallback(() => {
@@ -608,6 +1495,59 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     audio.volume = muted ? 0 : volume;
   }, [audio, volume, muted]);
 
+  // Route the element through the shared graph once (the visualiser's analysers
+  // live there). If Web Audio is unavailable this returns null and playback is
+  // simply untouched.
+  useEffect(() => {
+    attachEffects(audio);
+    const resume = () => resumeEffects();
+    window.addEventListener('pointerdown', resume, { capture: true });
+    window.addEventListener('keydown', resume, { capture: true });
+    return () => {
+      window.removeEventListener('pointerdown', resume, { capture: true } as EventListenerOptions);
+      window.removeEventListener('keydown', resume, { capture: true } as EventListenerOptions);
+    };
+  }, [audio]);
+
+  // Desktop browsers may suspend Web Audio while backgrounded. Resume the
+  // optional visual/effects graph when returning; mobile devices never route
+  // playback through it (see shouldUseAudioGraph) so their native audio session
+  // can continue while the screen is locked.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && !audio.paused) resumeEffects();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [audio]);
+
+  useEffect(() => {
+    // Some browsers drop the rate when a new source is attached, so this runs
+    // on every speed change *and* whenever a track starts.
+    audio.playbackRate = speed;
+    audio.defaultPlaybackRate = speed;
+    // Pitch: by default it moves with the speed (faster = higher, slower =
+    // deeper), which is what makes a 1.5× "sped up" play sound sped up. Turning
+    // the option off hands pitch correction back to the browser, which keeps
+    // voices natural for podcasts and language learning.
+    const withPitch = audio as HTMLAudioElement & { preservesPitch?: boolean; mozPreservesPitch?: boolean };
+    const keepPitch = !pitchFollowsSpeed;
+    withPitch.preservesPitch = keepPitch;
+    withPitch.mozPreservesPitch = keepPitch;
+  }, [audio, speed, current, pitchFollowsSpeed]);
+
+  // A new track brings its own rate: 1× unless it was changed before.
+  useEffect(() => {
+    if (!current) return;
+    // an account that saved 8× before the ceiling existed comes back at 3×
+    const own = Math.min(3, Math.max(0.25, trackSpeeds[String(current.id)] ?? trackSpeeds.global ?? 1));
+    setSpeedState(own);
+    applyEffects();
+    // deliberately only when the track changes — editing the map for the
+    // current track must not fight the audio element
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current?.id]);
+
   // release the object URL / hls instance when the app unmounts
   useEffect(
     () => () => {
@@ -625,12 +1565,103 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
-    const onPlay = () => setStatus('playing');
+    const onPlay = () => {
+      setStatus('playing');
+      setBlocked(false);
+      lastProgressRef.current = Date.now();
+    };
     const onPause = () => setStatus((s) => (s === 'loading' ? s : 'paused'));
+    /**
+     * Playing but producing nothing.
+     *
+     * A cross-origin media element routed through Web Audio without CORS plays
+     * silently: the element's clock runs and the graph outputs zeros. If the
+     * song is making progress but the analysers see nothing for a few seconds,
+     * take the element out of the effects graph for this session and reload the
+     * source plainly — audible without the shelf beats silent with it.
+     */
+    const silenceFrames = { count: 0, reloaded: false };
+    const onProgress = () => {
+      lastProgressRef.current = Date.now();
+    };
+    // A stream that stops advancing without firing `error` used to hang the
+    // player forever (spinner, no sound, no message). Watch it and recover.
+    const onWaiting = () => {
+      lastProgressRef.current = lastProgressRef.current || Date.now();
+    };
+    window.clearInterval(stallTimerRef.current);
+    stallTimerRef.current = window.setInterval(() => {
+      const t = currentTrackRef.current;
+      if (!t || attemptingRef.current) return;
+      if (audio.paused || audio.ended || audio.readyState === 0) return;
+      // silence check: the clock advances, the graph sees nothing
+      if (!audio.paused && !silenceFrames.reloaded && audio.currentTime > 2) {
+        const reading = effectAnalysers();
+        if (reading) {
+          const buf = new Uint8Array(reading.mono.frequencyBinCount);
+          reading.mono.getByteFrequencyData(buf as Uint8Array<ArrayBuffer>);
+          let peak = 0;
+          for (let i = 0; i < buf.length; i += 4) peak = Math.max(peak, buf[i]);
+          silenceFrames.count = peak > 0 ? 0 : silenceFrames.count + 1;
+          if (silenceFrames.count >= 3) {
+            // Three quiet checks (~15 s) while the song moves: the graph is not
+            // carrying this sound. Play it plainly instead of silently.
+            silenceFrames.reloaded = true;
+            silenceFrames.count = 0;
+            detachEffects(audio);
+            const at = audio.currentTime;
+            toast('Sound was being swallowed by the effects — playing it directly.', { ttl: 6000 });
+            void loadRef.current(t, { startAt: at, attempt: fallbackDepthRef.current });
+          }
+        }
+      }
+
+      const idle = Date.now() - lastProgressRef.current;
+      if (Number.isFinite(audio.currentTime) && idle > STALL_TIMEOUT_MS) {
+        lastProgressRef.current = Date.now();
+        const key = activeKeyRef.current;
+        if (key) {
+          const nextSkip = new Set(skipRef.current);
+          nextSkip.add(key);
+          skipRef.current = nextSkip;
+        }
+        /*
+         * Keep the second we died at. A stalled pipe is a *pipe* problem: the
+         * next source (often the cached copy) must pick up at the same place,
+         * not restart the song, which is what made a stall feel like a glitch
+         * that took you back to the beginning.
+         */
+        const at = audio.currentTime;
+        toast('Stream stalled — switching to a backup source…');
+        void loadRef.current(t, {
+          skip: new Set(skipRef.current),
+          attempt: fallbackDepthRef.current + 1,
+          startAt: Number.isFinite(at) && at > 2 ? at : undefined,
+        });
+      }
+    }, 5_000);
     const onDurationChange = () => {
       if (Number.isFinite(audio.duration)) setDuration(audio.duration);
     };
     const onEnded = () => {
+      const finished = currentTrackRef.current;
+      /*
+       * The tick already counted a finished song. If it could not (a background
+       * tab throttles timers to once a minute), the playhead is the evidence of
+       * what was heard — and it still has to be three quarters of the track, so
+       * a drag to the end does not earn a play either way.
+       */
+      if (
+        finished &&
+        !listenedRef.current.counted &&
+        Number.isFinite(audio.duration) &&
+        audio.duration > 0 &&
+        audio.currentTime >= audio.duration * 0.75
+      ) {
+        listenedRef.current.counted = true;
+        recordQualifiedPlay(finished);
+        recordPlayForAccount(finished);
+      }
       if (repeatRef.current === 'one') {
         audio.currentTime = 0;
         void audio.play();
@@ -643,13 +1674,27 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       // mid-probe or tearing the element down (empty src) — not a real failure
       if (attemptingRef.current || !t) return;
 
-      // a source that dies mid-playback: walk to the next one, then to the cache
+      /*
+       * A source that dies mid-playback walks to the next one — and keeps the
+       * position it died at.
+       *
+       * Without this the fallback reloaded the song from the top, which felt
+       * exactly like the track "jumping back to the beginning" for no reason: the
+       * audio had not stopped, it had changed pipes. The next source (or the
+       * cached copy) picks up at the same second, so the seam is a half-second
+       * gap instead of a restart.
+       */
+      const resumeAt = audio.currentTime;
       const key = activeKeyRef.current;
       if (fallbackDepthRef.current < MAX_FALLBACKS) {
         const nextSkip = new Set(skipRef.current);
         if (key) nextSkip.add(key);
         fallbackDepthRef.current += 1;
-        void loadRef.current(t, { skip: nextSkip, attempt: fallbackDepthRef.current });
+        void loadRef.current(t, {
+          skip: nextSkip,
+          attempt: fallbackDepthRef.current,
+          startAt: Number.isFinite(resumeAt) && resumeAt > 2 ? resumeAt : undefined,
+        });
         return;
       }
 
@@ -666,42 +1711,195 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     audio.addEventListener('durationchange', onDurationChange);
     audio.addEventListener('ended', onEnded);
     audio.addEventListener('error', onError);
+    audio.addEventListener('timeupdate', onProgress);
+    audio.addEventListener('progress', onProgress);
+    audio.addEventListener('waiting', onWaiting);
     return () => {
+      window.clearInterval(stallTimerRef.current);
       audio.removeEventListener('play', onPlay);
       audio.removeEventListener('pause', onPause);
       audio.removeEventListener('durationchange', onDurationChange);
       audio.removeEventListener('ended', onEnded);
       audio.removeEventListener('error', onError);
+      audio.removeEventListener('timeupdate', onProgress);
+      audio.removeEventListener('progress', onProgress);
+      audio.removeEventListener('waiting', onWaiting);
     };
   }, [audio, next, scSourceUrl]);
 
-  // Media Session API — lock-screen / OS-media-key integration
+  // Autoplay policy blocked the start: the very next tap/keypress anywhere
+  // starts the music, because that gesture is exactly what the browser wants.
   useEffect(() => {
-    if (!('mediaSession' in navigator) || !current) return;
-    try {
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: current.title,
-        artist: current.user?.username ?? 'SoundCloud',
-        artwork: current.artwork_url
-          ? [
-              { src: current.artwork_url.replace(/-(large|original|t\d+x\d+)(?=\.)/i, '-t300x300'), sizes: '300x300', type: 'image/jpeg' },
-            ]
-          : [],
-      });
-      navigator.mediaSession.setActionHandler('play', () => void audio.play());
-      navigator.mediaSession.setActionHandler('pause', () => audio.pause());
-      navigator.mediaSession.setActionHandler('previoustrack', () => prev());
-      navigator.mediaSession.setActionHandler('nexttrack', () => next());
-    } catch {
-      /* media session is best effort */
+    if (!blocked) return;
+    const resume = () => {
+      void audio.play().then(
+        () => {
+          setBlocked(false);
+          setErrorMessage(null);
+        },
+        () => {
+          /* still not allowed — wait for the explicit play button */
+        },
+      );
+    };
+    window.addEventListener('pointerdown', resume, { capture: true, once: true });
+    window.addEventListener('keydown', resume, { capture: true, once: true });
+    return () => {
+      window.removeEventListener('pointerdown', resume, { capture: true });
+      window.removeEventListener('keydown', resume, { capture: true });
+    };
+  }, [blocked, audio, setBlocked]);
+
+  /*
+   * Warm the cache for the next song while this one plays.
+   *
+   * A song that only becomes "cached" once you press it is not cached when you
+   * need it: the press still waits on SoundCloud, and the browser can still
+   * decide to re-fetch mid-song. Downloading the *next* track in the background
+   * means the press is local, and so is the whole playback — the sequence is one
+   * file per song, fetched when there is time to spare, never while you listen.
+   */
+  useEffect(() => {
+    if (status !== 'playing' || !current) return;
+    const q = queueRef.current;
+    const nextTrack = q[indexRef.current + 1] ?? upNextRef.current[0] ?? null;
+    if (!nextTrack || nextTrack.id === current.id) return;
+    const timer = window.setTimeout(() => {
+      // best-effort: a failed prefetch is not a failed play
+      void cacheTrackAudio(nextTrack).catch(() => null);
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [status, current]);
+
+  // Native lock-screen / OS controls. Keep them in sync with the actual media
+  // element so they still work when the page is backgrounded or the screen locks.
+  useEffect(() => {
+    if (!('mediaSession' in navigator)) return;
+    const mediaSession = navigator.mediaSession;
+    const actions: MediaSessionAction[] = [
+      'play', 'pause', 'stop', 'previoustrack', 'nexttrack',
+      'seekbackward', 'seekforward', 'seekto',
+    ];
+    const setHandler = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
+      try {
+        mediaSession.setActionHandler(action, handler);
+      } catch {
+        // Action handlers vary by browser; one unsupported action must not
+        // prevent the rest of the lock-screen controls from working.
+      }
+    };
+    const updatePosition = () => {
+      const duration = audio.duration;
+      if (!Number.isFinite(duration) || duration <= 0 || typeof mediaSession.setPositionState !== 'function') return;
+      try {
+        mediaSession.setPositionState({
+          duration,
+          playbackRate: Number.isFinite(audio.playbackRate) && audio.playbackRate > 0 ? audio.playbackRate : 1,
+          position: Math.min(duration, Math.max(0, audio.currentTime || 0)),
+        });
+      } catch {
+        // Some engines do not expose position state consistently.
+      }
+    };
+    const updatePlaybackState = () => {
+      try {
+        mediaSession.playbackState = audio.ended ? 'paused' : audio.paused ? 'paused' : 'playing';
+      } catch {
+        // Best effort; HTML media playback remains authoritative.
+      }
+      updatePosition();
+    };
+
+    if (!current) {
+      try {
+        mediaSession.metadata = null;
+        mediaSession.playbackState = 'none';
+      } catch {
+        /* unsupported metadata state */
+      }
+      return;
     }
-  }, [current, audio, next, prev]);
+
+    if (typeof MediaMetadata !== 'undefined') {
+      try {
+        mediaSession.metadata = new MediaMetadata({
+          title: current.title,
+          artist: current.user?.username ?? 'SoundCloud',
+          artwork: current.artwork_url
+            ? [
+                { src: current.artwork_url.replace(/-(large|original|t\d+x\d+)(?=\.)/i, '-t300x300'), sizes: '300x300', type: 'image/jpeg' },
+              ]
+            : [],
+        });
+      } catch {
+        /* metadata is optional */
+      }
+    }
+
+    setHandler('play', () => {
+      void (async () => {
+        try {
+          await resumeEffectsAsync();
+          if (!audio.paused || !current) return;
+          if (!audio.currentSrc || audio.readyState === 0) {
+            await loadAndPlay(current, resumedFrom === null ? undefined : { startAt: resumedFrom });
+          } else {
+            if (audio.ended) audio.currentTime = 0;
+            await audio.play();
+          }
+          setBlocked(false);
+        } catch (error) {
+          if (isAutoplayBlock(error)) setBlocked(true);
+        }
+      })();
+    });
+    setHandler('pause', () => pauseNow());
+    setHandler('stop', () => {
+      pauseNow();
+      seekTo(0);
+    });
+    setHandler('previoustrack', () => prev());
+    setHandler('nexttrack', () => next());
+    setHandler('seekbackward', (details) => seekTo(audio.currentTime - (details?.seekOffset ?? 10)));
+    setHandler('seekforward', (details) => seekTo(audio.currentTime + (details?.seekOffset ?? 10)));
+    setHandler('seekto', (details) => {
+      if (typeof details?.seekTime === 'number') seekTo(details.seekTime);
+    });
+
+    audio.addEventListener('timeupdate', updatePosition);
+    audio.addEventListener('durationchange', updatePosition);
+    audio.addEventListener('ratechange', updatePosition);
+    audio.addEventListener('play', updatePlaybackState);
+    audio.addEventListener('pause', updatePlaybackState);
+    audio.addEventListener('ended', updatePlaybackState);
+    updatePlaybackState();
+
+    return () => {
+      audio.removeEventListener('timeupdate', updatePosition);
+      audio.removeEventListener('durationchange', updatePosition);
+      audio.removeEventListener('ratechange', updatePosition);
+      audio.removeEventListener('play', updatePlaybackState);
+      audio.removeEventListener('pause', updatePlaybackState);
+      audio.removeEventListener('ended', updatePlaybackState);
+      actions.forEach((action) => setHandler(action, null));
+      try {
+        mediaSession.metadata = null;
+        mediaSession.playbackState = 'none';
+      } catch {
+        /* best effort */
+      }
+    };
+  }, [current, audio, next, prev, loadAndPlay, resumedFrom, setBlocked, pauseNow, seekTo]);
 
   // Keyboard shortcuts (space / arrows), ignored while typing
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target && target.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (target && target.closest('textarea, select, [contenteditable="true"]')) return;
+      // A focused range/text input keeps Space for itself (typing, adjusting) —
+      // but a *button* or tab that still has focus must not swallow the
+      // shortcut, or Space silently re-activates it instead of playing.
+      if (target && target.closest('input') && !target.closest('.pb-seek, input[type="range"]')) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       switch (e.code) {
         case 'Space':
@@ -733,6 +1931,33 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [audio, toggle, seekTo, setVolume, volume, current, toggleLike]);
 
+
+  // "Continue where you left off": put last session's track back in the bar,
+  // paused at the saved second, so one press resumes exactly there.
+  useEffect(() => {
+    // Restoring where you were is the default (the user asked for exactly this:
+    // refresh → same track, same second, paused). Settings can still turn it off.
+    if (readString('resume_on') === '0') return;
+    const boot = () => void resumeLastSession();
+
+    // Wait for the saved session to come back before deciding there was no
+    // last session: `initAccount()` restores it asynchronously and swaps the
+    // per-account library in. Booting in 350 ms meant a refresh while signed in
+    // read the *guest* library, found no resume entry, and forgot the song.
+    let waited = 0;
+    const tick = window.setInterval(() => {
+      waited += 250;
+      const hasSession = isSignedIn();
+      if (hasSession || waited >= 4_000) {
+        window.clearInterval(tick);
+        // one more beat so the account's snapshot is applied
+        window.setTimeout(boot, 300);
+      }
+    }, 250);
+
+    return () => window.clearInterval(tick);
+  }, [resumeLastSession]);
+
   const value: PlayerContextValue = {
     audio,
     queue,
@@ -740,24 +1965,41 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     current,
     status,
     errorMessage,
+    failedTrack,
+    blocked,
     duration,
     volume,
+    speed,
     muted,
     shuffle,
     repeat,
     liked,
     source,
+    upNext,
+    resumedFrom,
+    pendingStart,
     playQueue,
+    playNext,
+    addToQueue,
+    removeFromQueue,
+    jumpTo,
+    clearUpNext,
+    dismissResume,
     toggle,
     next,
     prev,
     seekTo,
     setVolume,
+    setSpeed,
+    trackSpeeds,
+    pitchFollowsSpeed,
+    setPitchFollowsSpeed,
     toggleMute,
     toggleShuffle,
     cycleRepeat,
     toggleLike,
     isCurrent,
+    retry,
   };
 
   return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;
