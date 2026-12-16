@@ -16,8 +16,12 @@ import { readString, writeString } from './storage';
 const CACHE_NAME = 'jacos-audio-v1';
 const FAKE_ORIGIN = 'https://jacos-audio.local';
 const ENABLED_KEY = 'audio_cache';
-/** Whole-cache ceiling — oldest tracks are evicted first. */
-const MAX_BYTES = 300 * 1024 * 1024;
+/**
+ * Whole-cache ceiling — oldest, non-pinned tracks are evicted first.
+ * 5 GB by request; browsers cap Cache Storage per origin (Chrome ~60% of disk),
+ * so this is the *policy* limit and the browser still has the last word.
+ */
+const MAX_BYTES = 5 * 1024 * 1024 * 1024;
 /** A single track larger than this is streamed but never stored. */
 export const MAX_TRACK_BYTES = 60 * 1024 * 1024;
 const MAX_ENTRIES = 400;
@@ -30,6 +34,8 @@ export interface CachedAudioMeta {
   bytes: number;
   storedAt: number;
   type: string;
+  /** saved explicitly with "Save to Offline Play" — never evicted */
+  pinned: boolean;
 }
 
 export interface AudioCacheStats {
@@ -38,6 +44,8 @@ export interface AudioCacheStats {
   count: number;
   bytes: number;
   maxBytes: number;
+  /** tracks explicitly saved for offline play (never evicted) */
+  pinned: number;
   entries: CachedAudioMeta[];
 }
 
@@ -93,6 +101,7 @@ async function listEntries(cache: Cache): Promise<CachedAudioMeta[]> {
       bytes: Number(res.headers.get('content-length') ?? 0) || 0,
       storedAt: Number(res.headers.get('x-jacos-stored') ?? 0) || 0,
       type: res.headers.get('content-type') ?? 'audio/mpeg',
+      pinned: res.headers.get('x-jacos-pinned') === '1',
     });
   }
   return out;
@@ -100,11 +109,14 @@ async function listEntries(cache: Cache): Promise<CachedAudioMeta[]> {
 
 /** Keep the cache under its byte/entry ceilings by dropping the oldest tracks. */
 async function trim(cache: Cache, metas?: CachedAudioMeta[]): Promise<void> {
-  const all = (metas ?? (await listEntries(cache))).slice().sort((a, b) => a.storedAt - b.storedAt);
+  const all = (metas ?? (await listEntries(cache)))
+    .slice()
+    .sort((a, b) => Number(a.pinned) - Number(b.pinned) || a.storedAt - b.storedAt);
   let bytes = all.reduce((n, m) => n + m.bytes, 0);
   let count = all.length;
   for (const meta of all) {
     if (bytes <= MAX_BYTES && count <= MAX_ENTRIES) break;
+    if (meta.pinned) continue; // offline saves stay until the user removes them
     try {
       await cache.delete(keyFor(meta.trackId));
       bytes -= meta.bytes;
@@ -123,9 +135,11 @@ async function trim(cache: Cache, metas?: CachedAudioMeta[]): Promise<void> {
 export async function putCachedAudio(
   trackId: number,
   blob: Blob,
-  meta: { title?: string; source?: string } = {},
+  meta: { title?: string; source?: string; pinned?: boolean } = {},
 ): Promise<boolean> {
-  if (!isAudioCacheEnabled()) return false;
+  // An explicit "Save to Offline Play" always wins, even with the background
+  // cache switched off — the user asked for that one.
+  if (!meta.pinned && !isAudioCacheEnabled()) return false;
   if (!blob || blob.size === 0 || blob.size > MAX_TRACK_BYTES) return false;
   const cache = await openCache();
   if (!cache) return false;
@@ -137,6 +151,7 @@ export async function putCachedAudio(
     'x-jacos-title': (meta.title ?? '').slice(0, 200),
     'x-jacos-source': (meta.source ?? '').slice(0, 80),
     'x-jacos-stored': String(Date.now()),
+    'x-jacos-pinned': meta.pinned ? '1' : '0',
   });
   try {
     await cache.put(keyFor(trackId), new Response(blob, { status: 200, headers }));
@@ -148,7 +163,19 @@ export async function putCachedAudio(
 }
 
 export async function getCachedAudio(trackId: number): Promise<Blob | null> {
-  if (!isAudioCacheEnabled()) return null;
+  // Pinned saves are read back regardless of the automatic-cache setting.
+  if (!isAudioCacheEnabled()) {
+    const cache = await openCache();
+    if (!cache) return null;
+    try {
+      const res = await cache.match(keyFor(trackId));
+      if (!res || res.headers.get('x-jacos-pinned') !== '1') return null;
+      const blob = await res.blob();
+      return blob.size > 0 ? blob : null;
+    } catch {
+      return null;
+    }
+  }
   const cache = await openCache();
   if (!cache) return null;
   try {
@@ -198,6 +225,7 @@ export async function getAudioCacheStats(): Promise<AudioCacheStats> {
     count: 0,
     bytes: 0,
     maxBytes: MAX_BYTES,
+    pinned: 0,
     entries: [],
   };
   if (!supported) return base;
@@ -208,6 +236,7 @@ export async function getAudioCacheStats(): Promise<AudioCacheStats> {
     ...base,
     count: entries.length,
     bytes: entries.reduce((n, m) => n + m.bytes, 0),
+    pinned: entries.filter((e) => e.pinned).length,
     entries,
   };
 }

@@ -1,0 +1,19 @@
+[package]
+name = "jacos"
+version = "0.9.7"
+description = "JACo's Soundcloud desktop shell"
+authors = ["Buffer"]
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "z"
+panic = "abort"
+strip = true

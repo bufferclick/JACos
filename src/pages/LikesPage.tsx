@@ -102,15 +102,6 @@ export default function LikesPage() {
         </div>
       ) : (
         <div className="track-list">
-          <div className="tracklist-head" aria-hidden="true">
-            <span>#</span>
-            <span />
-            <span>Track</span>
-            <span className="th-wave">Waveform</span>
-            <span>Likes</span>
-            <span>Time</span>
-            <span />
-          </div>
           {likes.map((t, i) => (
             <TrackRow key={t.id} track={t} index={i} queueTracks={likes} source={{ type: 'tracks', id: 2_000_000_001, title: 'Likes' }} />
           ))}

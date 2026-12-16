@@ -4,8 +4,6 @@ import {
   searchPlaylists,
   searchUsers,
   avatar,
-  ApiError,
-  ClientIdUnavailableError,
   type SCTrack,
   type SCPlaylist,
   type SCUser,
@@ -17,6 +15,7 @@ import PlaylistCard from '../components/PlaylistCard';
 import Artwork from '../components/Artwork';
 import ErrorPanel from '../components/ErrorPanel';
 import { hashString } from '../lib/waveform';
+import { describeFailure } from '../lib/failures';
 import type { PlaySource } from '../state/PlayerContext';
 
 type Tab = 'tracks' | 'playlists' | 'people';
@@ -60,8 +59,7 @@ export default function SearchPage({ q }: { q: string }) {
           setHasMore((h) => ({ ...h, people: r.hasMore }));
         }
       } catch (err) {
-        const isCreds = err instanceof ClientIdUnavailableError || (err instanceof ApiError && [0, 401, 403].includes(err.status));
-        setError(isCreds ? 'SoundCloud rejected the connection. Open Settings to fix it.' : err instanceof Error ? err.message : 'Search failed.');
+        setError(describeFailure(err, { what: 'search' }).message);
       } finally {
         setLoading(false);
       }
@@ -99,7 +97,11 @@ export default function SearchPage({ q }: { q: string }) {
     <div className="page container search-page">
       <div className="search-head">
         <h1>Results for “{q}”</h1>
-        <p className="search-sub">From the whole SoundCloud catalog — tracks, playlists and people.</p>
+        <p className="search-sub">
+          {current !== null
+            ? `Found ${tracks?.length ?? 0}${hasMore.tracks ? '+' : ''} tracks, ${playlists?.length ?? 0}${hasMore.playlists ? '+' : ''} playlists, ${people?.length ?? 0}${hasMore.people ? '+' : ''} people`
+            : 'From the whole SoundCloud catalog — tracks, playlists and people.'}
+        </p>
       </div>
 
       <div className="search-tabs" role="tablist" aria-label="Result type">
@@ -157,7 +159,7 @@ export default function SearchPage({ q }: { q: string }) {
         <ul className="people-list">
           {people.map((u) => (
             <li key={u.id}>
-              <button className="person-row" onClick={() => navigate(`/user/${encodeURIComponent(u.permalink)}`)}>
+              <button className="person-row" onClick={() => navigate(`/soundcloud/${encodeURIComponent(u.permalink)}`)}>
                 <Artwork src={avatar(u.avatar_url, 't120x120')} title={u.username} size={56} className="person-avatar" />
                 <span className="person-meta">
                   <span className="person-name">{u.username}</span>

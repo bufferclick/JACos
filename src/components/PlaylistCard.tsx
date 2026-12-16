@@ -58,7 +58,7 @@ export default function PlaylistCard({ playlist }: { playlist: SCPlaylist }) {
         <span className="card-tracks-pill">{playlist.track_count} track{playlist.track_count === 1 ? '' : 's'}</span>
       </div>
 
-      <a className="card-title" href={`#/playlist/${playlist.id}`} title={playlist.title}>
+      <a className="card-title" href={`/playlist/${playlist.id}`} title={playlist.title}>
         {playlist.title}
       </a>
       <div className="card-meta">
