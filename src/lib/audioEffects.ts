@@ -78,13 +78,16 @@ let currentEffects: TrackEffects = { ...DEFAULT_EFFECTS };
  * visualiser, so mobile devices use the native audio element for reliable
  * background playback.
  */
-export function shouldUseAudioGraph(): boolean {
-  if (typeof navigator === 'undefined') return true;
+export function isMobileDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent || '';
   const iOS = /iPad|iPhone|iPod/i.test(ua) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const android = /Android/i.test(ua);
-  return !(iOS || android || /\bMobile\b/i.test(ua));
+  return iOS || /Android|\bMobile\b/i.test(ua);
+}
+
+export function shouldUseAudioGraph(): boolean {
+  return !isMobileDevice();
 }
 
 /**

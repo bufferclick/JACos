@@ -8,7 +8,6 @@ import {
 } from '../lib/localLibrary';
 import { artwork } from '../lib/soundcloud';
 import CreatePlaylistModal from './CreatePlaylistModal';
-import InstallAppButton from './InstallAppButton';
 import { openSignIn } from '../lib/router';
 import { currentUsername, isSignedIn, onAccountChange } from '../lib/account';
 import { ChevronRightIcon, HeartIcon, HomeIcon, LibraryIcon, PlaylistIcon, SearchIcon } from './NavIcons';
@@ -160,9 +159,6 @@ export default function NavRail() {
             <span>Sign in / create account</span>
           </button>
         )}
-        <div className="rail-install">
-          <InstallAppButton compact />
-        </div>
       </div>
 
       <div className="rail-foot">

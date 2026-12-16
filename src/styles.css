@@ -9100,3 +9100,137 @@ body.is-reordering * { cursor: grabbing !important; }
   background: var(--orange-hover);
   border-color: var(--orange-hover);
 }
+
+/* Mobile reorder mode uses deliberate tap targets instead of a finicky drag. */
+.reorder-mobile-controls,
+.reorder-mobile-bar,
+.reorder-hint-mobile {
+  display: none;
+}
+.reorder-public-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: -4px 0 12px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.reorder-public-status.is-saving { color: var(--orange); }
+.reorder-public-status.is-error { color: var(--danger, #d44); }
+.reorder-sync-retry { flex: 0 0 auto; }
+
+@media (max-width: 760px) {
+  .track-row.is-reorderable {
+    grid-template-columns: 42px 44px minmax(0, 1fr) 46px;
+    grid-template-areas: 'art art main controls';
+    column-gap: 8px;
+    padding: 10px 8px;
+    touch-action: pan-y;
+  }
+  .track-row.is-reorderable .drag-handle { display: none; }
+  .track-row.is-reorderable .track-art-img {
+    grid-column: 2;
+    grid-row: 1;
+    width: 44px !important;
+    height: 44px !important;
+  }
+  .track-row.is-reorderable .track-main {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .track-row.is-reorderable .reorder-mobile-controls {
+    grid-area: controls;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+  }
+  .reorder-mobile-move {
+    display: inline-flex;
+    width: 42px;
+    height: 42px;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    color: var(--text);
+    border: 1px solid var(--border-soft);
+    border-radius: 9px;
+    background: var(--panel);
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .reorder-mobile-move:active:not(:disabled) {
+    color: var(--on-accent);
+    border-color: var(--orange);
+    background: var(--orange);
+  }
+  .reorder-mobile-move:disabled {
+    color: var(--text-faint);
+    opacity: .38;
+    cursor: not-allowed;
+  }
+  .reorder-mobile-move:focus-visible {
+    outline: 2px solid var(--orange);
+    outline-offset: 2px;
+  }
+  .reorder-hint-desktop { display: none; }
+  .reorder-hint-mobile { display: inline; }
+  .reorder-mobile-bar {
+    position: sticky;
+    top: 54px;
+    z-index: 98;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 0 0 10px;
+    padding: 8px 10px;
+    border: 1px solid var(--border-soft);
+    border-radius: 10px;
+    background: var(--panel);
+    box-shadow: var(--shadow-card);
+    color: var(--text-secondary);
+    font-size: 12px;
+  }
+  .reorder-mobile-bar .btn {
+    flex: 0 0 auto;
+    min-height: 38px;
+    padding: 0 13px;
+  }
+  .reorder-public-status { margin-top: -2px; }
+}
+
+/* Clean, platform-aware Get App download. */
+.get-app-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--orange);
+  border-radius: var(--radius);
+  background: var(--orange);
+  color: var(--on-accent);
+  font-size: 12.5px;
+  font-weight: 750;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .12);
+  transition: background-color .15s, border-color .15s, box-shadow .15s, transform .12s;
+}
+.get-app-button:hover {
+  border-color: var(--orange-hover);
+  background: var(--orange-hover);
+  color: var(--on-accent);
+  box-shadow: 0 3px 9px rgba(255, 85, 0, .2);
+}
+.get-app-button:active { transform: translateY(1px); }
+.get-app-button svg { flex: 0 0 auto; }
+.get-app-button--compact { width: 100%; min-height: 38px; }
+.rail-install .get-app-button--compact { margin: 0; }
+.mobile-menu-install .get-app-button { width: 100%; }
+.topnav-get-app { display: inline-flex; flex: 0 0 auto; }
+.topnav-get-app .get-app-button { min-height: 34px; padding: 0 11px; font-size: 12px; }
+@media (max-width: 760px) { .topnav-get-app { display: none; } }

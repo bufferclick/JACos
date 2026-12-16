@@ -7,3 +7,5 @@ dist-ssr
 !.vscode/extensions.json
 *.log
 .wrangler
+/src-tauri/target
+/src-tauri/gen/schemas

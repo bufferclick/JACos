@@ -11,7 +11,7 @@ import {
 import type Hls from 'hls.js';
 import { getTrackById, hydrateTrack, type SCTrack } from '../lib/soundcloud';
 import { toast } from '../lib/toast';
-import { applyEffects, attachEffects, cutEffects, resumeEffects, resumeEffectsAsync, detachEffects, effectAnalysers } from '../lib/audioEffects';
+import { applyEffects, attachEffects, cutEffects, resumeEffects, resumeEffectsAsync, detachEffects, effectAnalysers, isMobileDevice } from '../lib/audioEffects';
 import { readString, writeString } from '../lib/storage';
 import {
   recordQualifiedPlay,
@@ -823,10 +823,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             }
             attemptingRef.current = false;
             fallbackDepthRef.current = attempt;
-            // Fill the cache from whichever source is delivering audio.
-            void cacheTrackAudio(full, source);
             if (await play()) {
-              if (await ensurePlaying()) return;
+              if (await ensurePlaying()) {
+                // Opportunistic whole-file downloads compete with the live
+                // stream for the phone's radio and may be throttled on lock.
+                // Keep that optimization to foreground desktop playback only.
+                if (!isMobileDevice() && document.visibilityState === 'visible') {
+                  void cacheTrackAudio(full, source).catch(() => null);
+                }
+                return;
+              }
             }
             // loaded but silent: give the next source this press
             rememberSourceResult(track.id, source.key, false);
@@ -1751,25 +1757,27 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, [blocked, audio, setBlocked]);
 
   /*
-   * Warm the cache for the next song while this one plays.
+   * Warm the next track only when a foreground desktop has spare bandwidth.
    *
-   * A song that only becomes "cached" once you press it is not cached when you
-   * need it: the press still waits on SoundCloud, and the browser can still
-   * decide to re-fetch mid-song. Downloading the *next* track in the background
-   * means the press is local, and so is the whole playback — the sequence is one
-   * file per song, fetched when there is time to spare, never while you listen.
+   * A whole-file prefetch is optional, but it shares the network with the live
+   * stream. On phones, the browser may throttle that fetch when the screen locks
+   * while leaving <audio> alive; starting one four seconds into every song can
+   * starve playback and sound like a mute. Mobile playback therefore stays on
+   * the media element alone, and hidden desktop pages do not start a prefetch.
    */
   useEffect(() => {
-    if (status !== 'playing' || !current) return;
+    if (status !== 'playing' || !current || isMobileDevice() || document.visibilityState !== 'visible') return;
     const q = queueRef.current;
     const nextTrack = q[indexRef.current + 1] ?? upNextRef.current[0] ?? null;
     if (!nextTrack || nextTrack.id === current.id) return;
+    const playingId = current.id;
     const timer = window.setTimeout(() => {
+      if (document.visibilityState !== 'visible' || audio.paused || currentTrackRef.current?.id !== playingId) return;
       // best-effort: a failed prefetch is not a failed play
       void cacheTrackAudio(nextTrack).catch(() => null);
     }, 4000);
     return () => window.clearTimeout(timer);
-  }, [status, current]);
+  }, [status, current, audio]);
 
   // Native lock-screen / OS controls. Keep them in sync with the actual media
   // element so they still work when the page is backgrounded or the screen locks.

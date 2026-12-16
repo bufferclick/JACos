@@ -28,6 +28,8 @@ export interface RowReorderProps {
   dropTarget: boolean;
   onPointerDown: (e: ReactPointerEvent<HTMLButtonElement>) => void;
   onKeyDown: (e: ReactKeyboardEvent<HTMLButtonElement>) => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
 }
 
 export default function TrackRow({
@@ -252,6 +254,35 @@ export default function TrackRow({
           )}
         </div>
       </div>
+
+      {reorder && (
+        <div className="reorder-mobile-controls" role="group" aria-label={`Reorder controls for ${track.title}`}>
+          <button
+            type="button"
+            className="reorder-mobile-move"
+            onClick={reorder.onMoveUp}
+            disabled={index === 0}
+            aria-label={`Move ${track.title} up`}
+            title="Move up"
+          >
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m5 12 5-5 5 5" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            className="reorder-mobile-move"
+            onClick={reorder.onMoveDown}
+            disabled={index === queueTracks.length - 1}
+            aria-label={`Move ${track.title} down`}
+            title="Move down"
+          >
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m5 8 5 5 5-5" />
+            </svg>
+          </button>
+        </div>
+      )}
 
       {unblocksOpen && (
         <UnblockedSheet track={track} count={unblockCount} onClose={() => setUnblocksOpen(false)} />

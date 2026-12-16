@@ -9,9 +9,10 @@ Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all
 
 ## Features
 
+- **Get App** — Windows downloads the Rust/Tauri `jacossetup.exe` installer; other devices download a portable HTML bookmark. The Windows shell reuses the system WebView2 engine instead of bundling Electron/Chromium and loads the live JACos site, so it needs an internet connection. The total memory footprint includes WebView2 and the web app, so 10–25 MB cannot be promised.
 - **Basically SoundCloud, open source** — search the entire catalog, paste a profile (`soundcloud.com/bfrend`), a playlist (`soundcloud.com/bfrend/sets/mix`), a full URL, or a bare `@handle`. Link-style URLs work on the hosted site too (`jac-os.pages.dev/bfrend`). Plain-word searches always open results — never someone's profile.
 - **Search like SoundCloud** — the top search box finds **tracks**, **playlists** and **people** across all of SoundCloud, with SoundCloud-style result sections and pagination.
-- **Likes & playlists — private or public** — like any track and it lands in **Likes**; create unlimited **local playlists** with the ＋ button on any row or in the player. **Reorder any playlist** with the handle (drag it, or press ↑ / ↓) — the order sticks and a public link follows it. Private playlists stay in this browser only — nothing is uploaded or synced. Make any playlist **public** and it gets a shareable link (`jac-os.pages.dev/<your-slug>`) that anyone can open — no account needed; the link follows your edits and can be made private again any time.
+- **Likes & playlists — private or public** — like any track and it lands in **Likes**; create local playlists with the ＋ button on any row or in the player. **Reorder any playlist** with one-tap up/down controls on phones, or drag/keyboard controls on desktop. Private playlists stay private; signed-in libraries sync only to your account. Make a playlist **public** for a shareable link (`jac-os.pages.dev/<your-slug>`) that anyone can open — no account needed; edits, including the track order, update that shared snapshot, and it can be made private again any time.
 - **Fork any playlist** — one tap copies any SoundCloud, public or local playlist into your own private copy, ready to trim, extend and rename.
 - **Full player** — play, shuffle, repeat, seek (drag the bar — audio only jumps when you release), like, volume (defaults to 50%), keyboard shortcuts (Space / arrows / L), and lock-screen controls via the Media Session API. Navigation mirrors SoundCloud: a left rail (Home / Search / Library, your playlists) on desktop and a **Home · Search · Library** tab bar on phones, with a Library page holding likes, playlists and recently played.
 - **Dark & light themes** — perfect dark mode, a light theme faithful to SoundCloud, or follow your system. Toggle in the top bar or Settings → Appearance.
@@ -480,9 +481,9 @@ The version in the footer comes from `package.json` at build time (see `src/lib/
 
 ### 0.1.8
 
-- **Reorder tracks in your playlists.** Open a local playlist → **Reorder tracks**, then drag a track by its handle (mouse, pen or touch) or focus the handle and press ↑ / ↓ — Home / End send it to the front or back, Escape leaves reorder mode. The order is saved to the playlist immediately, and a public playlist's snapshot follows within a second or two.
+- **Reorder tracks in your playlists.** Open a local playlist → **Reorder tracks**. On phones, tap the up/down controls beside a track; on desktop, drag its handle or focus it and press ↑ / ↓ (Home / End jumps to either end; Escape exits). The order is saved locally, and public playlists confirm when the shared snapshot has updated.
 - Reordering never disturbs what is currently playing: the player keeps its own queue, so the next play from the playlist uses the new order.
-- Track rows for local playlists are now keyed by track id instead of position, so keyboard focus stays on the handle after a move; moves are announced through an `aria-live` region.
+- Track rows for local playlists are keyed by track id instead of position, so keyboard focus stays on the handle after a move; moves are announced through an `aria-live` region.
 - New `moveTrackInLocalPlaylist(id, from, to)` in `localLibrary.ts` (clamped, no-ops on invalid input, persists and syncs).
 - Version 0.1.8.
 

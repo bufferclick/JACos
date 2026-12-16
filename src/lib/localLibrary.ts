@@ -1,7 +1,9 @@
 /**
- * Local library — liked tracks and playlists stored ONLY in this browser.
+ * Browser-side source of truth for likes, playlists and listening history.
  *
- * Nothing here ever leaves the device: no uploads, no sync, no account.
+ * Private library data stays on-device unless account glue mirrors its metadata
+ * to the signed-in user's library. Public playlists also write an editable
+ * snapshot so their share links follow changes. Audio files are never uploaded.
  * Tracks are stored as full api-v2 objects so lists render without refetching.
  */
 
@@ -182,24 +184,65 @@ export function forkLocalPlaylist(name: string, tracks: SCTrack[]): LocalPlaylis
 /* ------- public-link sync (snapshot follows local edits; debounced) ------- */
 
 const syncTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const publicSyncRequests = new Map<string, Promise<boolean>>();
+
+function cancelScheduledPublicSync(slug: string): void {
+  const timer = syncTimers.get(slug);
+  if (timer) clearTimeout(timer);
+  syncTimers.delete(slug);
+}
+
+/** Serialize writes per public slug and always read the latest local snapshot. */
+function writeLatestPublicSnapshot(slug: string, playlistId: string): Promise<boolean> {
+  const previous = publicSyncRequests.get(slug) ?? Promise.resolve(true);
+  const request = previous
+    .catch(() => false)
+    .then(async () => {
+      const latest = getLocalPlaylist(playlistId);
+      if (latest?.visibility !== 'public' || latest.slug !== slug || !latest.editorKey) return false;
+      return updatePublicPlaylist(slug, latest.editorKey, latest.name, latest.tracks);
+    })
+    .catch(() => false);
+  publicSyncRequests.set(slug, request);
+  void request.then(() => {
+    if (publicSyncRequests.get(slug) === request) publicSyncRequests.delete(slug);
+  });
+  return request;
+}
+
+/** Keep a pending edit from racing a private/delete request and resurrecting a link. */
+function deletePublicSnapshot(slug: string, editorKey: string): Promise<boolean> {
+  const previous = publicSyncRequests.get(slug) ?? Promise.resolve(true);
+  const request = previous
+    .catch(() => false)
+    .then(() => deletePublicPlaylist(slug, editorKey))
+    .catch(() => false);
+  publicSyncRequests.set(slug, request);
+  void request.then(() => {
+    if (publicSyncRequests.get(slug) === request) publicSyncRequests.delete(slug);
+  });
+  return request;
+}
 
 function schedulePublicSync(p: LocalPlaylist): void {
   if (p.visibility !== 'public' || !p.slug || !p.editorKey) return;
   const slug = p.slug;
-  const key = p.editorKey;
-  const name = p.name;
-  const tracks = p.tracks;
-  const existing = syncTimers.get(slug);
-  if (existing) clearTimeout(existing);
+  cancelScheduledPublicSync(slug);
   syncTimers.set(
     slug,
     setTimeout(() => {
       syncTimers.delete(slug);
-      void updatePublicPlaylist(slug, key, name, tracks).catch(() => {
-        /* silent — the link keeps its last snapshot */
-      });
+      void writeLatestPublicSnapshot(slug, p.id);
     }, 1200),
   );
+}
+
+/** Push a public playlist's newest local state now and report whether it stuck. */
+export function syncPublicPlaylistNow(id: string): Promise<boolean> {
+  const playlist = getLocalPlaylist(id);
+  if (playlist?.visibility !== 'public' || !playlist.slug || !playlist.editorKey) return Promise.resolve(false);
+  cancelScheduledPublicSync(playlist.slug);
+  return writeLatestPublicSnapshot(playlist.slug, playlist.id);
 }
 
 /** Publish this local playlist under a slug (called after the remote row exists). */
@@ -221,7 +264,8 @@ export async function markPlaylistPrivate(id: string): Promise<boolean> {
   const target = list.find((p) => p.id === id);
   if (!target) return false;
   if (target.slug && target.editorKey) {
-    await deletePublicPlaylist(target.slug, target.editorKey).catch(() => false);
+    cancelScheduledPublicSync(target.slug);
+    await deletePublicSnapshot(target.slug, target.editorKey);
   }
   target.visibility = 'private';
   delete target.slug;
@@ -247,9 +291,8 @@ export function renameLocalPlaylist(id: string, name: string): boolean {
 export function deleteLocalPlaylist(id: string): void {
   const target = getLocalPlaylist(id);
   if (target?.slug && target.editorKey) {
-    void deletePublicPlaylist(target.slug, target.editorKey).catch(() => {
-      /* remote delete is best-effort */
-    });
+    cancelScheduledPublicSync(target.slug);
+    void deletePublicSnapshot(target.slug, target.editorKey);
   }
   savePlaylists(getLocalPlaylists().filter((p) => p.id !== id));
 }
