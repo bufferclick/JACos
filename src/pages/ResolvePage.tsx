@@ -22,13 +22,13 @@ export default function ResolvePage({ scPath }: { scPath: string }) {
       .then((target) => {
         if (cancelled) return;
         if (target.kind === 'user') {
-          window.location.replace(`/#/user/${encodeURIComponent(target.user.permalink)}`);
+          window.location.replace(`/soundcloud/${encodeURIComponent(target.user.permalink)}`);
         } else if (target.kind === 'playlist') {
-          window.location.replace(`/#/playlist/${target.playlist.id}`);
+          window.location.replace(`/playlist/${target.playlist.id}`);
         } else if (target.kind === 'track') {
           const uploader = target.track.user?.permalink;
           if (uploader) {
-            window.location.replace(`/#/user/${encodeURIComponent(uploader)}`);
+            window.location.replace(`/soundcloud/${encodeURIComponent(uploader)}`);
           } else {
             setError('That URL is a single track — paste the profile URL instead.');
           }

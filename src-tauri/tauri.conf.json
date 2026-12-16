@@ -1,0 +1,80 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "JACos",
+  "version": "../package.json",
+  "identifier": "com.bufferclick.jacos",
+  "mainBinaryName": "jacos",
+  "build": {
+    "beforeDevCommand": "npm run dev -- --host 0.0.0.0",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "splashscreen",
+        "title": "JACos",
+        "url": "splashscreen.html",
+        "width": 460,
+        "height": 260,
+        "center": true,
+        "resizable": false,
+        "decorations": false,
+        "skipTaskbar": true,
+        "backgroundColor": "#0e0e11"
+      },
+      {
+        "label": "main",
+        "title": "JACos",
+        "width": 1180,
+        "height": 780,
+        "minWidth": 760,
+        "minHeight": 560,
+        "center": true,
+        "resizable": true,
+        "visible": false,
+        "backgroundColor": "#0e0e11"
+      }
+    ],
+    "security": {
+      "capabilities": ["main"]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico", "icons/icon.png"],
+    "shortDescription": "JACo's Soundcloud",
+    "longDescription": "A lightweight Rust desktop app for JACo's Soundcloud, with a locally bundled interface, signed automatic updates, and Windows WebView2.",
+    "publisher": "Buffer",
+    "category": "Music",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["English"],
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "installerHooks": "windows/installer-hooks.nsh",
+        "startMenuFolder": ""
+      },
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDJCRTQzRjNFQjY4MDA3MjYKUldRbUI0QzJQai9rS3hSaUozYmxEWnV2b3FvRGJ4VkhKcHVOVXE3RFBYVkFZTDdLWGJkazVDWU8K",
+      "endpoints": [
+        "https://github.com/bufferclick/JACos/releases/latest/download/latest.json"
+      ],
+      "requireSignedVersion": true,
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

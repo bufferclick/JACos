@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { getLocalPlaylists, deleteLocalPlaylist, onLocalLibraryChange } from '../lib/localLibrary';
+import { getLocalPlaylists, deleteLocalPlaylist, onLocalLibraryChange, playlistSlug } from '../lib/localLibrary';
 import CreatePlaylistModal from '../components/CreatePlaylistModal';
 import { navigate } from '../lib/router';
 import Artwork from '../components/Artwork';
 import { artwork } from '../lib/soundcloud';
 import { toast } from '../lib/toast';
+import { currentUsername } from '../lib/account';
 import { ChevronRightIcon } from '../components/NavIcons';
 
 /**
@@ -20,6 +21,7 @@ export default function PlaylistsPage() {
   useEffect(() => onLocalLibraryChange(() => setTick((t) => t + 1)), []);
 
   const playlists = useMemo(() => getLocalPlaylists(), [tick]);
+  const username = currentUsername();
   const q = filter.trim().toLowerCase();
   const shown = q ? playlists.filter((p) => p.name.toLowerCase().includes(q)) : playlists;
 
@@ -39,7 +41,9 @@ export default function PlaylistsPage() {
       <header className="list-hero">
         <div className="list-hero-text">
           <h1>Playlists</h1>
-          <p className="list-sub">{playlists.length} playlist{playlists.length === 1 ? '' : 's'}</p>
+          <p className="list-sub">
+            {playlists.length} playlist{playlists.length === 1 ? '' : 's'} · {username ? `saved to @${username}'s account` : 'guest playlists disappear on reload'}
+          </p>
         </div>
         <div className="list-hero-actions">
           <button className="btn btn-orange-solid btn-sm btn-create" onClick={() => setCreateOpen(true)}>
@@ -82,7 +86,7 @@ export default function PlaylistsPage() {
             const count = p.tracks.length;
             return (
               <li key={p.id} className="lib-item-row">
-                <a className="lib-item" href={`#/playlists/${encodeURIComponent(p.id)}`}>
+                <a className="lib-item" href={`/playlist/${encodeURIComponent(playlistSlug(p))}`}>
                   <span className="lib-item-art">
                     <Artwork src={art} title={p.name} fluid />
                   </span>
@@ -119,7 +123,7 @@ export default function PlaylistsPage() {
       <CreatePlaylistModal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        onCreated={(pl) => navigate(`/playlists/${encodeURIComponent(pl.id)}`)}
+        onCreated={(pl) => navigate(`/playlist/${encodeURIComponent(playlistSlug(pl))}`)}
       />
     </div>
   );

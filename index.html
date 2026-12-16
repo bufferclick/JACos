@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>JACo's — Free, Ad-Free SoundCloud (Open Source)</title>
     <meta
       name="description"
@@ -15,16 +15,16 @@
     <meta name="robots" content="index, follow" />
     <link rel="canonical" href="https://jac-os.pages.dev/" />
     <meta name="application-name" content="JACo's" />
-    <meta name="theme-color" content="#ff5500" />
-    <meta name="generator" content="JACos v0.2.1" />
+    <meta name="theme-color" content="#ff5500" id="jacos-theme-color" />
+    <meta name="generator" content="JACos v0.0.0" />
     <meta name="google-site-verification" content="VjVBGIwESy4WMuqPuNCmA_Bhda7oq6dWFXyXzCRHuZY" />
     <meta name="google-site-verification" content="f7e-IXQedseIFK1D5leKiqRt3tS4LKkBa3I-Dnx-7sk" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
-    <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png" />
     <link rel="icon" type="image/png" sizes="512x512" href="/favicon-512.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -52,32 +52,222 @@
       }
     </script>
     <script>
+      /*
+       * Hold the shell until the theme is on the root: the page used to paint
+       * the default colours and re-tint afterwards. Cleared on the second
+       * frame in main.tsx, with a timeout below as a failsafe.
+       *
+       * This script also paints the *accent*, not only light/dark. The tint
+       * used to arrive with the JS bundle — a whole network round trip after
+       * the page was already visible — so a refresh in a non-default theme
+       * flashed SoundCloud orange first. The colours are cached under the same
+       * keys src/lib/theme.ts writes (`jacos:theme-cache:mine` and
+       * `:user:<name>`), so they can be replayed here with no bundle at all.
+       */
+      document.documentElement.setAttribute('data-booting', '');
       try {
         var pref = localStorage.getItem('jacos:theme');
         var dark = pref === 'dark' || (pref !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.dataset.theme = dark ? 'dark' : 'light';
         document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
-      } catch (e) { /* default light */ }
+
+        /* the same table as PROFILE_THEMES, accent only */
+        var SWATCH = {
+          default: '#ff5500', orange: '#ff7a00', sunset: '#ff5a7a', violet: '#9b6bff',
+          ocean: '#2fa8ff', forest: '#3ec98a', rose: '#e2559c', mono: '#8b8b8b'
+        };
+        /* the first path segment, unless it is one of ours */
+        var RESERVED = {
+          soundcloud: 1, user: 1, u: 1, playlist: 1, playlists: 1, resolve: 1, search: 1,
+          likes: 1, library: 1, recent: 1, 'recently-played': 1, 'most-played': 1, mostplayed: 1,
+          account: 1, signin: 1, public: 1, api: 1, assets: 1, static: 1, settings: 1, raw: 1,
+          download: 1, offline: 1, sitemap: 1, robots: 1, favicon: 1, og: 1, manifest: 1,
+          index: 1, help: 1, about: 1, upload: 1, notifications: 1, mod: 1, songs: 1,
+          changelog: 1, 'whats-new': 1, request: 1, hyped: 1, leaderboard: 1
+        };
+        var first = (location.pathname.split('/').filter(Boolean)[0] || '').toLowerCase();
+        var scope = first && !RESERVED[first] ? 'user:' + first : 'mine';
+        var raw = localStorage.getItem('jacos:theme-cache:' + scope);
+        if (!raw) throw 0;
+        var cache = JSON.parse(raw);
+        var theme = cache && cache.theme;
+        var custom = cache && cache.custom;
+        var swatch = null;
+        if (theme === 'custom' && typeof custom === 'string' && /^#[0-9a-f]{6}$/i.test(custom)) swatch = custom.toLowerCase();
+        else if (theme && SWATCH[theme]) swatch = SWATCH[theme];
+        if (!swatch) throw 0;
+
+        var root = document.documentElement;
+        var base = dark ? '#0e0e11' : '#ffffff';
+        var mix = dark ? 10 : 4;
+        var surface = function (pct) { return 'color-mix(in srgb, ' + swatch + ' ' + pct + '%, ' + base + ')'; };
+        /* shade(): the same maths as src/lib/theme.ts */
+        var shade = function (hex, amount) {
+          var n = parseInt(hex.slice(1), 16);
+          var parts = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(function (c) {
+            var next = amount < 0 ? c * (1 + amount) : c + (255 - c) * amount;
+            return Math.max(0, Math.min(255, Math.round(next)));
+          });
+          return '#' + parts.map(function (c) { return ('0' + c.toString(16)).slice(-2); }).join('');
+        };
+        var lum = function (hex) {
+          var n = parseInt(hex.slice(1), 16);
+          var ch = function (v) { var c = v / 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+          return 0.2126 * ch((n >> 16) & 255) + 0.7152 * ch((n >> 8) & 255) + 0.0722 * ch(n & 255);
+        };
+        root.setAttribute('data-profile-theme', theme);
+        root.style.setProperty('--orange', swatch);
+        root.style.setProperty('--orange-hover', shade(swatch, dark ? 0.12 : -0.14));
+        root.style.setProperty('--orange-active', shade(swatch, dark ? 0.06 : -0.24));
+        root.style.setProperty('--orange-tint', dark ? 'color-mix(in srgb, ' + swatch + ' 22%, #000)' : 'color-mix(in srgb, ' + swatch + ' 12%, #fff)');
+        root.style.setProperty('--on-accent', lum(swatch) > 0.45 ? '#121212' : '#ffffff');
+        root.style.setProperty('--bg', surface(mix));
+        root.style.setProperty('--panel', surface(mix * 2));
+        root.style.setProperty('--panel-grey', surface(mix * 2.6));
+        root.style.setProperty('--field', surface(mix * 1.5));
+        root.style.setProperty('--selection', 'color-mix(in srgb, ' + swatch + ' 28%, ' + base + ')');
+        if (lum(swatch) > 0.82) root.style.setProperty('--text', dark ? '#f2f2f2' : '#121212');
+        var meta = document.getElementById('jacos-theme-color');
+        if (meta && swatch) meta.setAttribute('content', swatch);
+      } catch (e) { /* default light, default accent */ }
     </script>
-    <meta property="og:title" content="JACo's — Free, Ad-Free SoundCloud (Open Source)" />
-    <meta property="og:description" content="Search the full SoundCloud catalog and stream tracks, playlists and people — free, ad-free and open source. Made by Buffer." />
+    <meta property="og:title" content="JACo's — free, ad-free SoundCloud" />
+    <meta property="og:description" content="The whole SoundCloud catalogue, free and ad-free, plus every song people uploaded to JACo's. Open source, no signup." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://jac-os.pages.dev/" />
     <meta property="og:image" content="https://jac-os.pages.dev/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="JACo's Soundcloud" />
     <meta property="og:site_name" content="JACo's Soundcloud" />
     <meta property="og:locale" content="en_US" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="JACo's — Free, Ad-Free SoundCloud" />
-    <meta name="twitter:description" content="Open source, ad-free SoundCloud in your browser. Search everything, stream anything, listen anywhere." />
+    <meta name="twitter:title" content="JACo's — free, ad-free SoundCloud" />
+    <meta name="twitter:description" content="The whole SoundCloud catalogue, free and ad-free, plus every song people uploaded to JACo's." />
     <meta name="twitter:image" content="https://jac-os.pages.dev/og.png" />
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      setTimeout(function () {
+        try { document.documentElement.removeAttribute('data-booting'); } catch (e) {}
+      }, 1200);
+    </script>
     <noscript>
       <p style="font-family: Helvetica, Arial, sans-serif; padding: 2rem; text-align: center">
         JACo's Soundcloud is a client-side app. Enable JavaScript to browse and play SoundCloud playlists.
       </p>
     </noscript>
     <script type="module" src="/src/main.tsx"></script>
+    <script>
+      /*
+       * Boot guard — the only reason a refresh could still land on an empty
+       * grey page, and the cure for it.
+       *
+       * The app is one HTML file plus hashed JS/CSS. A cached copy of the page
+       * can outlive a deploy and point at files that no longer exist: the
+       * module never runs, #root stays empty, and there is no visible error.
+       *
+       * Rules, in order:
+       *   1. A failing asset request or an empty #root after a few seconds
+       *      clears the JACoS caches, unregisters the worker and reloads ONCE —
+       *      same URL, no query string, so the address bar never changes.
+       *   2. If it still cannot start, show a readable message in #root. Never
+       *      a blank rectangle, never a redirect.
+       * Nothing here touches your likes or playlists; they are stored apart
+       * from the app shell.
+       */
+      (function () {
+        var KEY = 'jacos:boot-recovery';
+        var reloading = false;
+        function root() { return document.getElementById('root'); }
+        function isEmpty() { var r = root(); return !r || r.childElementCount === 0; }
+        /*
+         * A page that mounted is a page that worked.
+         *
+         * The empty-#root check below is a genuine last resort, but it ran again
+         * on every `load`, and `load` fires *again* on a SPA when an image or a
+         * font finishes late — so a profile that had already drawn perfectly got
+         * wiped by a recovery reload. One successful mount ends the recovery
+         * window for good; only a real asset failure can still trigger it.
+         */
+        var mounted = false;
+        (function watchMount() {
+          var r = root();
+          if (!r) return;
+          var mark = function () { if (r.childElementCount > 0) mounted = true; };
+          try {
+            new MutationObserver(mark).observe(r, { childList: true });
+          } catch (e) {}
+          setInterval(mark, 500);
+        })();
+
+        function clearCaches(done) {
+          var jobs = [];
+          try {
+            if (window.caches && caches.keys) {
+              jobs.push(caches.keys().then(function (keys) {
+                return Promise.all(keys.filter(function (k) { return k.indexOf('jacos-') === 0; }).map(function (k) { return caches.delete(k); }));
+              }));
+            }
+          } catch (e) {}
+          try {
+            if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+              jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
+                return Promise.all(rs.map(function (r) { return r.unregister(); }));
+              }));
+            }
+          } catch (e) {}
+          Promise.all(jobs).then(done, done);
+        }
+
+        function reloadOnce() {
+          if (reloading || mounted) return;
+          var tried = false;
+          try { tried = sessionStorage.getItem(KEY) === '1'; } catch (e) {}
+          if (!tried) {
+            reloading = true;
+            try { sessionStorage.setItem(KEY, '1'); } catch (e) {}
+            clearCaches(function () { location.reload(); });
+            return;
+          }
+          showStuck();
+        }
+
+        function showStuck() {
+          if (!isEmpty()) return;
+          var r = root();
+          if (!r) return;
+          r.innerHTML =
+            '<div style="max-width:560px;margin:16vh auto;padding:0 24px;font-family:Inter,system-ui,sans-serif">' +
+              '<h1 style="font-size:22px;margin:0 0 10px;color:#ff5500">JACo&rsquo;s didn&rsquo;t load</h1>' +
+              '<p style="line-height:1.65;font-size:14px;opacity:.75">The app files could not be fetched. The link itself is fine &mdash; nothing about it is temporary. This is almost always a stale cached copy after a deploy.</p>' +
+              '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px">' +
+                '<button onclick="location.reload()" style="padding:10px 18px;border:0;border-radius:999px;background:#f50;color:#fff;font-weight:700;font-size:14px;cursor:pointer">Reload</button>' +
+                '<button onclick="location.assign(location.pathname)" style="padding:10px 18px;border:1px solid #666;border-radius:999px;background:transparent;color:inherit;font-weight:700;font-size:14px;cursor:pointer">Try again cleanly</button>' +
+              '</div>' +
+              '<p style="margin-top:14px;font-size:12px;opacity:.5">Still stuck? Clear this site&rsquo;s data for jac-os.pages.dev. Your likes and playlists live in your account and come back when you sign in.</p>' +
+            '</div>';
+        }
+
+        // A module or stylesheet 404 fires here, before anything else notices.
+        window.addEventListener('error', function (e) {
+          var t = e && e.target;
+          if (!t || !t.tagName) return;
+          if ((t.tagName === 'SCRIPT' || t.tagName === 'LINK') && (t.src || t.href)) {
+            var url = t.src || t.href || '';
+            // only while the app has never mounted: a working page must not be
+            // reloaded because a lazy chunk or a font 404'd after it drew
+            if (url.indexOf(location.origin) === 0 && !mounted) setTimeout(reloadOnce, 250);
+          }
+        }, true);
+
+        // Belt and braces: if the app has not mounted shortly after load, it is
+        // not going to. (A slow phone can take a moment, so wait generously.)
+        window.addEventListener('load', function () {
+          setTimeout(function () { if (isEmpty() && !mounted) reloadOnce(); }, 4000);
+        });
+      })();
+    </script>
   </body>
 </html>

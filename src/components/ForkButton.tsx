@@ -1,4 +1,4 @@
-import { forkLocalPlaylist } from '../lib/localLibrary';
+import { forkLocalPlaylist, playlistSlug } from '../lib/localLibrary';
 import { navigate } from '../lib/router';
 import { toast } from '../lib/toast';
 import type { SCTrack } from '../lib/soundcloud';
@@ -23,12 +23,12 @@ export default function ForkButton({
     }
     const pl = forkLocalPlaylist(name, tracks);
     if (!pl) {
-      toast('Could not fork — local storage is full.');
+      toast('Could not fork — the session playlist limit may have been reached.');
       return;
     }
     toast(`Forked “${name}” — edit away, it’s yours.`, {
       actionLabel: 'Open copy',
-      onAction: () => navigate(`/playlists/${encodeURIComponent(pl.id)}`),
+      onAction: () => navigate(`/playlist/${encodeURIComponent(playlistSlug(pl))}`),
     });
   };
 

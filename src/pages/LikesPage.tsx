@@ -4,6 +4,7 @@ import { fmtTotalDuration } from '../lib/format';
 import { usePlayer } from '../state/PlayerContext';
 import TrackRow from '../components/TrackRow';
 import { toast } from '../lib/toast';
+import { currentUsername } from '../lib/account';
 
 /** SoundCloud app's "Your likes" screen: title, shuffle + round play, then rows. */
 export default function LikesPage() {
@@ -24,6 +25,7 @@ export default function LikesPage() {
   }, [confirmingClear]);
 
   const likes = useMemo(() => getLikedTracks(), [tick]);
+  const username = currentUsername();
   const totalDuration = likes.reduce((sum, t) => sum + (typeof t.duration === 'number' ? t.duration : 0), 0);
   const isThisList = source?.type === 'tracks' && source.title === 'Likes';
   const isPlaying = isThisList && status === 'playing';
@@ -64,7 +66,7 @@ export default function LikesPage() {
           <p className="list-sub">
             {likes.length} track{likes.length === 1 ? '' : 's'}
             {likes.length > 0 && <> · {fmtTotalDuration(totalDuration)}</>}
-            {' · '}stored in this browser
+            {' · '}{username ? `saved to @${username}'s account` : 'guest likes disappear on reload'}
           </p>
         </div>
         <div className="list-hero-actions">
@@ -102,15 +104,6 @@ export default function LikesPage() {
         </div>
       ) : (
         <div className="track-list">
-          <div className="tracklist-head" aria-hidden="true">
-            <span>#</span>
-            <span />
-            <span>Track</span>
-            <span className="th-wave">Waveform</span>
-            <span>Likes</span>
-            <span>Time</span>
-            <span />
-          </div>
           {likes.map((t, i) => (
             <TrackRow key={t.id} track={t} index={i} queueTracks={likes} source={{ type: 'tracks', id: 2_000_000_001, title: 'Likes' }} />
           ))}

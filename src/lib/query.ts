@@ -13,9 +13,10 @@ export function parseQuery(raw: string): ParsedQuery {
   const input = raw.trim();
   if (!input) return { kind: 'invalid' };
 
-  // Bare handle: "bfrend" or "@bfrend"
+  // A bare handle is a SoundCloud permalink; `@@name` is the explicit form.
+  // (`@name` means the JACo's account and is routed before this is called.)
   if (/^@?[A-Za-z0-9][A-Za-z0-9._-]{0,64}$/.test(input)) {
-    const permalink = input.replace(/^@/, '');
+    const permalink = input.replace(/^@+/, '');
     return { kind: 'url', url: `https://soundcloud.com/${permalink}` };
   }
 
@@ -67,9 +68,29 @@ function hostIsSndSc(host: string): boolean {
  * than a search query. Anything else (plain words, questions, multi-word)
  * goes to the search page.
  */
+/**
+ * What a search box entry means.
+ *
+ *  `@name`  → the JACo's account at /name
+ *  `@@name` → the SoundCloud artist at /soundcloud/name
+ *  anything else → a search
+ *
+ * Two @s for the outside world, one for home — the same convention the URLs
+ * use, where JACo's profiles live at the root and SoundCloud's under /soundcloud.
+ */
+export function mentionTarget(raw: string): { kind: 'jacos' | 'soundcloud'; name: string } | null {
+  const input = raw.trim();
+  if (!input.startsWith('@')) return null;
+  const doubled = input.startsWith('@@');
+  const name = input.replace(/^@+/, '').trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,64}$/.test(name)) return null;
+  return { kind: doubled ? 'soundcloud' : 'jacos', name };
+}
+
 export function looksLikeSoundCloudInput(raw: string): boolean {
   const input = raw.trim();
   if (!input) return false;
-  if (input.startsWith('@')) return true; // @handle
+  // `@name` (JACo's) and `@@name` (SoundCloud) are both mentions, never searches
+  if (input.startsWith('@')) return true;
   return /soundcloud\.com|snd\.sc/i.test(input);
 }

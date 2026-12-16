@@ -4,22 +4,24 @@ import {
   renameLocalPlaylist,
   deleteLocalPlaylist,
   removeTrackFromLocalPlaylist,
-  moveTrackInLocalPlaylist,
+  setLocalPlaylistOrder,
   localPlaylistDuration,
   onLocalLibraryChange,
   hashPlaylistId,
   markPlaylistPrivate,
+  playlistSlug,
+  syncPublicPlaylistNow,
 } from '../lib/localLibrary';
-import { artwork } from '../lib/soundcloud';
+import { artwork, type SCTrack } from '../lib/soundcloud';
 import { fmtCount, fmtTotalDuration } from '../lib/format';
 import { usePlayer } from '../state/PlayerContext';
 import { navigate } from '../lib/router';
 import TrackRow from '../components/TrackRow';
 import Artwork from '../components/Artwork';
-import NotFound from './NotFound';
 import ForkButton from '../components/ForkButton';
 import CreatePlaylistModal from '../components/CreatePlaylistModal';
 import { toast } from '../lib/toast';
+import { currentUsername } from '../lib/account';
 
 export default function LocalPlaylistPage({ id }: { id: string }) {
   const { playQueue, toggle, status, source, shuffle, toggleShuffle } = usePlayer();
@@ -32,8 +34,23 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
   const [reordering, setReordering] = useState(false);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState<number | null>(null);
+  const [publicOrderState, setPublicOrderState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  /**
+   * The order being dragged, before it is saved.
+   *
+   * Reordering used to write to storage on every move and then re-read, so the
+   * list re-rendered from the library mid-drag and the row slid out from under
+   * the pointer. This is the list the DOM shows while a drag is in flight; it is
+   * committed once, on release. `null` means "use the saved playlist".
+   */
+  const [draft, setDraft] = useState<SCTrack[] | null>(null);
   const [announcement, setAnnouncement] = useState('');
-  const dragRef = useRef<{ from: number; over: number | null } | null>(null);
+  const dragRef = useRef<{ id: number; from: number; to: number } | null>(null);
+  const draftRef = useRef<SCTrack[] | null>(null);
+  const publicSyncRequest = useRef(0);
+  const publicSyncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** the scrolling page, so a drag near an edge can pull it along */
+  const autoScroll = useRef<{ raf: number; dy: number } | null>(null);
 
   useEffect(() => onLocalLibraryChange(() => setTick((t) => t + 1)), []);
 
@@ -71,17 +88,56 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
     playQueue(playlist.tracks, start, sourceInfo as { type: 'local'; id: number; title: string });
   }, [playlist, shuffle, toggleShuffle, playQueue, sourceInfo]);
 
-  /** Move a track and announce it (the library emits a change, so the page re-renders). */
+  /** Debounce quick mobile taps, then confirm the shared snapshot was updated. */
+  const queuePublicOrderSync = useCallback((playlistId: string) => {
+    if (publicSyncTimer.current) window.clearTimeout(publicSyncTimer.current);
+    const request = ++publicSyncRequest.current;
+    setPublicOrderState('saving');
+    publicSyncTimer.current = window.setTimeout(() => {
+      publicSyncTimer.current = null;
+      void syncPublicPlaylistNow(playlistId).then((saved) => {
+        if (publicSyncRequest.current !== request) return;
+        setPublicOrderState(saved ? 'saved' : 'error');
+        if (!saved) toast('The order is in your current library view, but the public link could not be updated. Retry the shared save.');
+      }).catch(() => {
+        if (publicSyncRequest.current !== request) return;
+        setPublicOrderState('error');
+        toast('The order is in your current library view, but the public link could not be updated. Retry the shared save.');
+      });
+    }, 300);
+  }, []);
+
+  useEffect(() => {
+    setPublicOrderState('idle');
+    publicSyncRequest.current += 1;
+    if (publicSyncTimer.current) {
+      window.clearTimeout(publicSyncTimer.current);
+      publicSyncTimer.current = null;
+    }
+    return () => {
+      publicSyncRequest.current += 1;
+      if (publicSyncTimer.current) window.clearTimeout(publicSyncTimer.current);
+      publicSyncTimer.current = null;
+    };
+  }, [id]);
+
+  /** A tap, keypress or drag release writes one complete explicit order. */
   const move = useCallback(
     (from: number, to: number) => {
       if (!playlist) return;
       const length = playlist.tracks.length;
       if (to < 0 || to >= length || from === to) return;
-      const moved = playlist.tracks[from];
-      if (!moveTrackInLocalPlaylist(playlist.id, from, to)) return;
+      const next = [...playlist.tracks];
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, moved);
+      if (!setLocalPlaylistOrder(playlist.id, next.map((t) => t.id))) {
+        toast('Could not save the playlist order. Try again.');
+        return;
+      }
       setAnnouncement(`Moved ${moved?.title ?? 'the track'} to position ${to + 1} of ${length}.`);
+      if (playlist.visibility === 'public') queuePublicOrderSync(playlist.id);
     },
-    [playlist],
+    [playlist, queuePublicOrderSync],
   );
 
   const toggleReorder = useCallback(() => setReordering((on) => !on), []);
@@ -90,8 +146,10 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
   useEffect(() => {
     if (reordering) return;
     dragRef.current = null;
+    draftRef.current = null;
     setDragFrom(null);
     setDragOver(null);
+    setDraft(null);
     document.body.classList.remove('is-reordering');
   }, [reordering]);
 
@@ -101,6 +159,8 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       dragRef.current = null;
+      draftRef.current = null;
+      setDraft(null);
       setDragFrom(null);
       setDragOver(null);
       document.body.classList.remove('is-reordering');
@@ -110,31 +170,109 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [reordering]);
 
-  // dragging: pointer events work for mouse, pen and touch
+  /** Stop an auto-scroll started by a drag. */
+  const stopAutoScroll = useCallback(() => {
+    if (autoScroll.current) {
+      cancelAnimationFrame(autoScroll.current.raf);
+      autoScroll.current = null;
+    }
+  }, []);
+
+  /**
+   * Dragging: the order under the pointer is the order on screen.
+   *
+   * Three things make this feel like dragging rather than "pressing a handle":
+   *
+   *  - the list re-orders live as the pointer passes each row, so the song you
+   *    picked is under your finger the whole way down (it used to stay put and
+   *    only move when you let go, which is why it read as broken);
+   *  - the page follows the drag when you reach the top or bottom edge, so a
+   *    long playlist can be reordered in one gesture;
+   *  - nothing is written to storage until you let go — one save, and the list
+   *    cannot re-render underneath you from its own update.
+   *
+   * Arrow keys still move a row, and Escape still aborts.
+   */
   useEffect(() => {
     if (dragFrom === null) return;
+    const EDGE = 90; // px from the edge where scrolling starts
+    const SPEED = 14; // px per frame at the very edge
+
     const onMove = (e: PointerEvent) => {
-      const el = typeof document.elementFromPoint === 'function' ? document.elementFromPoint(e.clientX, e.clientY) : null;
+      // 1. follow the page: a drag that reaches an edge pulls it along
+      const y = e.clientY;
+      const fromTop = y;
+      const fromBottom = window.innerHeight - y;
+      const dy = fromTop < EDGE ? -SPEED * (1 - fromTop / EDGE) : fromBottom < EDGE ? SPEED * (1 - fromBottom / EDGE) : 0;
+      if (dy !== 0 && !autoScroll.current) {
+        const step = () => {
+          window.scrollBy(0, autoScroll.current?.dy ?? 0);
+          autoScroll.current!.raf = requestAnimationFrame(step);
+        };
+        autoScroll.current = { raf: requestAnimationFrame(step), dy };
+      } else if (autoScroll.current) {
+        autoScroll.current.dy = dy;
+        if (dy === 0) stopAutoScroll();
+      }
+
+      // 2. follow the rows: put the dragged track where the pointer is now
+      const el = typeof document.elementFromPoint === 'function' ? document.elementFromPoint(e.clientX, y) : null;
       const row = el instanceof Element ? (el.closest('[data-reorder-index]') as HTMLElement | null) : null;
       const parsed = row?.dataset.reorderIndex !== undefined ? Number(row.dataset.reorderIndex) : NaN;
-      const over = Number.isInteger(parsed) ? parsed : null;
-      if (dragRef.current) dragRef.current.over = over;
-      setDragOver((prev) => (prev === over ? prev : over));
+      if (!Number.isInteger(parsed)) return;
+      const to = parsed;
+      const state = dragRef.current;
+      if (!state || to === state.to) return;
+      const base = draftRef.current ?? (playlist ? playlist.tracks : null);
+      if (!base) return;
+      // the dragged track is identified by id, not by index: after the first
+      // swap its index is the row it just landed on
+      const at = base.findIndex((t) => t.id === state.id);
+      if (at < 0 || at === to) return;
+      const next = [...base];
+      const [moved] = next.splice(at, 1);
+      next.splice(to, 0, moved);
+      draftRef.current = next;
+      setDraft(next);
+      state.from = to;
+      state.to = to;
+      setDragOver((prev) => (prev === to ? prev : to));
+      setDragFrom(to);
     };
+
     const finish = () => {
       const state = dragRef.current;
+      const finalDraft = draftRef.current;
       dragRef.current = null;
+      draftRef.current = null;
       setDragFrom(null);
       setDragOver(null);
+      stopAutoScroll();
       document.body.classList.remove('is-reordering');
-      if (state && state.over !== null && state.over !== state.from) move(state.from, state.over);
+      setDraft(null);
+      if (!finalDraft || !playlist || !state) return;
+      const changed = finalDraft.some((t, i) => t.id !== playlist.tracks[i]?.id);
+      if (!changed) return;
+      if (!setLocalPlaylistOrder(playlist.id, finalDraft.map((t) => t.id))) {
+        toast('Could not save the playlist order. Try again.');
+        return;
+      }
+      const at = finalDraft.findIndex((t) => t.id === state.id);
+      const moved = finalDraft[at];
+      setAnnouncement(`Moved ${moved?.title ?? 'the track'} to position ${at + 1} of ${finalDraft.length}.`);
+      if (playlist.visibility === 'public') queuePublicOrderSync(playlist.id);
     };
+
     const cancel = () => {
       dragRef.current = null;
+      draftRef.current = null;
       setDragFrom(null);
       setDragOver(null);
+      stopAutoScroll();
       document.body.classList.remove('is-reordering');
+      setDraft(null);
     };
+
     window.addEventListener('pointermove', onMove, { passive: true });
     window.addEventListener('pointerup', finish);
     window.addEventListener('pointercancel', cancel);
@@ -142,9 +280,10 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', finish);
       window.removeEventListener('pointercancel', cancel);
+      stopAutoScroll();
       document.body.classList.remove('is-reordering');
     };
-  }, [dragFrom, move]);
+  }, [dragFrom, playlist, queuePublicOrderSync, stopAutoScroll]);
 
   const startDrag = (index: number) => (e: ReactPointerEvent<HTMLButtonElement>) => {
     if (!reordering) return;
@@ -162,7 +301,12 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
     } catch {
       /* capture is best-effort */
     }
-    dragRef.current = { from: index, over: null };
+    const dragged = playlist?.tracks[index];
+    if (!dragged) return;
+    dragRef.current = { id: dragged.id, from: index, to: index };
+    const initial = playlist ? [...playlist.tracks] : null;
+    draftRef.current = initial;
+    setDraft(initial);
     setDragFrom(index);
     setDragOver(null);
     document.body.classList.add('is-reordering');
@@ -182,10 +326,36 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
     move(index, target);
   };
 
-  if (!playlist) return <NotFound />;
+  /**
+   * A playlist can be genuinely missing (deleted, or a slug from another
+   * device). It must never crash the page while the library is still warming
+   * up — that produced the grey screen on `/playlist/<slug>` refreshes. Show a
+   * real message with a way back instead.
+   */
+  if (!playlist) {
+    return (
+      <div className="page container empty-panel">
+        <h2>This playlist isn’t in the current library</h2>
+        <p>
+          {currentUsername()
+            ? 'Private playlists are loaded from your Supabase account.'
+            : 'Guest playlists exist only in memory and disappear when you reload.'}{' '}
+          Nothing here matches <code>{id}</code>.
+        </p>
+        <div className="crash-actions">
+          <a className="btn btn-orange-solid" href="/playlists">Your playlists</a>
+          <a className="btn btn-outline" href="/">Home</a>
+        </div>
+      </div>
+    );
+  }
 
   const first = playlist.tracks[0];
   const art = first ? artwork(first.artwork_url, 't500x500') : null;
+  // a JACo's upload carries its own artwork; without one, show the playlist
+  // name's initials instead of a bare orange square
+  /** initials for the artwork fallback: the playlist's own name */
+  const artTitle = playlist.name;
 
   const commitRename = () => {
     const trimmed = name.trim();
@@ -207,11 +377,11 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
   };
 
   return (
-    <div className="page container playlist-layout">
-      {/* left rail */}
+    <div className="page container playlist-page">
+      <div className="playlist-front">
       <aside className="playlist-side">
         <div className="playlist-art">
-          <Artwork src={art} title={playlist.name} fluid />
+          <Artwork src={art} title={artTitle} fluid />
           <button className="playlist-art-play" onClick={playAll} aria-label={isPlaying ? 'Pause' : 'Play playlist'} disabled={playlist.tracks.length === 0}>
             {isLoading ? (
               <span className="card-play-spinner" aria-hidden="true" />
@@ -251,7 +421,7 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
 
         <div className="playlist-stats">
           {playlist.visibility === 'public' && playlist.slug ? (
-            <span className="public-chip" title={`https://jac-os.pages.dev/${playlist.slug}`}>Public · jac-os.pages.dev/{playlist.slug}</span>
+            <span className="public-chip" title={`https://jac-os.pages.dev/playlist/${playlist.slug}`}>Public</span>
           ) : (
             <span className="local-chip">Local playlist · private</span>
           )}
@@ -261,6 +431,7 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
           <span>{fmtTotalDuration(total)}</span>
         </div>
 
+
         <div className="playlist-cta">
           <button className="btn btn-orange-solid btn-block" onClick={playAll} disabled={playlist.tracks.length === 0}>
             {isLoading ? 'Loading…' : isPlaying ? 'Pause' : 'Play playlist'}
@@ -268,7 +439,7 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
           <button className="btn btn-outline btn-block" onClick={shuffleAll} disabled={playlist.tracks.length === 0}>
             Shuffle play
           </button>
-          <button className="btn btn-outline btn-block" onClick={toggleReorder} disabled={playlist.tracks.length < 2}>
+          <button className="btn btn-outline btn-block" onClick={toggleReorder} disabled={playlist.tracks.length < 2} aria-pressed={reordering}>
             {reordering ? 'Done reordering' : 'Reorder tracks'}
           </button>
           <ForkButton name={playlist.name} tracks={playlist.tracks} />
@@ -276,9 +447,10 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
         <div className="playlist-links">
           {playlist.visibility === 'public' && playlist.slug ? (
             <>
-              <button className="linkish" onClick={() => { void navigator.clipboard?.writeText(`https://jac-os.pages.dev/${playlist.slug}`); toast('Public link copied.'); }}>
+              <button className="linkish" onClick={() => { void navigator.clipboard?.writeText(`https://jac-os.pages.dev/playlist/${playlist.slug}`); toast('Public link copied.'); }}>
                 Copy public link
               </button>
+              <a className="linkish" href={`/playlist/${encodeURIComponent(playlistSlug(playlist))}/raw`}>Raw text</a>
               <button className="linkish" onClick={() => {
                 setMakingPrivate(true);
                 void markPlaylistPrivate(playlist.id).then(() => {
@@ -298,30 +470,61 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
         </div>
       </aside>
 
+      </div>
+
       {/* tracklist */}
       <section className="playlist-main" aria-label="Tracklist">
-        <div className="tracklist-head" aria-hidden="true">
-          <span>{reordering ? '⇅' : '#'}</span>
-          <span />
-          <span>Track</span>
-          <span className="th-wave">Waveform</span>
-          <span>Likes</span>
-          <span>Time</span>
-          <span />
-        </div>
         {reordering && (
-          <p className="reorder-hint" role="note">
-            Drag a track by its handle, or focus the handle and press <kbd>↑</kbd> / <kbd>↓</kbd> (<kbd>Home</kbd> /{' '}
-            <kbd>End</kbd> jump to the ends).
-            {playlist.visibility === 'public' ? ' The public link follows the new order.' : ''}
-          </p>
+          <>
+            <p className="reorder-hint" role="note">
+              <span className="reorder-hint-desktop">
+                Drag a track by its handle, or focus the handle and press <kbd>↑</kbd> / <kbd>↓</kbd> (<kbd>Home</kbd> /{' '}
+                <kbd>End</kbd> jump to the ends).
+              </span>
+              <span className="reorder-hint-mobile">Tap the up or down arrow beside a track to move it one place.</span>
+              {playlist.visibility === 'public' ? ' The public link updates when the save finishes.' : ''}
+            </p>
+            <div className="reorder-mobile-bar">
+              <span>{playlist.visibility === 'public' ? 'Changes save to the shared playlist.' : 'Changes save as you move tracks.'}</span>
+              <button type="button" className="btn btn-outline" onClick={() => setReordering(false)}>Done</button>
+            </div>
+            {playlist.visibility === 'public' && (
+              <div className={`reorder-public-status is-${publicOrderState}`} role="status" aria-live="polite">
+                <span>
+                  {publicOrderState === 'saving' ? 'Updating the shared playlist…' :
+                    publicOrderState === 'saved' ? 'The shared playlist order is up to date.' :
+                      publicOrderState === 'error' ? 'Saved here, but the public link did not update.' :
+                        'The public playlist is updated after each move.'}
+                </span>
+                {publicOrderState === 'error' && (
+                  <button type="button" className="linkish reorder-sync-retry" onClick={() => queuePublicOrderSync(playlist.id)}>
+                    Retry
+                  </button>
+                )}
+              </div>
+            )}
+          </>
         )}
-        {playlist.tracks.map((track, i) => (
+        {!reordering && playlist.visibility === 'public' && publicOrderState !== 'idle' && (
+          <div className={`reorder-public-status is-${publicOrderState}`} role="status" aria-live="polite">
+            <span>
+              {publicOrderState === 'saving' ? 'Updating the shared playlist…' :
+                publicOrderState === 'saved' ? 'The shared playlist order is up to date.' :
+                  'Saved here, but the public link did not update.'}
+            </span>
+            {publicOrderState === 'error' && (
+              <button type="button" className="linkish reorder-sync-retry" onClick={() => queuePublicOrderSync(playlist.id)}>
+                Retry
+              </button>
+            )}
+          </div>
+        )}
+        {(draft ?? playlist.tracks).map((track, i) => (
           <TrackRow
             key={track.id}
             track={track}
             index={i}
-            queueTracks={playlist.tracks}
+            queueTracks={draft ?? playlist.tracks}
             source={sourceInfo as { type: 'local'; id: number; title: string }}
             onRemove={() => {
               removeTrackFromLocalPlaylist(playlist.id, track.id);
@@ -334,6 +537,8 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
                     dropTarget: dragFrom !== null && dragOver === i && dragOver !== dragFrom,
                     onPointerDown: startDrag(i),
                     onKeyDown: onHandleKeyDown(i),
+                    onMoveUp: () => move(i, i - 1),
+                    onMoveDown: () => move(i, i + 1),
                   }
                 : undefined
             }
@@ -347,9 +552,14 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
           </div>
         )}
         {playlist.visibility === 'public' && playlist.slug ? (
-          <p className="list-note">Public at <strong>jac-os.pages.dev/{playlist.slug}</strong> — anyone with the link can listen. Tracks stream from SoundCloud&rsquo;s CDN.</p>
+          <p className="list-note">Public at <strong>/playlist/{playlist.slug}</strong> — anyone with the link can listen. Tracks stream from SoundCloud&rsquo;s CDN.</p>
         ) : (
-          <p className="list-note">Stored only in this browser — nothing is uploaded. Tracks stream from SoundCloud&rsquo;s CDN.</p>
+          <p className="list-note">
+            {currentUsername()
+              ? `Private playlist — saved to @${currentUsername()}'s account.`
+              : 'Private playlist — temporary session data; it disappears when you reload.'}{' '}
+            Make it public to share the playlist and its order with everyone. Tracks stream from SoundCloud&rsquo;s CDN.
+          </p>
         )}
       </section>
       <CreatePlaylistModal open={publishOpen} onClose={() => setPublishOpen(false)} publishOf={playlist} onCreated={() => setTick((t) => t + 1)} />

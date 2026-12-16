@@ -13,7 +13,7 @@ import ForkButton from '../components/ForkButton';
 import ErrorPanel from '../components/ErrorPanel';
 import Artwork from '../components/Artwork';
 import { toast } from '../lib/toast';
-import { ClientIdUnavailableError } from '../lib/soundcloud';
+import { describeFailure } from '../lib/failures';
 
 type LoadState =
   | { status: 'loading' }
@@ -31,15 +31,7 @@ export default function PlaylistPage({ id }: { id: number }) {
       const tracks = (playlist.tracks ?? []).filter((t): t is SCTrack => typeof (t as SCTrack).duration === 'number');
       setState({ status: 'ready', playlist, tracks });
     } catch (err) {
-      setState({
-        status: 'error',
-        message:
-          err instanceof ClientIdUnavailableError
-            ? 'JACos could not detect a SoundCloud client_id automatically. Open Settings and paste one to connect.'
-            : err instanceof Error
-              ? err.message
-              : 'Something went wrong while loading this playlist.',
-      });
+      setState({ status: 'error', message: describeFailure(err, { what: 'playlist' }).message });
     }
   }, [id]);
 
@@ -135,7 +127,7 @@ export default function PlaylistPage({ id }: { id: number }) {
 
         <h1 className="playlist-title">{playlist.title}</h1>
         {owner && (
-          <a className="playlist-owner" href={`#/user/${encodeURIComponent(owner.permalink)}`}>
+          <a className="playlist-owner" href={`/soundcloud/${encodeURIComponent(owner.permalink)}`}>
             <Artwork src={avatar(owner.avatar_url, 't50x50')} title={ownerName} size={20} className="playlist-owner-avatar" />
             {ownerName}
           </a>
@@ -177,11 +169,11 @@ export default function PlaylistPage({ id }: { id: number }) {
           <div className="creator-card">
             <div className="creator-head">Playlist creator</div>
             <div className="creator-row">
-              <a href={`#/user/${encodeURIComponent(owner.permalink)}`} className="creator-avatar-link">
+              <a href={`/soundcloud/${encodeURIComponent(owner.permalink)}`} className="creator-avatar-link">
                 <Artwork src={avatar(owner.avatar_url, 't120x120')} title={ownerName} size={56} className="creator-avatar" />
               </a>
               <div className="creator-meta">
-                <a href={`#/user/${encodeURIComponent(owner.permalink)}`} className="creator-name">{ownerName}</a>
+                <a href={`/soundcloud/${encodeURIComponent(owner.permalink)}`} className="creator-name">{ownerName}</a>
                 <div className="creator-followers">{fmtCount(owner.followers_count)} followers</div>
               </div>
             </div>
@@ -192,14 +184,6 @@ export default function PlaylistPage({ id }: { id: number }) {
 
       {/* ---------- right: tracklist ---------- */}
       <section className="playlist-main" aria-label="Tracklist">
-        <div className="tracklist-head" aria-hidden="true">
-          <span>#</span>
-          <span />
-          <span>Track</span>
-          <span className="th-wave">Waveform</span>
-          <span>Likes</span>
-          <span>Time</span>
-        </div>
         {tracks.map((track, i) => (
           <TrackRow key={`${track.id}-${i}`} track={track} index={i} queueTracks={tracks} source={{ type: 'playlist', id, title: playlist.title }} />
         ))}
