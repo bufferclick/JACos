@@ -2,14 +2,14 @@
 
 **Just Another Copy of Sweden's Soundcloud** — paste a public SoundCloud profile or playlist URL and stream what they publish, straight from SoundCloud's own CDN.
 
-[![version](https://img.shields.io/badge/version-0.9.7-ff5500.svg)](package.json)
+[![version](https://img.shields.io/badge/version-0.9.8-ff5500.svg)](package.json)
 [![license](https://img.shields.io/badge/license-MIT-ff5500.svg)](LICENSE)
 
 Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all audio belongs to its uploaders.
 
 ## Features
 
-- **Get App** — Windows downloads the Rust/Tauri `jacossetup.exe` installer; other devices download a portable HTML bookmark. The Windows shell reuses the system WebView2 engine instead of bundling Electron/Chromium and loads the live JACos site, so it needs an internet connection. The total memory footprint includes WebView2 and the web app, so 10–25 MB cannot be promised.
+- **Get App** — Windows downloads the Rust/Tauri `jacossetup.exe` installer; Chromebooks and supported browsers can install JACo's as a standalone shortcut app, with browser-specific instructions when the install prompt is unavailable. The Windows app bundles its interface locally for fast startup and reuses the system WebView2 engine instead of bundling Electron/Chromium. Music, SoundCloud API calls, and account services still need an internet connection. The total memory footprint includes WebView2 and the web app, so 10–25 MB cannot be promised.
 - **Basically SoundCloud, open source** — search the entire catalog, paste a profile (`soundcloud.com/bfrend`), a playlist (`soundcloud.com/bfrend/sets/mix`), a full URL, or a bare `@handle`. Link-style URLs work on the hosted site too (`jac-os.pages.dev/bfrend`). Plain-word searches always open results — never someone's profile.
 - **Search like SoundCloud** — the top search box finds **tracks**, **playlists** and **people** across all of SoundCloud, with SoundCloud-style result sections and pagination.
 - **Likes & playlists — private or public** — like any track and it lands in **Likes**; create local playlists with the ＋ button on any row or in the player. **Reorder any playlist** with one-tap up/down controls on phones, or drag/keyboard controls on desktop. Private playlists stay private; signed-in libraries sync only to your account. Make a playlist **public** for a shareable link (`jac-os.pages.dev/<your-slug>`) that anyone can open — no account needed; edits, including the track order, update that shared snapshot, and it can be made private again any time.
@@ -30,7 +30,7 @@ Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all
 - **Downloads what it can** — when a format won't stream in `<audio>`, JACos downloads it through the API instead (progressive files directly, HLS by fetching the playlist plus every segment and joining them), verifies the result, and stores it in Cache Storage. Replays never touch the network.
 - **Tracklist parity** — plays, duration, likes and waveform-style seeks, just like the real thing. Because it is a copy of the real thing.
 
-> Note on playback: audio comes straight from SoundCloud's CDN — `<audio>` for progressive MP3s, hls.js (or every HLS preset, one after another) for HLS — and the winning copy is cached in your browser (`Cache Storage`, opt-out in Settings). Nothing is kept on JACo's servers. Tracks that are region-locked or uploader-disabled on SoundCloud can't play here either; everything else gets as many attempts as SoundCloud offers formats.
+> Note on playback: audio comes straight from SoundCloud's CDN — `<audio>` for progressive MP3s, hls.js (or every HLS preset, one after another) for HLS — and the winning copy is cached in your browser (`Cache Storage`, opt-out in Settings). JACo's does not store audio files; signed-in account metadata and public playlist snapshots are stored in Supabase. Tracks that are region-locked or uploader-disabled on SoundCloud can't play here either; everything else gets as many attempts as SoundCloud offers formats.
 
 ## How it works
 
@@ -46,13 +46,13 @@ Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all
   soundcloud CDN
 ```
 
-- The SPA is a static Vite + React build. Audio goes straight from SoundCloud's CDN to the browser; JACo's stores nothing server-side, ever.
-- Public playlists are the one place JACo's keeps data: a Supabase table of slug → track-ID snapshots, written anonymously (insert-only for everyone; updates/deletes require the creator's per-playlist editor key). No accounts, no analytics.
+- The SPA is a static Vite + React build. Audio goes straight from SoundCloud's CDN to the browser; signed-in profile and library metadata are stored in Supabase, but audio files are never uploaded.
+- Public playlist snapshots live in a Supabase table of slug → track-ID data, written anonymously (insert-only for everyone; updates/deletes require the creator's per-playlist editor key). Signed-in account metadata is stored in a per-user library row and accessed through authenticated RPCs. Audio files are never uploaded to JACo's.
 - `functions/api/sc` is a generic, server-side bridge to `https://api-v2.soundcloud.com`. It scrapes the same `client_id` the web player uses (or `SOUNDCLOUD_CLIENT_ID` if set), caches it in memory, retries once on 401, and negative-caches upstream failures briefly.
 - Stream URLs are short-lived, signed CDN URLs. The browser tries each one in order (`src/lib/mediaSources.ts`) and moves on the moment one fails to produce audio — a dead preset costs a few seconds, not the track.
 - The source that worked is remembered per track and globally (`source_pref` / `source_stats` in localStorage), so the next attempt starts with it. Global winners reorder the chain for everything else too.
 - After playback starts, the winner is downloaded in the background (HLS playlists are resolved and their segments joined) and stored in the browser's Cache Storage. The cache is checked before any network call, so cached tracks start instantly and survive CDN outages. Ceiling: 300 MB / 400 tracks, oldest evicted first; turn it off or clear it in Settings → Playback & cache.
-- Nothing is written on the server. Audio lives in the browser cache only, and only when caching is on.
+- Audio is never written to the server. A cached copy lives in the browser's Cache Storage only when caching is on.
 
 ## Develop
 
@@ -92,7 +92,7 @@ Real paths, no `#`:
 | `/library`, `/likes`, `/recent`, `/playlists` | Your library |
 | **`/<username>`** | A JACo's profile — always a profile, never a redirect |
 | `/<username>/most-played` | Every track you've played, with its play count |
-| **`/playlist/<slug>`** | A playlist: yours if it's on this device, otherwise the shared one |
+| **`/playlist/<slug>`** | A private playlist from your signed-in account or current guest session, otherwise a shared playlist |
 | `/playlist/<slug>/raw` | That playlist as plain text you can copy and paste back |
 | `/playlist/<soundcloud-id>` | A SoundCloud playlist |
 | `/soundcloud/<artist>`, `/soundcloud/<artist>/<track>` | SoundCloud content |
@@ -102,7 +102,7 @@ Real paths, no `#`:
 
 ## Accounts
 
-`supabase/accounts.sql` creates `jacos_profiles` / `jacos_libraries` plus the RPCs behind `/<username>` (top-4 most-played grid, counters, library sync). Sign-up is username + 6-character password; Supabase Auth sees `<username>@users.jacos.local`, so **email autoconfirm must stay on** for sign-ups to work without a mail server.
+`supabase/accounts.sql` is the full schema for `jacos_profiles` / `jacos_libraries` and the RPCs behind `/<username>` (top-four most-played grid, counters and library sync). Existing deployments should apply the ordered files in `supabase/migrations/`; the current account-library migrations are `20261216192235_server_authoritative_account_library.sql` and `20261216192533_account_library_count_import.sql`. Sign-up is username + 6-character password; Supabase Auth sees `<username>@users.jacos.local`, so **email autoconfirm must stay on** for sign-ups to work without a mail server.
 
 ## Settings
 
@@ -115,6 +115,17 @@ Settings, **About**: version and build timestamp of the running build, GitHub li
 The version in the footer comes from `package.json` at build time (see `src/lib/buildInfo.ts`) — if the live site shows an older number, the deploy is stale, not the code.
 
 ## Changelog
+
+### 0.9.8
+
+**Your account is the library; the browser is only a temporary view.**
+
+- Likes, private playlists, recently played tracks and play counts are no longer written to browser storage. Signed-in changes are saved to that account in Supabase; guest changes exist in memory only and disappear on reload.
+- Signing in is the explicit point where guest-session library data can be merged. Switching accounts clears the previous account’s in-memory library first, so one account’s private library cannot be copied into another.
+- Old browser library keys and per-account snapshots are purged. A matching legacy account library can be migrated to its account; an unowned guest library is never silently uploaded.
+- Preferences and cached audio remain device-local. Failed account writes are shown as unsaved and retried only while the page stays open; no browser copy is presented as saved.
+- Ordinary library saves cannot import stale browser play counts or resurrect forgotten/cleared counts. Play-count changes use account RPCs; an explicit guest/legacy merge is the only import path.
+- Version 0.9.8.
 
 ### 0.9.7
 
@@ -372,7 +383,7 @@ The version in the footer comes from `package.json` at build time (see `src/lib/
 
 **New accounts are actually new, the UI reads like SoundCloud, and the counter is alive.**
 
-- **Fixed: a new account inherited the last one's likes and playlists.** Every account shared one browser library, so signing up cloned whatever was on the device. Each account now has its **own library namespace**: signing up starts empty, the anonymous library is parked and returns when you sign out, and the only way data moves between them is the explicit **merge** choice. Switching accounts switches libraries too.
+- **Fixed: a new account inherited the last one's likes and playlists.** Signed-in library data now lives in the account's Supabase row; the browser holds only a temporary in-memory view, not a persistent library copy. Signing up can explicitly merge this session's guest library or start empty. Signing in hydrates likes, playlists, recent history and full per-track play counts from the account; switching accounts reloads the selected account's library.
 - **Fixed: grey page after a refresh mid-song.** Two causes: the router could throw on an odd path (it can't now — any malformed URL falls back to Home), and the song-restore step could throw during boot (it can't now). The whole audio element tap for the visualiser is also created **once per page**, never torn down — that was the remaining way a refresh could kill both the picture and the sound.
 - **Track rows now look like SoundCloud**: 112px artwork on the left, a round play button, artist + "1 year ago" + genre above the title, a full-width waveform with the duration tucked at its end, and the badge row underneath — ♥ likes, reposts, add, ⋯, then plays and comments on the right. The old #/Waveform/Time table header is gone.
 - **The player bar was cramped and the title sat too high**: taller bar (84px), vertically centred metadata, and the resume line now reads plainly — **"Resume at 0:37"** with a Continue button.
@@ -433,8 +444,8 @@ The version in the footer comes from `package.json` at build time (see `src/lib/
 - **Fixed: "No working source … tried 2 of 2", then it plays after a refresh.** The failure retry carried its `skip` set forward, so it skipped every source it had just tried and gave up without trying anything; a reload started clean, which is why refresh "fixed" it. The retry now forgets that track's source memory, rebuilds the chain from freshly signed URLs, and gives each source a longer window (22 s) because a cold CDN is slow exactly once.
 - **Fixed: "The server bridge is not deployed here", once, then fine.** Two causes: a **404 JSON** answer (SoundCloud saying one track in a playlist is deleted) was treated as "no bridge" and poisoned the session, and any HTML/empty answer was believed instantly. Now only a real route 404 counts as missing, HTML is confirmed with a `?probe=1` before it is believed, and a deleted track is retried individually so the rest of the playlist still loads.
 - **No more `#` in URLs.** The router moved from hash routes to real paths (`/likes`, `/recent`, `/username`), with `pushState`, a link interceptor, back/forward support, and a one-time silent migration of old `#/…` links. Links no longer glitch, and a profile is a shareable `/username`.
-- **Accounts.** Anyone can create a profile with just a username (no spaces; `._-?!` allowed) and a 6-character password. It lives at `/<username>`, public by default, showing likes, playlists and — as the artwork — your **top four most-played tracks** (a half grid with two, etc.), plus a play counter that goes up every time a track finishes. Signing up asks **"Merge current data with new account?"**; merging only ever adds to what is already in the browser.
-- **Library sync**: likes, playlists and history mirror to the account (debounced) so they follow you between devices. Cached *audio* stays device-local by design — sync is metadata, not re-hosted music.
+- **Accounts.** Anyone can create a profile with just a username (no spaces; `._-?!` allowed) and a 6-character password. It lives at `/<username>`, public by default, showing likes, playlists and — as the artwork — your **top four most-played tracks** (a half grid with two, etc.), plus a play counter. Signed-in likes, playlists, recent history and full per-track play counts are stored in the account database. The browser holds only a temporary in-memory view; it does not persist library data locally. Signing up asks **"Merge current data with new account?"** so guest-session data is imported only when explicitly chosen.
+- **Library sync**: likes, playlists and recent history are written to the signed-in account; per-track plays update the account's counters directly. The browser keeps only an in-memory view while open. Unsaved offline changes are not written to disk and disappear when the session ends. Cached *audio* stays device-local by design — sync is metadata, not re-hosted music.
 - **Fixed: Library → Recently played → "See all" opened `/likes`.** It opens the new **`/recent`** page; the Recently played tiles on Home and the Library strip now open that page too instead of jumping straight into playback.
 - **Playlist icons**: every playlist can carry a glyph (♪ ♥ 🔥 ☾ ★ ⚡ …) shown when it has no artwork, from the playlist page.
 - **Offline play**: cache ceiling raised to **5 GB**, and **Save to Offline Play** in every track's … menu pins a track so eviction never removes it (it still works with the automatic cache switched off). **Download JACo's as an app** is in the main menu / Library header / Settings, backed by a service worker + manifest so the installed app opens with no network.

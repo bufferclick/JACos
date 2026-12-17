@@ -31,6 +31,8 @@ export type Route =
   | { name: 'localplaylist'; id: string }
   /** an old /playlist/<x> link: try the local playlist, then the public one */
   | { name: 'anyplaylist'; id: string }
+  /** a JACos account playlist: /playlist/@owner/<playlist-id> */
+  | { name: 'profileplaylist'; username: string; id: string }
   | { name: 'publicplaylist'; slug: string }
   | { name: 'account'; username: string; preview?: boolean }
   /** a single track page: /<user>/<track> */
@@ -119,6 +121,11 @@ export function parsePath(pathname: string): Route {
   // SoundCloud playlists: /playlist/<soundcloud id>
   // JACos playlists:     /playlist/<local id>   (ids that aren't numbers are local)
   if (lower === 'playlist' && rest[0]) {
+    // Account playlists are scoped by owner so anyone can open them without
+    // confusing them with a same-named local or published playlist.
+    if (rest.length === 2 && rest[0].startsWith('@') && rest[0].length > 1) {
+      return { name: 'profileplaylist', username: rest[0].slice(1).toLowerCase(), id: rest[1] };
+    }
     const id = rest[0];
     // /playlist/<slug>/raw — the copyable snapshot of a JACos playlist
     if (rest[1] === 'raw') return { name: 'playlistraw', slug: id.toLowerCase() };

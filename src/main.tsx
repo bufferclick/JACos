@@ -1,5 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { isTauri } from '@tauri-apps/api/core';
 import '@fontsource-variable/inter';
 import './styles.css';
 import App from './App';
@@ -10,6 +11,7 @@ import { applyTheme, getThemePref, holdCachedPaint, paintStoredProfileTheme, pai
 import { installLinkInterceptor, installPointerFocusGuard } from './lib/router';
 import { registerServiceWorker } from './lib/pwa';
 import { startUpdateWatch } from './lib/updateWatch';
+import { startDesktopUpdater } from './lib/desktopUpdater';
 import { initAccount } from './lib/account';
 import { loadStoredSession } from './lib/supabase';
 
@@ -94,9 +96,11 @@ watchSystemTheme();
 
 installLinkInterceptor();
 installPointerFocusGuard();
-registerServiceWorker();
-// never leave a tab on an old bundle: /version.json decides
-startUpdateWatch();
+if (!isTauri()) {
+  registerServiceWorker();
+  // Never leave a browser tab on an old bundle: /version.json decides.
+  startUpdateWatch();
+}
 /*
  * Who the tint belongs to is decided by the App, not here: `loadMine()` releases
  * the hold when nobody is signed in (the cache is then a stranger's colour) and
@@ -114,7 +118,7 @@ function bootFailed(err: unknown): void {
   container!.innerHTML = `
     <div style="max-width:560px;margin:18vh auto;padding:0 24px;font-family:Inter,system-ui,sans-serif;color:#e8e8e8">
       <h1 style="font-size:22px;margin:0 0 10px">JACo&rsquo;s could not start</h1>
-      <p style="color:#a9a9a9;line-height:1.6;font-size:14px">This is usually a stale cached copy after an update. One reload fixes it — your likes and playlists are stored separately and are safe.</p>
+      <p style="color:#a9a9a9;line-height:1.6;font-size:14px">This is usually a stale cached copy after an update. One reload fixes it — signed-in library data is stored in your Supabase account.</p>
       <button onclick="location.reload()" style="margin-top:14px;padding:10px 18px;border:0;border-radius:999px;background:#f50;color:#fff;font-weight:700;font-size:14px;cursor:pointer">Reload</button>
       <p style="margin-top:10px;color:#6f6f6f;font-size:12px">Still stuck? Open Settings → Reset connection, or clear this site&rsquo;s data.</p>
     </div>`;
@@ -126,9 +130,13 @@ try {
       <App />
     </StrictMode>,
   );
-  // two frames: one for React's commit, one for the browser to style it, so the
-  // first thing painted is already the finished theme
-  requestAnimationFrame(() => requestAnimationFrame(revealApp));
+  // Two frames: one for React's commit, one for the browser to style it, so
+  // the first thing painted is already the finished theme. Desktop updates
+  // start only after that first visible frame.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    revealApp();
+    startDesktopUpdater();
+  }));
 } catch (err) {
   bootFailed(err);
   revealApp();

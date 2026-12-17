@@ -9212,9 +9212,11 @@ body.is-reordering * { cursor: grabbing !important; }
   border-radius: var(--radius);
   background: var(--orange);
   color: var(--on-accent);
+  font-family: inherit;
   font-size: 12.5px;
   font-weight: 750;
   line-height: 1;
+  cursor: pointer;
   text-decoration: none;
   white-space: nowrap;
   box-shadow: 0 1px 2px rgba(0, 0, 0, .12);
@@ -9234,3 +9236,35 @@ body.is-reordering * { cursor: grabbing !important; }
 .topnav-get-app { display: inline-flex; flex: 0 0 auto; }
 .topnav-get-app .get-app-button { min-height: 34px; padding: 0 11px; font-size: 12px; }
 @media (max-width: 760px) { .topnav-get-app { display: none; } }
+
+/* Small live process-memory readout, present only inside the Tauri desktop app. */
+.runtime-memory {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 9px;
+  border: 1px solid var(--border-soft);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text-secondary);
+  font-size: 10px;
+  line-height: 1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.runtime-memory svg { flex: 0 0 auto; color: var(--orange); }
+.runtime-memory-label {
+  color: var(--text-faint);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.runtime-memory-value { color: var(--text); font-size: 10px; font-weight: 750; }
+.runtime-memory.is-unavailable { border-color: color-mix(in srgb, var(--danger, #d44) 35%, var(--border-soft)); }
+.runtime-memory.is-unavailable .runtime-memory-value { color: var(--danger, #d44); }
+@media (max-width: 760px) {
+  .runtime-memory { min-height: 30px; gap: 5px; padding: 0 7px; }
+}

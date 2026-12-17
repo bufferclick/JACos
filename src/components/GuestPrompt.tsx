@@ -65,7 +65,7 @@ export default function GuestPrompt() {
             Just keep listening
           </button>
         </div>
-        <p className="guest-fine">Nothing is uploaded unless you sign in. Your library stays in this browser.</p>
+        <p className="guest-fine">Guest likes and playlists are temporary for this session. Sign in to save them to your account.</p>
       </div>
     </div>,
     document.body,

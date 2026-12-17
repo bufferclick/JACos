@@ -8,6 +8,7 @@ import TrackRow from '../components/TrackRow';
 import Artwork from '../components/Artwork';
 import { toast } from '../lib/toast';
 import { hashPlaylistId } from '../lib/localLibrary';
+import { publicUrl } from '../lib/urls';
 
 /**
  * `/playlist/<slug>` where the playlist is **not on this device**: a link
@@ -122,7 +123,7 @@ export default function RemotePlaylistPage({ slug }: { slug: string }) {
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(`${window.location.origin}/playlist/${slug}`);
+      await navigator.clipboard.writeText(publicUrl(`/playlist/${encodeURIComponent(slug)}`));
       toast('Link copied.');
     } catch {
       toast('Could not copy to clipboard.');

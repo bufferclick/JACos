@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { getPublicProfile, getPreviewProfile, type RemoteProfile, pullLibrary, updateProfile } from '../lib/supabase';
+import {
+  getPublicProfile,
+  getPreviewProfile,
+  getProfilePlaylists,
+  type ProfilePlaylistSummary,
+  type RemoteProfile,
+  pullLibrary,
+  updateProfile,
+} from '../lib/supabase';
 import { currentUsername, isSignedIn } from '../lib/account';
 import { getPublicPlaylist } from '../lib/publicPlaylists';
 import { getLocalPlaylist } from '../lib/localLibrary';
@@ -12,7 +20,7 @@ import OwnerBadge from '../components/OwnerBadge';
 import { fmtListening } from '../components/Leaderboard';
 import { trackCardHref } from '../lib/jacosSongs';
 import { usePlayer } from '../state/PlayerContext';
-import { playlistSlug, type LocalPlaylist } from '../lib/localLibrary';
+import type { LocalPlaylist } from '../lib/localLibrary';
 import { useUnblockCount } from '../hooks/useUnblockCount';
 import UnblockedSheet from '../components/UnblockedSheet';
 import {
@@ -35,6 +43,7 @@ import {
 import { onLiveChange } from '../lib/live';
 import { applyProfileTheme, isProfileTheme, setThemeOwner } from '../lib/theme';
 import { fmtDuration } from '../lib/format';
+import { publicUrl } from '../lib/urls';
 
 /**
  * `/username` — someone's JACo's profile.
@@ -52,6 +61,11 @@ export default function AccountPage({ username, preview = false }: { username: s
   const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading');
   const [profile, setProfile] = useState<RemoteProfile | null>(null);
   const [library, setLibrary] = useState<{ likes?: SCTrack[]; playlists?: LocalPlaylist[] } | null>(null);
+  const [libraryLoading, setLibraryLoading] = useState(false);
+  const [libraryFailed, setLibraryFailed] = useState(false);
+  const [profilePlaylists, setProfilePlaylists] = useState<ProfilePlaylistSummary[] | null>(null);
+  const [profilePlaylistsLoading, setProfilePlaylistsLoading] = useState(false);
+  const [profilePlaylistsFailed, setProfilePlaylistsFailed] = useState(false);
   const [tab, setTab] = useState<'likes' | 'playlists' | 'songs'>('songs');
   const [songs, setSongs] = useState<JacosSong[]>([]);
   const [hyped, setHyped] = useState(false);
@@ -160,11 +174,29 @@ export default function AccountPage({ username, preview = false }: { username: s
         songs: mine('songs'),
       });
       setState('ready');
-      // Owners get their private library through owner-only RLS. Public visitors
-      // load only a visible Likes/Playlists section through the guarded RPC above.
+      // Owners get their private library through the authenticated pull. A
+      // visitor gets only the playlist rows the profile has chosen to share;
+      // the RPC checks visibility and strips edit keys on the server.
       if (isMe) {
+        setLibraryLoading(true);
         const lib = (await pullLibrary()) as { likes?: SCTrack[]; playlists?: LocalPlaylist[] } | null;
-        if (!cancelled) setLibrary(lib);
+        if (!cancelled) {
+          setLibrary(lib);
+          setLibraryFailed(lib === null);
+          setLibraryLoading(false);
+        }
+      } else if (!p.hide_playlists) {
+        setProfilePlaylistsLoading(true);
+        const rows = await getProfilePlaylists(p.username);
+        if (!cancelled) {
+          setProfilePlaylists(rows);
+          setProfilePlaylistsFailed(rows === null);
+          setProfilePlaylistsLoading(false);
+        }
+      } else {
+        setProfilePlaylists([]);
+        setProfilePlaylistsFailed(false);
+        setProfilePlaylistsLoading(false);
       }
     })();
     return () => {
@@ -333,6 +365,18 @@ export default function AccountPage({ username, preview = false }: { username: s
   const listenSeconds = profile?.listen_seconds ?? 0;
   const plays = profile?.plays ?? 0;
   const title = profile?.display_name?.trim() || profile?.username || username;
+  const profilePlaylistRows: ProfilePlaylistSummary[] | null = isMe
+    ? library?.playlists?.map((playlist) => ({
+        id: playlist.id,
+        name: playlist.name,
+        createdAt: playlist.createdAt,
+        updatedAt: playlist.updatedAt,
+        track_count: playlist.tracks.length,
+        artwork_url: playlist.tracks[0]?.artwork_url ?? null,
+      })) ?? null
+    : profilePlaylists;
+  const playlistRowsLoading = isMe ? libraryLoading : profilePlaylistsLoading;
+  const playlistRowsFailed = isMe ? libraryFailed : profilePlaylistsFailed;
 
   /**
    * Save the profile — automatically.
@@ -602,7 +646,7 @@ export default function AccountPage({ username, preview = false }: { username: s
                     onClick={(event) => { event.preventDefault(); openLibraryTab('playlists'); }}
                     title={`See ${isMe ? 'your' : `${title}’s`} public playlists`}
                   >
-                    {fmtFullCount(profile.playlist_count)}
+                    {fmtFullCount(isMe ? profile.playlist_count : (profilePlaylistRows?.length ?? 0))}
                   </a>
                 )}
               </dd>
@@ -940,7 +984,7 @@ export default function AccountPage({ username, preview = false }: { username: s
               className={`tab${tab === 'playlists' ? ' is-active' : ''}`}
               onClick={() => openLibraryTab('playlists')}
             >
-              Playlists <span className="tab-count">{isMe ? library?.playlists?.length ?? profile.playlist_count : profile.playlist_count}</span>
+              Playlists <span className="tab-count">{isMe ? library?.playlists?.length ?? profile.playlist_count : profilePlaylistRows?.length ?? profile.playlist_count}</span>
             </button>
           )}
         </div>
@@ -1001,38 +1045,44 @@ export default function AccountPage({ username, preview = false }: { username: s
 
         {tab === 'playlists' && !profile.hide_playlists && (
           <div id="playlists" role="tabpanel">
-            {isMe ? (
-              (library?.playlists?.length ?? 0) > 0 ? (
-                <ul className="lib-list">
-                  {library!.playlists!.map((p) => (
-                    <li key={p.id}>
-                      <a className="lib-item" href={`/playlist/${encodeURIComponent(playlistSlug(p))}`}>
-                        <span className="lib-item-art">
-                          {artwork(p.tracks[0]?.artwork_url, 't200x200') ? (
-                            <img src={artwork(p.tracks[0]?.artwork_url, 't200x200') ?? ''} alt="" loading="lazy" />
-                          ) : (
-                            <span className="lib-item-fallback" aria-hidden="true">{p.name.slice(0, 1).toUpperCase()}</span>
-                          )}
-                        </span>
-                        <span className="lib-item-meta">
-                          <span className="lib-item-title">{p.name}</span>
-                          <span className="lib-item-sub">Playlist · {p.tracks.length} track{p.tracks.length === 1 ? '' : 's'}</span>
-                        </span>
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <div className="empty-panel">
-                  <h2>No playlists yet</h2>
-                  <p>Make one from any track with the ＋ button — it follows you to other devices.</p>
-                </div>
-              )
+            {playlistRowsLoading ? (
+              <div className="empty-panel" aria-busy="true"><h2>Loading playlists…</h2></div>
+            ) : playlistRowsFailed || profilePlaylistRows === null ? (
+              <div className="empty-panel">
+                <h2>Couldn’t load playlists</h2>
+                <p>Try again in a moment.</p>
+                <button className="btn btn-outline btn-sm" onClick={() => setLiveTick((tick) => tick + 1)}>Retry</button>
+              </div>
+            ) : profilePlaylistRows.length > 0 ? (
+              <ul className="lib-list">
+                {profilePlaylistRows.map((playlist) => (
+                  <li key={playlist.id}>
+                    <a
+                      className="lib-item"
+                      href={`/playlist/@${encodeURIComponent(profile.username)}/${encodeURIComponent(playlist.id)}`}
+                    >
+                      <span className="lib-item-art">
+                        {artwork(playlist.artwork_url, 't200x200') ? (
+                          <img src={artwork(playlist.artwork_url, 't200x200') ?? ''} alt="" loading="lazy" />
+                        ) : (
+                          <span className="lib-item-fallback" aria-hidden="true">{playlist.name.slice(0, 1).toUpperCase()}</span>
+                        )}
+                      </span>
+                      <span className="lib-item-meta">
+                        <span className="lib-item-title">{playlist.name}</span>
+                        <span className="lib-item-sub">Playlist · {playlist.track_count} track{playlist.track_count === 1 ? '' : 's'}</span>
+                      </span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
             ) : (
               <div className="empty-panel">
-                <h2>Playlists</h2>
+                <h2>{isMe ? 'No playlists yet' : 'No playlists to show'}</h2>
                 <p>
-                  {title} has made {fmtFullCount(profile.playlist_count)} playlist{profile.playlist_count === 1 ? '' : 's'}. The full list is only available to the profile owner.
+                  {isMe
+                    ? 'Make one from any track with the ＋ button — it follows you to other devices.'
+                    : `${title} has not made any playlists yet.`}
                 </p>
               </div>
             )}
@@ -1213,7 +1263,7 @@ export default function AccountPage({ username, preview = false }: { username: s
 
   async function copyLink(): Promise<void> {
     try {
-      await navigator.clipboard.writeText(`${window.location.origin}/${profile?.username}`);
+      await navigator.clipboard.writeText(publicUrl(`/${encodeURIComponent(profile?.username ?? '')}`));
       toast('Profile link copied.');
     } catch {
       toast(`/${profile?.username}`);

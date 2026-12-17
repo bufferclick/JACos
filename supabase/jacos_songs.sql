@@ -1753,37 +1753,47 @@ create or replace function public.jacos_forget_play(p_track_id text)
 returns integer language plpgsql security definer set search_path = public
 as $fn$
 declare
-  v_uid    uuid := auth.uid();
-  v_id     text := trim(p_track_id);
+  v_uid uuid := auth.uid();
+  v_id text := trim(p_track_id);
+  v_payload jsonb;
   v_counts jsonb;
-  v_top    jsonb;
-  v_gone   bigint := 0;
+  v_top jsonb;
+  v_gone bigint := 0;
+  v_total bigint := 0;
 begin
-  if v_uid is null or v_id = '' then return 0; end if;
+  if v_uid is null then raise exception 'not signed in' using errcode = '42501'; end if;
+  if v_id is null or v_id = '' then return 0; end if;
 
+  insert into public.jacos_libraries (user_id, payload)
+  values (v_uid, '{}'::jsonb) on conflict (user_id) do nothing;
+  select payload into v_payload from public.jacos_libraries where user_id = v_uid for update;
   select coalesce(track_plays, '{}'::jsonb), coalesce(top_tracks, '[]'::jsonb)
-    into v_counts, v_top
-    from public.jacos_profiles where user_id = v_uid;
+    into v_counts, v_top from public.jacos_profiles where user_id = v_uid for update;
+  if not found then return 0; end if;
 
-  v_gone := coalesce((v_counts->>v_id)::bigint, 0);
+  v_gone := case when coalesce(v_counts->>v_id, '') ~ '^[0-9]+$' then (v_counts->>v_id)::bigint else 0 end;
   v_counts := v_counts - v_id;
-
   v_top := coalesce((
-    select jsonb_agg(card order by (card->>'plays')::bigint desc, (card->>'id') asc)
-      from jsonb_array_elements(v_top) card
+    select jsonb_agg(card order by (card->>'plays')::bigint desc, card->>'id' asc)
+      from jsonb_array_elements(case when jsonb_typeof(v_top) = 'array' then v_top else '[]'::jsonb end) as cards(card)
      where (card->>'id') is distinct from v_id
   ), '[]'::jsonb);
+  v_payload := jsonb_set(
+    v_payload, '{play_counts}',
+    (case when jsonb_typeof(v_payload->'play_counts') = 'object' then v_payload->'play_counts' else '{}'::jsonb end) - v_id,
+    true
+  );
+  update public.jacos_libraries set payload = v_payload, updated_at = now() where user_id = v_uid;
 
+  select coalesce(sum(value::bigint), 0) into v_total
+    from jsonb_each_text(v_counts) as counts(key, value) where value ~ '^[0-9]+$';
   update public.jacos_profiles
-     set plays = greatest(0, plays - v_gone),
-         track_plays = v_counts,
-         top_tracks = v_top,
-         updated_at = now()
+     set plays = v_total, track_plays = v_counts, top_tracks = v_top, updated_at = now()
    where user_id = v_uid;
-
-  return v_gone::int;
+  return v_gone::integer;
 end;
 $fn$;
+revoke all on function public.jacos_forget_play(text) from public, anon;
 grant execute on function public.jacos_forget_play(text) to authenticated;
 
 create or replace function public.jacos_clear_plays()
@@ -1791,13 +1801,22 @@ returns void language plpgsql security definer set search_path = public
 as $fn$
 declare
   v_uid uuid := auth.uid();
+  v_payload jsonb;
 begin
   if v_uid is null then raise exception 'not signed in' using errcode = '42501'; end if;
+
+  insert into public.jacos_libraries (user_id, payload)
+  values (v_uid, '{}'::jsonb) on conflict (user_id) do nothing;
+  select payload into v_payload from public.jacos_libraries where user_id = v_uid for update;
+  v_payload := jsonb_set(v_payload, '{play_counts}', '{}'::jsonb, true);
+  v_payload := jsonb_set(v_payload, '{recent}', '[]'::jsonb, true);
+  update public.jacos_libraries set payload = v_payload, updated_at = now() where user_id = v_uid;
   update public.jacos_profiles
      set plays = 0, track_plays = '{}'::jsonb, top_tracks = '[]'::jsonb, updated_at = now()
    where user_id = v_uid;
 end;
 $fn$;
+revoke all on function public.jacos_clear_plays() from public, anon;
 grant execute on function public.jacos_clear_plays() to authenticated;
 
 /* --------------------------------------------------------------------------

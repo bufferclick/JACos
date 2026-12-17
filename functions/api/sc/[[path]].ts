@@ -61,6 +61,12 @@ function cacheSet(key: string, entry: Entry): void {
 }
 const jsonHeaders = (extra: Record<string, string> = {}) => ({
   'content-type': 'application/json; charset=utf-8',
+  // The desktop app bundles the UI on tauri://localhost, but this public bridge
+  // remains hosted on Pages. It has no cookies or user secrets, so wildcard CORS
+  // safely lets the Tauri WebView call the same read-only API as the website.
+  'access-control-allow-origin': '*',
+  'access-control-allow-methods': 'GET, OPTIONS',
+  'access-control-allow-headers': 'accept, content-type',
   // Never let a CDN or the browser cache an api-v2 answer: signed stream URLs
   // and client_id rejections both go stale, and a cached 403 is a dead player.
   'cache-control': 'no-store',

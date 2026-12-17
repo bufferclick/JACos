@@ -27,6 +27,21 @@ export interface ReleaseNote {
 
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '0.9.8',
+    month: '2026-12',
+    headline: 'Your account is the library; the browser is only a temporary view',
+    items: [
+      'Likes, private playlists, recently played tracks and play counts are no longer written to browser storage. Signed-in changes go to that account in Supabase; guest changes last only in memory and disappear on reload.',
+      'Signing in is the explicit point where a guest session can be merged into an account. Switching accounts clears the previous account’s in-memory library first, so one person’s private library is never copied into another account.',
+      'Existing browser library keys and per-account snapshots are removed. A matching legacy account library can be migrated to its account; an unowned guest library is never silently uploaded.',
+      'Preferences and cached audio remain device-local. If an account write fails, the change is marked unsaved and retried only while the page stays open; no browser copy is presented as saved.',
+    ],
+    fixes: [
+      'Ordinary library saves can no longer import stale browser play counts or resurrect a count that was forgotten or cleared. Play counts are written by their account RPCs; only an explicit guest/legacy merge can import old counts.',
+      'Recently viewed SoundCloud profiles are now session-only too, rather than sharing the old localStorage key used by track history.',
+    ],
+  },
+  {
     version: '0.9.7',
     month: '2026-12',
     headline: 'Phone playback, clearer profile privacy, and profile links that go where they should',
@@ -74,7 +89,7 @@ export const RELEASES: ReleaseNote[] = [
       'The unblock hunt only lists songs that are still open or claimed. Fulfilled requests used to sit there for a fortnight next to the one real ask.',
       'Only one copy can be in review for a request at a time — the request page says who is on it instead of letting two people race. If that copy is denied, the request opens again by itself.',
       'Accepting an unblock now completes the request and tells everyone who asked, with a link to the song that plays.',
-      'New playlists no longer suggest "Late night drive" as a name.',
+      'The playlist-link example now uses “my playlist.”',
       'A visitor can no longer open the list of people behind your Hypes and Hyped counts; they see the number, you see the list.',
     ],
   },

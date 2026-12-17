@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { forgetPlayCount, getMostPlayed, onLocalLibraryChange, totalQualifiedPlays } from '../lib/localLibrary';
+import { forgetPlayCount, getMostPlayed, getPlayCounts, onLocalLibraryChange, replacePlayCounts, totalQualifiedPlays } from '../lib/localLibrary';
 import { toast } from '../lib/toast';
 import { forgetRemotePlay } from '../lib/supabase';
 import { usePlayer } from '../state/PlayerContext';
@@ -8,6 +8,7 @@ import { currentUsername } from '../lib/account';
 import { fmtFullCount } from '../lib/format';
 import TrackRow from '../components/TrackRow';
 import { getMyTrackPlayCards, trackCardHref, type TrackPlayCard } from '../lib/jacosSongs';
+import { getTracksByIds } from '../lib/soundcloud';
 
 /**
  * `/most-played` — every track you have played, ordered by how many times.
@@ -17,10 +18,10 @@ import { getMyTrackPlayCards, trackCardHref, type TrackPlayCard } from '../lib/j
  * history; that is gone. A profile shows the four tracks it plays most and
  * nothing deeper.
  *
- * Why the play counts live in this browser: a play is real listening (three
- * quarters of the track, not a drag of the timeline), and counting it here means it counts
- * without a network round trip. Signed-in accounts mirror their counts to the
- * server, and a private profile keeps them out of everyone else's reach.
+ * Signed-in plays are recorded by the account RPC and the profile counters are
+ * updated on the server in the same transaction. The browser keeps only a
+ * temporary in-memory view for rendering; it never persists play counts locally.
+ * A private profile keeps them out of everyone else's reach.
  */
 export default function MostPlayedPage({ username }: { username?: string }) {
   const [tick, setTick] = useState(0);
@@ -40,14 +41,53 @@ export default function MostPlayedPage({ username }: { username?: string }) {
 
   const rows = useMemo(() => getMostPlayed(), [tick]);
 
+  // Earlier server profiles stored counts for every track but only kept card
+  // metadata for the top four. After account hydration, fill in older
+  // SoundCloud cards by ID so a clean browser can still render the full list.
+  useEffect(() => {
+    if (!isMine || !me) return;
+    const missing = rows
+      .filter(({ track }) => track.id > 0 && (!track.title || track.title === 'Unknown track'))
+      .map(({ track }) => track.id)
+      .slice(0, 120);
+    if (missing.length === 0) return;
+    let alive = true;
+    void getTracksByIds(missing).then((fetched) => {
+      if (!alive || fetched.length === 0) return;
+      const byId = new Map(fetched.map((track) => [String(track.id), track]));
+      const counts = getPlayCounts();
+      let changed = false;
+      for (const [id, entry] of Object.entries(counts)) {
+        const full = byId.get(id);
+        if (!full) continue;
+        const user = full.user
+          ? { ...(entry.track.user ?? full.user), ...full.user }
+          : entry.track.user;
+        counts[id] = {
+          ...entry,
+          track: {
+            ...entry.track,
+            ...full,
+            ...(user ? { user } : {}),
+          },
+        };
+        changed = true;
+      }
+      if (changed) replacePlayCounts(counts);
+    }).catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [isMine, me, rows]);
+
   /*
    * The page each row opens.
    *
-   * The play counts are stored locally; the *cards* (artist permalink, JACo's
-   * slug) are on the account. Rows used to guess a link from the thumbnail, which
-   * is why a JACo's upload opened `/soundcloud/<a number>` — a page that cannot
-   * exist — instead of the upload's real address. The account's own stored cards
-   * are the answer, so they are fetched once and merged in by id.
+   * Full play counts and account-backed card metadata are read from Supabase;
+   * the page keeps only an in-memory view. Rows used to guess a link from the
+   * thumbnail, which is why a JACo's upload opened `/soundcloud/<a number>` — a
+   * page that cannot exist — instead of the upload's real address. The account's
+   * own stored cards are the answer, so they are fetched once and merged by id.
    */
   const [cards, setCards] = useState<Record<string, TrackPlayCard>>({});
   useEffect(() => {
@@ -155,16 +195,23 @@ export default function MostPlayedPage({ username }: { username?: string }) {
                   // ask first: this also drops the count on the public profile
                   if (
                     !window.confirm(
-                      `Remove “${row.track.title}” from Most played?\n\nIts ${row.count} play${row.count === 1 ? '' : 's'} come off your profile too. It comes back if you listen to it again.`,
+                      `Remove “${row.track.title}” from Most played?\n\nIts ${row.count} play${row.count === 1 ? '' : 's'} ${currentUsername() ? 'will be removed from your account' : 'will be removed from this session'}. It comes back if you listen to it again.`,
                     )
                   )
                     return;
-                  forgetPlayCount(row.track.id);
-                  // the profile reads the server's counter, so remove it there
-                  // as well — otherwise the song stays on the page you were
-                  // just looking at, which is what "it was not removed" was
-                  void forgetRemotePlay(row.track.id);
-                  toast('Removed — it comes back if you listen to it again.');
+                  if (currentUsername()) {
+                    void forgetRemotePlay(row.track.id).then((removed) => {
+                      if (removed === null) {
+                        toast('Could not remove these plays from your account. Nothing was saved locally.');
+                        return;
+                      }
+                      forgetPlayCount(row.track.id);
+                      toast('Removed from your account — it comes back if you listen again.');
+                    });
+                  } else {
+                    forgetPlayCount(row.track.id);
+                    toast('Removed for this session — it will not be saved locally.');
+                  }
                 }}
               >
                 <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">

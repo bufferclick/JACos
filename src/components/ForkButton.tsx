@@ -23,7 +23,7 @@ export default function ForkButton({
     }
     const pl = forkLocalPlaylist(name, tracks);
     if (!pl) {
-      toast('Could not fork — local storage is full.');
+      toast('Could not fork — the session playlist limit may have been reached.');
       return;
     }
     toast(`Forked “${name}” — edit away, it’s yours.`, {

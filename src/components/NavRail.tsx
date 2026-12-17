@@ -107,7 +107,7 @@ export default function NavRail() {
           </a>
         </div>
         {playlists.length === 0 ? (
-          <p className="rail-empty">Playlists you make live here — and only in this browser, unless you publish one.</p>
+          <p className="rail-empty">Your private playlists appear here. Guests lose them when they reload; signed-in playlists sync to the account.</p>
         ) : (
           <ul className="rail-playlists">
             {playlists.slice(0, 8).map((p) => {
@@ -175,8 +175,8 @@ export default function NavRail() {
 
       <p className="rail-note">
         {signedIn
-          ? 'Your likes, playlists and plays sync to your account. Cached audio stays on this device.'
-          : 'Your likes and playlists stay in this browser. Sign in to keep them across devices.'}
+          ? 'Your likes, playlists, history and play counts sync to your account. Cached audio stays on this device.'
+          : 'Guest likes, playlists and history are temporary and disappear on reload. Sign in to save them to your account.'}
       </p>
 
       <CreatePlaylistModal

@@ -315,25 +315,39 @@ export async function adoptRefreshToken(refreshToken: string): Promise<boolean> 
 }
 
 /** Refresh unconditionally — for calls that must not use a stale identity. */
-export async function forceRefreshSession(): Promise<boolean> {
-  if (!session) return false;
+export async function forceRefreshSession(expectedUserId?: string): Promise<boolean> {
+  const before = session;
+  if (!before || (expectedUserId && before.user.id !== expectedUserId)) return false;
   try {
-    const data = await authFetch('/token?grant_type=refresh_token', { refresh_token: session.refresh_token });
-    persist(toSession(data));
+    const data = await authFetch('/token?grant_type=refresh_token', { refresh_token: before.refresh_token });
+    // A different account (or a newer refresh) may have replaced this session
+    // while the request was in flight. Never overwrite it with the old token;
+    // a newer token for the same user is already good enough for the retry.
+    if (session !== before) return session?.user.id === before.user.id;
+    const next = toSession(data);
+    if (next.user.id !== before.user.id) return false;
+    persist(next);
     return true;
   } catch {
-    return false;
+    // Another concurrent refresh may have rotated the same account's token
+    // while this request was refused. Let the caller retry with that token.
+    return session !== before && session?.user.id === before.user.id;
   }
 }
 
 export async function refreshSession(): Promise<boolean> {
-  if (!session) return false;
-  if (session.expires_at > Date.now()) return true;
+  const before = session;
+  if (!before) return false;
+  if (before.expires_at > Date.now()) return true;
   try {
-    const data = await authFetch('/token?grant_type=refresh_token', { refresh_token: session.refresh_token });
-    persist(toSession(data));
+    const data = await authFetch('/token?grant_type=refresh_token', { refresh_token: before.refresh_token });
+    if (session !== before) return session?.user.id === before.user.id;
+    const next = toSession(data);
+    if (next.user.id !== before.user.id) return false;
+    persist(next);
     return true;
   } catch (err) {
+    if (session !== before) return session?.user.id === before.user.id;
     /*
      * Only a *refusal* ends a session.
      *
@@ -353,6 +367,30 @@ export async function refreshSession(): Promise<boolean> {
 /* -------------------------------------------------------------------------- */
 /* Profiles + synced library (RPCs; see supabase/accounts.sql)                */
 /* -------------------------------------------------------------------------- */
+
+export interface ProfilePlaylistSummary {
+  id: string;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+  track_count: number;
+  artwork_url: string | null;
+}
+
+export interface ProfilePlaylistTrack {
+  id: number;
+  title: string;
+  duration: number;
+  artwork_url: string | null;
+  permalink_url: string | null;
+  permalink: string | null;
+  username: string;
+  user_permalink: string | null;
+}
+
+export interface ProfilePlaylist extends ProfilePlaylistSummary {
+  tracks: ProfilePlaylistTrack[];
+}
 
 export interface RemoteProfile {
   username: string;
@@ -433,47 +471,6 @@ export interface RemoteProfile {
  * and every other account). The server checks that the caller really is @buffer
  * from the JWT, so this cannot be triggered by anyone else even with the URL.
  */
-/**
- * A local *pending* listening time.
- *
- * Not a second source of truth: seconds are counted here only until the server
- * acknowledges them, so closing a tab mid-flush does not lose the last half
- * minute. It is per account (`jacos:listen_pending:<user>`) and it is *cleared*
- * on every successful flush — which is what stops one browser's number from
- * being every account's number.
- */
-function localListenKey(): string {
-  return `jacos:listen_pending:${session?.user.id ?? 'guest'}`;
-}
-
-export function getLocalListenSeconds(): number {
-  try {
-    return Number(localStorage.getItem(localListenKey()) ?? 0) || 0;
-  } catch {
-    return 0;
-  }
-}
-
-/** Add locally — a flush that never lands must not lose the time. */
-export function addLocalListenSeconds(seconds: number): number {
-  const next = getLocalListenSeconds() + Math.max(0, Math.round(seconds));
-  try {
-    localStorage.setItem(localListenKey(), String(next));
-  } catch {
-    /* private mode */
-  }
-  return next;
-}
-
-/** The server has this many seconds now; forget the local pending ones. */
-export function clearLocalListenSeconds(): void {
-  try {
-    localStorage.removeItem(localListenKey());
-  } catch {
-    /* ignore */
-  }
-}
-
 export async function ownerWipeDatabase(confirm: string): Promise<Record<string, number>> {
   // A wipe is the one call that must not be made with an almost-expired token:
   // the server identifies the owner from the JWT, and a token minted an hour ago
@@ -512,19 +509,21 @@ export async function rpcCall<T = unknown>(name: string, args: Record<string, un
 
 async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
   // `keepalive` is a fetch option, not an RPC argument: it lets a beacon
-  // outlive the page.
+  // outlive the page. Keep the request bound to the identity that started it;
+  // an account switch must never retry old data with the next account's token.
   const { keepalive, ...payload } = args as Record<string, unknown> & { keepalive?: boolean };
+  const requestUserId = session?.user.id ?? null;
   let res = await fetch(`${RPC}/${name}`, {
     method: 'POST',
     headers: jsonHeaders(),
     body: JSON.stringify(payload),
     ...(keepalive ? { keepalive: true } : {}),
   });
-  if (res.status === 401 && session) {
+  if (res.status === 401 && requestUserId && session?.user.id === requestUserId) {
     // expired token: refresh once and repeat, instead of reporting the call as
     // "not allowed" when the caller was allowed all along
-    const ok = await forceRefreshSession().catch(() => false);
-    if (ok) {
+    const ok = await forceRefreshSession(requestUserId).catch(() => false);
+    if (ok && session?.user.id === requestUserId) {
       res = await fetch(`${RPC}/${name}`, {
         method: 'POST',
         headers: jsonHeaders(),
@@ -588,6 +587,30 @@ export async function ensureProfile(username: string): Promise<void> {
 export async function getPublicProfile(username: string): Promise<RemoteProfile | null> {
   try {
     return await rpc<RemoteProfile | null>('jacos_public_profile', { p_username: normalizeUsername(username) });
+  } catch {
+    return null;
+  }
+}
+
+/** Playlist rows visible on a profile; the server enforces profile privacy. */
+export async function getProfilePlaylists(username: string): Promise<ProfilePlaylistSummary[] | null> {
+  try {
+    const rows = await rpc<ProfilePlaylistSummary[] | null>('jacos_profile_playlists', {
+      p_username: normalizeUsername(username),
+    });
+    return Array.isArray(rows) ? rows : [];
+  } catch {
+    return null;
+  }
+}
+
+/** One profile playlist, available only while that profile shares Playlists. */
+export async function getProfilePlaylist(username: string, playlistId: string): Promise<ProfilePlaylist | null> {
+  try {
+    return await rpc<ProfilePlaylist | null>('jacos_profile_playlist', {
+      p_username: normalizeUsername(username),
+      p_playlist_id: playlistId,
+    });
   } catch {
     return null;
   }
@@ -716,17 +739,36 @@ export async function changeUsername(next: string): Promise<{ username: string; 
 export async function pullLibrary(): Promise<Record<string, unknown> | null> {
   try {
     return await rpc<Record<string, unknown>>('jacos_pull_library', {});
-  } catch {
+  } catch (error) {
+    console.error('[jacos] account library read failed', error);
     return null;
   }
 }
 
-/** Push the local library up (called after local changes, debounced). */
+/** Persist the in-memory likes/playlists/history, never browser play counts. */
 export async function pushLibrary(payload: Record<string, unknown>): Promise<boolean> {
+  const accountPayload = {
+    likes: Array.isArray(payload.likes) ? payload.likes : [],
+    playlists: Array.isArray(payload.playlists) ? payload.playlists : [],
+    recent: Array.isArray(payload.recent) ? payload.recent : [],
+    ...(Number.isFinite(payload.savedAt) ? { savedAt: payload.savedAt } : {}),
+  };
   try {
-    await rpc('jacos_push_library', { p_payload: payload });
+    await rpc('jacos_save_library', { p_payload: accountPayload });
     return true;
-  } catch {
+  } catch (error) {
+    console.error('[jacos] account library write failed', error);
+    return false;
+  }
+}
+
+/** Import counts only during an explicit guest-to-account or legacy migration. */
+export async function importPlayCounts(counts: Record<string, unknown>): Promise<boolean> {
+  try {
+    await rpc('jacos_import_play_counts', { p_play_counts: counts });
+    return true;
+  } catch (error) {
+    console.error('[jacos] account play-count import failed', error);
     return false;
   }
 }
@@ -735,7 +777,8 @@ export async function pushLibrary(payload: Record<string, unknown>): Promise<boo
  * Add listened seconds to the account — the number the leaderboard ranks.
  *
  * Called every half minute while audio is actually playing, and once more on
- * pause / tab hide / unload, so time listened is never lost by closing the tab.
+ * pause / tab hide / unload. Failed seconds remain only in the active page's
+ * memory and are retried while it stays open; they are never saved locally.
  * Returns the new total (or null when signed out / offline).
  */
 export async function addListenTime(seconds: number): Promise<number | null> {
@@ -746,8 +789,6 @@ export async function addListenTime(seconds: number): Promise<number | null> {
       p_track_id: null,
       p_track: null,
     });
-    // the server has it now; the local pending figure has done its job
-    clearLocalListenSeconds();
     return total;
   } catch {
     return null;
@@ -763,39 +804,40 @@ export async function recordRemotePlay(track: {
   permalink_url?: string;
   /** a JACo's upload: the card links to /<username>/<jacos_slug> */
   jacos_slug?: string | null;
-}, seconds = 0): Promise<void> {
-  if (!session) return;
+}, seconds = 0): Promise<number | null> {
+  if (!session) return null;
   try {
-    await rpc('jacos_record_play', { p_track: track, p_seconds: Math.round(seconds) });
-  } catch {
-    /* offline / logged out — the local history already has it */
+    const count = await rpc<number>('jacos_record_play', { p_track: track, p_seconds: Math.round(seconds) });
+    return Number.isFinite(count) && count > 0 ? count : null;
+  } catch (error) {
+    // A failed account write is not cached in localStorage or presented as saved.
+    console.error('[jacos] account play write failed', error);
+    return null;
   }
 }
 
 /**
- * Forget a track's plays on the account as well as in this browser.
- *
- * The local count and the server's `track_plays` / `top_tracks` are two halves
- * of the same number — the profile reads the server. Removing a row on Most
- * played only touched the browser, so the song stayed on the profile, which is
- * exactly what "I removed it and it is still there" looks like.
+ * Forget a track's plays from the account. The UI removes it from its
+ * in-memory view only after this RPC confirms the account write.
  */
-export async function forgetRemotePlay(trackId: number | string): Promise<number> {
-  if (!session) return 0;
+export async function forgetRemotePlay(trackId: number | string): Promise<number | null> {
+  if (!session) return null;
   try {
     return await rpc<number>('jacos_forget_play', { p_track_id: String(trackId) });
   } catch {
-    return 0;
+    return null;
   }
 }
 
-/** Wipe the account's play counter (Clear history). */
-export async function clearRemotePlays(): Promise<void> {
-  if (!session) return;
+/** Wipe the account's recent-history and most-played counters. */
+export async function clearRemotePlays(): Promise<boolean> {
+  if (!session) return false;
   try {
     await rpc('jacos_clear_plays', {});
-  } catch {
-    /* offline: the browser is cleared, the server catches up on the next play */
+    return true;
+  } catch (error) {
+    console.error('[jacos] account history clear failed', error);
+    return false;
   }
 }
 

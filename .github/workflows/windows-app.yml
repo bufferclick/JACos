@@ -2,9 +2,8 @@ name: Windows app
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
-    branches: [main]
   release:
     types: [published]
   workflow_dispatch:
@@ -29,7 +28,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
         run: |
-          $version = (Get-Content package.json | ConvertFrom-Json).version
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           if ($env:GITHUB_REF_NAME -ne "v$version") { throw "Tag must be v$version to match package.json." }
 
       - name: Install Rust (MSVC)
@@ -61,4 +60,5 @@ jobs:
         with:
           token: ${{ github.token }}
           files: jacossetup.exe
+          fail_on_unmatched_files: true
           generate_release_notes: true

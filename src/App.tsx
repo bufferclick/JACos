@@ -26,6 +26,7 @@ import PlaylistsPage from './pages/PlaylistsPage';
 import LocalPlaylistPage from './pages/LocalPlaylistPage';
 import PublicPlaylistPage from './pages/PublicPlaylistPage';
 import AnyPlaylistPage from './pages/AnyPlaylistPage';
+import ProfilePlaylistPage from './pages/ProfilePlaylistPage';
 import LibraryPage from './pages/LibraryPage';
 import RecentPage from './pages/RecentPage';
 import MostPlayedPage from './pages/MostPlayedPage';
@@ -238,6 +239,8 @@ function RouteSwitch({ route }: { route: ReturnType<typeof useRoute> }) {
       return <LocalPlaylistPage key={route.id} id={route.id} />;
     case 'anyplaylist':
       return <AnyPlaylistPage key={route.id} slug={route.id} />;
+    case 'profileplaylist':
+      return <ProfilePlaylistPage key={`${route.username}/${route.id}`} username={route.username} id={route.id} />;
     case 'playlistraw':
       return <RawPlaylistPage key={route.slug} slug={route.slug} />;
     case 'publicplaylist':

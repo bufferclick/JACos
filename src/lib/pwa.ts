@@ -14,6 +14,7 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 let installEvent: BeforeInstallPromptEvent | null = null;
+let installedByPrompt = false;
 const listeners = new Set<() => void>();
 
 function emit(): void {
@@ -37,6 +38,11 @@ export function isStandalone(): boolean {
   );
 }
 
+/** True after the browser confirms an install or when this page is the app. */
+export function isAppInstalled(): boolean {
+  return installedByPrompt || isStandalone();
+}
+
 export function isIOS(): boolean {
   return /iPad|iPhone|iPod/.test(navigator.userAgent) && !/CriOS|FxiOS/.test(navigator.userAgent);
 }
@@ -48,6 +54,7 @@ export async function promptInstall(): Promise<boolean> {
     await installEvent.prompt();
     const choice = await installEvent.userChoice;
     installEvent = null;
+    installedByPrompt = choice.outcome === 'accepted';
     emit();
     return choice.outcome === 'accepted';
   } catch {
@@ -68,6 +75,7 @@ export function registerServiceWorker(): void {
   });
   window.addEventListener('appinstalled', () => {
     installEvent = null;
+    installedByPrompt = true;
     emit();
   });
 

@@ -91,7 +91,7 @@ export default function AddToPlaylistButton({
             </div>
             <div className="modal-body">
               <p className="modal-help" style={{ marginTop: 0 }}>
-                Pick an existing playlist or make a new one — private stays on this device, public shares a link.
+                Pick a playlist or make a new one — signed-in private lists save to your account; guest lists last until reload. Public lists share a link.
               </p>
 
               <div className="field-row" style={{ marginBottom: 12 }}>

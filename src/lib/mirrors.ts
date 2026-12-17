@@ -23,6 +23,7 @@
  */
 
 import { getDownloadApi } from './mediaSources';
+import { publicUrl } from './urls';
 import { readString, writeString, removeKey } from './storage';
 import { hydrateTrack, hasStreamFormats, type SCTrack } from './soundcloud';
 
@@ -63,8 +64,8 @@ export const MIRROR_WORKER_PATH = 'infra/mirror-worker';
 export function jacosTrackUrl(track: SCTrack): string {
   const artist = track.user?.permalink || (track.user?.username ? track.user.username.toLowerCase().replace(/[^a-z0-9]+/g, '-') : '');
   const slug = track.permalink || track.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-  if (artist && slug) return `${typeof window !== 'undefined' ? window.location.origin : ''}/${encodeURIComponent(artist)}/${encodeURIComponent(slug)}`;
-  return `${typeof window !== 'undefined' ? window.location.origin : ''}/soundcloud/tracks/${track.id}`;
+  if (artist && slug) return publicUrl(`/${encodeURIComponent(artist)}/${encodeURIComponent(slug)}`);
+  return publicUrl(`/soundcloud/tracks/${track.id}`);
 }
 
 /** The SoundCloud page for a track — used to resolve audio, not to share. */

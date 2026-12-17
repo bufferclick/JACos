@@ -1,20 +1,18 @@
 /**
- * Browser-side source of truth for likes, playlists and listening history.
+ * In-memory working view for likes, playlists and listening history.
  *
- * Private library data stays on-device unless account glue mirrors its metadata
- * to the signed-in user's library. Public playlists also write an editable
- * snapshot so their share links follow changes. Audio files are never uploaded.
- * Tracks are stored as full api-v2 objects so lists render without refetching.
+ * This module never persists account-library data in browser storage. Signed-in
+ * changes are synced to the account library in Supabase; guests may use the same
+ * view for the current session, but it disappears on reload. Public playlist
+ * links still publish their own editable server snapshot. Audio files are never
+ * uploaded. Tracks are kept in memory as api-v2 objects so lists render without
+ * refetching.
  */
 
-import { readJSON, readString, removeKey, writeJSON, writeJSONStrict } from './storage';
+import { readJSON, removeKey, writeJSON, writeJSONStrict } from './storage';
 import { getTrackById, getTracksByIds, resolveUrl, type SCTrack } from './soundcloud';
 import { updatePublicPlaylist, deletePublicPlaylist } from './publicPlaylists';
 
-const PLAYLISTS_KEY = 'local_playlists';
-const LIKES_KEY = 'liked_tracks';
-const RECENT_KEY = 'recent_tracks';
-const LEGACY_LIKES_KEY = 'liked';
 const MAX_PLAYLISTS = 100;
 const MAX_TRACKS_PER_PLAYLIST = 500;
 const MAX_LIKES = 500;
@@ -33,10 +31,32 @@ export interface LocalPlaylist {
   publishedAt?: number;
 }
 
-/** Notify the UI (sidebar etc.) that the local library changed. */
+/**
+ * Account-library data is deliberately ephemeral in the browser. This is only
+ * the render-time working set; `account.ts` hydrates it from Supabase and
+ * pushes mutations back to the signed-in account. Guests lose it on reload.
+ */
+const libraryMemory = {
+  likes: [] as SCTrack[],
+  playlists: [] as LocalPlaylist[],
+  recent: [] as SCTrack[],
+  playCounts: {} as Record<string, PlayCount>,
+};
+
+/** Notify the UI (sidebar etc.) that any device-local view changed. */
 function emitChange(): void {
   try {
     window.dispatchEvent(new CustomEvent('jacos:local-lib'));
+  } catch {
+    /* non-browser (tests) — ignore */
+  }
+}
+
+/** Notify account sync only when likes, playlists or recent history changed. */
+function emitLibraryChange(): void {
+  emitChange();
+  try {
+    window.dispatchEvent(new CustomEvent('jacos:account-library-change'));
   } catch {
     /* non-browser (tests) — ignore */
   }
@@ -47,8 +67,13 @@ export function onLocalLibraryChange(fn: () => void): () => void {
   return () => window.removeEventListener('jacos:local-lib', fn);
 }
 
+export function onAccountLibraryChange(fn: () => void): () => void {
+  window.addEventListener('jacos:account-library-change', fn);
+  return () => window.removeEventListener('jacos:account-library-change', fn);
+}
+
 /**
- * Tracks saved to localStorage are stored without `media` / `track_authorization`:
+ * Tracks sent in account-library payloads omit `media` / `track_authorization`:
  * those are signed CDN URLs that expire within hours, and a stored copy that
  * looks streamable but answers 403 is exactly how "a song that used to work"
  * stops working. The player re-fetches them by id when it needs to play.
@@ -60,18 +85,12 @@ function slimForStorage(track: SCTrack): SCTrack {
   return copy as unknown as SCTrack;
 }
 
-function isQuotaError(err: unknown): boolean {
-  return err instanceof DOMException && (err.name === 'QuotaExceededError' || err.code === 22);
-}
-
 /* ------------------------------- Playlists ------------------------------- */
 
 export function getLocalPlaylists(): LocalPlaylist[] {
-  const list = readJSON<LocalPlaylist[]>(PLAYLISTS_KEY, []);
-  // Sanitising here (not just filtering) means a playlist written by an older
-  // build — no tracks, a numeric name, an icon that no longer exists — can
+  const list = libraryMemory.playlists;
+  // Sanitising here (not just filtering) means malformed account data can
   // never crash a render and leave the app on a grey screen.
-  if (!Array.isArray(list)) return [];
   const cleaned = list
     .filter((p): p is LocalPlaylist => !!p && typeof p === 'object' && typeof p.id === 'string')
     .map((p) => ({
@@ -81,18 +100,20 @@ export function getLocalPlaylists(): LocalPlaylist[] {
       tracks: Array.isArray(p.tracks) ? p.tracks.filter((t) => t && typeof t.id === 'number') : [],
       updatedAt: Number.isFinite(p.updatedAt) ? p.updatedAt : Date.now(),
     }));
-  return ensureSlugs(cleaned);
+  libraryMemory.playlists = ensureSlugs(cleaned);
+  return libraryMemory.playlists;
 }
 
 function savePlaylists(list: LocalPlaylist[]): boolean {
-  try {
-    writeJSONStrict(PLAYLISTS_KEY, list);
-    emitChange();
-    return true;
-  } catch (err) {
-    if (isQuotaError(err)) console.warn('jacos: local playlist storage is full');
-    return false;
-  }
+  libraryMemory.playlists = list;
+  emitLibraryChange();
+  return true;
+}
+
+/** Replace the in-memory playlist view with the account snapshot. */
+export function replaceLocalPlaylists(playlists: LocalPlaylist[]): void {
+  libraryMemory.playlists = Array.isArray(playlists) ? playlists.slice(0, MAX_PLAYLISTS) : [];
+  emitLibraryChange();
 }
 
 function slugify(name: string): string {
@@ -142,13 +163,7 @@ function ensureSlugs(list: LocalPlaylist[]): LocalPlaylist[] {
       changed = true;
     }
   }
-  if (changed) {
-    try {
-      writeJSONStrict(PLAYLISTS_KEY, list);
-    } catch {
-      /* quota — slugs are re-derived next read */
-    }
-  }
+  if (changed) libraryMemory.playlists = list;
   return list;
 }
 
@@ -175,7 +190,7 @@ export function createLocalPlaylist(
   return playlist;
 }
 
-/** Copies a playlist (yours or someone else's) into a private local copy. */
+/** Copies a playlist (yours or someone else's) into a private session playlist. */
 export function forkLocalPlaylist(name: string, tracks: SCTrack[]): LocalPlaylist | null {
   const trimmed = name.trim() || 'Fork';
   return createLocalPlaylist(`Fork of ${trimmed}`.slice(0, 80), { tracks: tracks.map((t) => t) });
@@ -319,10 +334,10 @@ export function addTrackToLocalPlaylist(id: string, track: SCTrack): 'added' | '
  * Set a playlist's order to an explicit list of track ids.
  *
  * Dragging used to be "move index `from` to index `to`, write, re-read", so
- * every pointermove that changed the target rewrote localStorage and re-ran
+ * every pointermove that changed the target rewrote the playlist and re-ran
  * the whole library-change fan-out — the row under your finger jumped while
  * the list was being saved. The drag now keeps its own working copy and this
- * writes the final order once, on release.
+ * updates the final order once, on release.
  */
 export function setLocalPlaylistOrder(id: string, trackIds: number[]): boolean {
   const list = getLocalPlaylists();
@@ -440,99 +455,73 @@ export function localPlaylistDuration(p: LocalPlaylist): number {
 /* ---------------------------- Recently played ---------------------------- */
 
 export function getRecentlyPlayed(): SCTrack[] {
-  const list = readJSON<SCTrack[]>(RECENT_KEY, []);
-  return Array.isArray(list) ? list.filter((t) => t && typeof t.id === 'number') : [];
+  return libraryMemory.recent.filter((t) => t && typeof t.id === 'number');
 }
 
-/** Remember a track as played (newest first, unique, capped). */
+/** Replace the in-memory recent-history view with the account snapshot. */
+export function replaceRecentlyPlayed(tracks: SCTrack[]): void {
+  libraryMemory.recent = Array.isArray(tracks)
+    ? tracks.filter((track) => track && typeof track.id === 'number').slice(0, 100).map(slimForStorage)
+    : [];
+  emitLibraryChange();
+}
+
+/** Remember a track as played in memory; account writes are handled by account.ts. */
 export function recordPlayedTrack(track: SCTrack): void {
   if (!track || typeof track.id !== 'number') return;
   const rest = getRecentlyPlayed().filter((t) => t.id !== track.id);
-  try {
-    writeJSONStrict(RECENT_KEY, [slimForStorage(track), ...rest].slice(0, MAX_RECENT));
-  } catch {
-    /* quota — history is best-effort */
-  }
-  emitChange();
+  libraryMemory.recent = [slimForStorage(track), ...rest].slice(0, MAX_RECENT);
+  emitLibraryChange();
 }
 
-/** Forget one track from the history. It can come back if you play it again. */
+/** Forget one track from the in-memory history. */
 export function removeRecentlyPlayed(trackId: number): void {
-  const rest = getRecentlyPlayed().filter((t) => t.id !== trackId);
-  try {
-    writeJSONStrict(RECENT_KEY, rest);
-  } catch {
-    /* quota — nothing to do, the list is only history */
-  }
-  emitChange();
+  libraryMemory.recent = getRecentlyPlayed().filter((t) => t.id !== trackId);
+  emitLibraryChange();
 }
 
-/** Empty the whole history — the account's own list on this device. */
+/** Empty the in-memory history. */
 export function clearRecentlyPlayed(): void {
-  try {
-    writeJSONStrict(RECENT_KEY, []);
-  } catch {
-    /* ignore */
-  }
-  emitChange();
+  libraryMemory.recent = [];
+  emitLibraryChange();
 }
 
 /* --------------------------------- Likes --------------------------------- */
 
 export function getLikedTracks(): SCTrack[] {
-  const list = readJSON<SCTrack[]>(LIKES_KEY, []);
-  return Array.isArray(list) ? list.filter((t) => t && typeof t.id === 'number') : [];
+  return libraryMemory.likes.filter((track) => track && typeof track.id === 'number');
 }
 
 export function isTrackLiked(trackId: number): boolean {
   return getLikedTracks().some((t) => t.id === trackId);
 }
 
-/** Toggles the like. Returns the new liked state. */
+/** Toggle an in-memory like. Account sync writes it to Supabase after confirmation. */
 export function toggleLikedTrack(track: SCTrack): boolean {
   const list = getLikedTracks();
   const exists = list.some((t) => t.id === track.id);
-  const next = exists ? list.filter((t) => t.id !== track.id) : [slimForStorage(track), ...list].slice(0, MAX_LIKES);
-  try {
-    writeJSONStrict(LIKES_KEY, next);
-  } catch {
-    /* quota — likes silently capped */
-  }
-  emitChange();
+  libraryMemory.likes = exists
+    ? list.filter((t) => t.id !== track.id)
+    : [slimForStorage(track), ...list].slice(0, MAX_LIKES);
+  emitLibraryChange();
   return !exists;
 }
 
 export function replaceLikedTracks(tracks: SCTrack[]): void {
-  try {
-    writeJSONStrict(LIKES_KEY, tracks.slice(0, MAX_LIKES));
-  } catch {
-    /* quota — likes silently capped */
-  }
-  emitChange();
+  libraryMemory.likes = Array.isArray(tracks)
+    ? tracks.filter((track) => track && typeof track.id === 'number').slice(0, MAX_LIKES).map(slimForStorage)
+    : [];
+  emitLibraryChange();
 }
 
-/** One-time migration: legacy 'liked' stored bare ids; hydrate them to full tracks. */
+/** Legacy id-only likes are not read from storage; account hydration is authoritative. */
 export async function migrateLegacyLikes(): Promise<void> {
-  try {
-    const legacy = readJSON<unknown>(LEGACY_LIKES_KEY, []);
-    if (!Array.isArray(legacy)) return;
-    const ids = legacy.filter((v): v is number => typeof v === 'number');
-    if (ids.length > 0) {
-      const fetched = await getTracksByIds(ids);
-      const existing = getLikedTracks();
-      const seen = new Set(existing.map((t) => t.id));
-      replaceLikedTracks([...fetched.filter((t) => !seen.has(t.id)), ...existing]);
-    }
-    removeKey(LEGACY_LIKES_KEY);
-  } catch {
-    /* offline or API hiccup — migration runs again next visit */
-  }
+  /* Kept as a no-op for old call sites; all legacy library keys are purged at boot. */
 }
 
-/** True when storage holds something liked (used to render the empty state). */
+/** No persistent legacy likes are consulted. */
 export function legacyLikesPending(): boolean {
-  const raw = readString(LEGACY_LIKES_KEY);
-  return !!raw;
+  return false;
 }
 
 /** Stable numeric id for a local/public playlist string id (PlayerSource wants numbers). */
@@ -697,8 +686,6 @@ export function toggleFollowArtist(artist: { id: number; permalink: string; user
  * "Most played" is then a plain sort on that count.
  */
 
-const PLAYS_KEY = 'play_counts';
-
 export interface PlayCount {
   track: SCTrack;
   count: number;
@@ -706,56 +693,109 @@ export interface PlayCount {
 }
 
 export function getPlayCounts(): Record<string, { count: number; lastAt: number; track: SCTrack }> {
-  const raw = readJSON<Record<string, { count: number; lastAt: number; track: SCTrack }>>(PLAYS_KEY, {});
-  if (!raw || typeof raw !== 'object') return {};
-  const out: Record<string, { count: number; lastAt: number; track: SCTrack }> = {};
-  for (const [id, entry] of Object.entries(raw)) {
-    if (entry && typeof entry.count === 'number' && entry.track && typeof entry.track.id === 'number') {
-      out[id] = entry;
-    }
-  }
-  return out;
+  return { ...libraryMemory.playCounts };
 }
 
-/** Add one qualifying play. Returns the new count for that track. */
+/** Replace the in-memory view of the account's full play-count table. */
+export function replacePlayCounts(
+  counts: Record<string, { count: number; lastAt: number; track: SCTrack }>,
+): void {
+  const valid = Object.entries(counts ?? {})
+    .filter(([, entry]) =>
+      entry && Number.isFinite(entry.count) && entry.count > 0 && entry.track && typeof entry.track.id === 'number',
+    )
+    .map(([id, entry]) => [id, { ...entry, track: slimForStorage(entry.track) }] as const)
+    .sort((a, b) => (b[1].lastAt || 0) - (a[1].lastAt || 0))
+    .slice(0, 500);
+  libraryMemory.playCounts = Object.fromEntries(valid);
+  emitChange();
+}
+
+/** Clear the in-memory count view after the account clear succeeds. */
+export function clearPlayCounts(): void {
+  libraryMemory.playCounts = {};
+  emitChange();
+}
+
+/** Add a qualifying play for unsigned guests only; signed-in counts use the account RPC. */
 export function recordQualifiedPlay(track: SCTrack): number {
   if (!track || typeof track.id !== 'number') return 0;
   const all = getPlayCounts();
   const key = String(track.id);
-  const prev = all[key];
   const next = {
-    count: (prev?.count ?? 0) + 1,
+    count: (all[key]?.count ?? 0) + 1,
     lastAt: Date.now(),
     track: slimForStorage(track),
   };
   all[key] = next;
-  // keep the table small: the 500 most recent tracks
-  const entries = Object.entries(all).sort((a, b) => b[1].lastAt - a[1].lastAt).slice(0, 500);
-  try {
-    writeJSONStrict(PLAYS_KEY, Object.fromEntries(entries));
-  } catch {
-    /* quota — counting is best-effort */
-  }
+  libraryMemory.playCounts = Object.fromEntries(
+    Object.entries(all).sort((a, b) => b[1].lastAt - a[1].lastAt).slice(0, 500),
+  );
   emitChange();
   return next.count;
 }
 
-/**
- * Take one track off the play-count table.
- *
- * Removing a row is not editing history: it forgets the count, so the track
- * leaves Most played until you listen to it again, and the site-wide play total
- * drops by the plays it was carrying.
- */
+/** Reflect the count returned by the account RPC without persisting it locally. */
+export function applyAccountPlayCount(entry: { count: number; lastAt: number; track: SCTrack }): void {
+  if (!entry?.track || typeof entry.track.id !== 'number' || !Number.isFinite(entry.count) || entry.count <= 0) return;
+  const key = String(entry.track.id);
+  const current = libraryMemory.playCounts[key];
+  if (current && current.count > entry.count) return;
+  libraryMemory.playCounts = {
+    ...libraryMemory.playCounts,
+    [key]: { ...entry, track: slimForStorage(entry.track) },
+  };
+  emitChange();
+}
+
+/** Remove an already-forgotten play from the in-memory view. */
 export function forgetPlayCount(trackId: number): void {
   const all = getPlayCounts();
   delete all[String(trackId)];
-  try {
-    writeJSONStrict(PLAYS_KEY, all);
-  } catch {
-    /* ignore */
-  }
+  libraryMemory.playCounts = all;
   emitChange();
+}
+
+export interface LocalLibrarySnapshot {
+  likes: SCTrack[];
+  playlists: LocalPlaylist[];
+  recent: SCTrack[];
+  play_counts: Record<string, PlayCount>;
+}
+
+/** Snapshot only the in-memory view; callers send this to the account RPC. */
+export function getLibrarySnapshot(): LocalLibrarySnapshot {
+  return {
+    likes: getLikedTracks(),
+    playlists: getLocalPlaylists(),
+    recent: getRecentlyPlayed(),
+    play_counts: getPlayCounts(),
+  };
+}
+
+/** Hydrate or clear the ephemeral view without writing any library key locally. */
+export function replaceLibrarySnapshot(snapshot: Partial<LocalLibrarySnapshot> | null): void {
+  libraryMemory.likes = Array.isArray(snapshot?.likes)
+    ? snapshot.likes.filter((track) => track && typeof track.id === 'number').slice(0, MAX_LIKES).map(slimForStorage)
+    : [];
+  libraryMemory.playlists = Array.isArray(snapshot?.playlists)
+    ? ensureSlugs(snapshot.playlists.slice(0, MAX_PLAYLISTS))
+    : [];
+  libraryMemory.recent = Array.isArray(snapshot?.recent)
+    ? snapshot.recent.filter((track) => track && typeof track.id === 'number').slice(0, 100).map(slimForStorage)
+    : [];
+  const counts = snapshot?.play_counts;
+  libraryMemory.playCounts = counts && typeof counts === 'object' && !Array.isArray(counts)
+    ? Object.fromEntries(Object.entries(counts).slice(0, 500).map(([id, entry]) => [id, {
+        ...entry,
+        track: slimForStorage(entry.track),
+      }]))
+    : {};
+  emitChange();
+}
+
+export function clearLibraryMemory(): void {
+  replaceLibrarySnapshot(null);
 }
 
 /** Every track you have ever played, most played first. */

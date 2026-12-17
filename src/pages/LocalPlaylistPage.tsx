@@ -21,6 +21,7 @@ import Artwork from '../components/Artwork';
 import ForkButton from '../components/ForkButton';
 import CreatePlaylistModal from '../components/CreatePlaylistModal';
 import { toast } from '../lib/toast';
+import { currentUsername } from '../lib/account';
 
 export default function LocalPlaylistPage({ id }: { id: string }) {
   const { playQueue, toggle, status, source, shuffle, toggleShuffle } = usePlayer();
@@ -97,11 +98,11 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
       void syncPublicPlaylistNow(playlistId).then((saved) => {
         if (publicSyncRequest.current !== request) return;
         setPublicOrderState(saved ? 'saved' : 'error');
-        if (!saved) toast('The order is saved on this device, but the public link could not be updated. Retry the shared save.');
+        if (!saved) toast('The order is in your current library view, but the public link could not be updated. Retry the shared save.');
       }).catch(() => {
         if (publicSyncRequest.current !== request) return;
         setPublicOrderState('error');
-        toast('The order is saved on this device, but the public link could not be updated. Retry the shared save.');
+        toast('The order is in your current library view, but the public link could not be updated. Retry the shared save.');
       });
     }, 300);
   }, []);
@@ -334,9 +335,11 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
   if (!playlist) {
     return (
       <div className="page container empty-panel">
-        <h2>This playlist isn’t on this device</h2>
+        <h2>This playlist isn’t in the current library</h2>
         <p>
-          Playlists live in the browser they were made in (and in your account once you sign in).
+          {currentUsername()
+            ? 'Private playlists are loaded from your Supabase account.'
+            : 'Guest playlists exist only in memory and disappear when you reload.'}{' '}
           Nothing here matches <code>{id}</code>.
         </p>
         <div className="crash-actions">
@@ -551,7 +554,12 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
         {playlist.visibility === 'public' && playlist.slug ? (
           <p className="list-note">Public at <strong>/playlist/{playlist.slug}</strong> — anyone with the link can listen. Tracks stream from SoundCloud&rsquo;s CDN.</p>
         ) : (
-          <p className="list-note">Private playlist — stored in this browser, and synced only to your account when signed in. Make it public to share the playlist and its order with everyone. Tracks stream from SoundCloud&rsquo;s CDN.</p>
+          <p className="list-note">
+            {currentUsername()
+              ? `Private playlist — saved to @${currentUsername()}'s account.`
+              : 'Private playlist — temporary session data; it disappears when you reload.'}{' '}
+            Make it public to share the playlist and its order with everyone. Tracks stream from SoundCloud&rsquo;s CDN.
+          </p>
         )}
       </section>
       <CreatePlaylistModal open={publishOpen} onClose={() => setPublishOpen(false)} publishOf={playlist} onCreated={() => setTick((t) => t + 1)} />

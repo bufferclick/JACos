@@ -11,7 +11,7 @@ import {
   type SCTrack,
 } from '../lib/soundcloud';
 import { fmtCount, fmtFullCount } from '../lib/format';
-import { readJSON, writeJSON } from '../lib/storage';
+import { rememberRecentProfile } from '../lib/recentProfiles';
 import TrackRow from '../components/TrackRow';
 import PlaylistCard from '../components/PlaylistCard';
 import ErrorPanel from '../components/ErrorPanel';
@@ -20,6 +20,7 @@ import { toast } from '../lib/toast';
 import { describeFailure } from '../lib/failures';
 import { getFollowedArtists, isFollowingArtist, toggleFollowArtist } from '../lib/localLibrary';
 import { announceSocialChange } from '../lib/jacosSongs';
+import { publicUrl } from '../lib/urls';
 import type { PlaySource } from '../state/PlayerContext';
 
 const EMPTY_TRACKS: SCTrack[] = [];
@@ -46,17 +47,12 @@ export default function UserPage({ permalink }: { permalink: string }) {
         getUserTracks(user.id).catch(() => [] as SCTrack[]),
       ]);
       setState({ status: 'ready', user, playlists, tracks, trackLimitHit: tracks.length >= 100 });
-      // remember for the homepage "Recently viewed" chips
-      try {
-        const prev = readJSON<{ permalink: string; username: string; avatar: string | null }[]>('recent', []);
-        const next = [
-          { permalink: user.permalink, username: user.username, avatar: avatar(user.avatar_url, 't120x120') },
-          ...prev.filter((r) => r.permalink !== user.permalink),
-        ].slice(0, 6);
-        writeJSON('recent', next);
-      } catch {
-        /* non-fatal */
-      }
+      // Keep the homepage's "Recently viewed" chips only for this page session.
+      rememberRecentProfile({
+        permalink: user.permalink,
+        username: user.username,
+        avatar: avatar(user.avatar_url, 't120x120'),
+      });
     } catch (err) {
       const failure = describeFailure(err, { what: 'profile', permalink });
       setState({
@@ -158,7 +154,7 @@ export default function UserPage({ permalink }: { permalink: string }) {
   const copyProfile = async () => {
     try {
       // the JACoS address for this artist, not the SoundCloud one
-      await navigator.clipboard.writeText(`${window.location.origin}/soundcloud/${encodeURIComponent(user.permalink)}`);
+      await navigator.clipboard.writeText(publicUrl(`/soundcloud/${encodeURIComponent(user.permalink)}`));
       toast('JACo’s link copied.');
     } catch {
       toast('Could not copy to clipboard.');

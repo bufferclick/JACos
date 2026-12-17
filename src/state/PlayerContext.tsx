@@ -28,7 +28,7 @@ import {
 import { getMirrorUrl, soundCloudHasStream } from '../lib/mirrors';
 import { isSignedIn, recordPlayForAccount } from '../lib/account';
 import { getCachedAudio, putCachedAudio, removeCachedAudio } from '../lib/audioCache';
-import { addListenTime, addLocalListenSeconds } from '../lib/supabase';
+import { addListenTime } from '../lib/supabase';
 import { announceSocialChange } from '../lib/jacosSongs';
 import { getUnblockedVersions, songToTrack } from '../lib/jacosSongs';
 import { buildAudioChain, cacheTrackAudio, forgetTrackSource, rememberSourceResult, type AudioSource } from '../lib/mediaSources';
@@ -1162,13 +1162,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const enough = total > 0 ? total * 0.75 : Infinity;
       if (!state.counted && total > 0 && state.seconds >= enough) {
         state.counted = true;
-        recordQualifiedPlay(track);
-        // the play itself adds nothing to listening time — the clock above
-        // already counted these seconds, and counting them twice is how a
-        // leaderboard stops meaning anything
-        recordPlayForAccount(track, 0);
+        if (isSignedIn()) void recordPlayForAccount(track, 0);
+        else recordQualifiedPlay(track);
         // JACo's songs count as *your* plays too — same as a SoundCloud one,
-        // instead of waiting for the very end of the file.
+        // instead of waiting for the very end of the file. Signed-in counts are
+        // returned by Supabase; they are not first committed to browser storage.
       }
     };
 
@@ -1189,14 +1187,21 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
    * playing, plus once on pause, on a hidden tab and on unload.
    */
   useEffect(() => {
+    let flushing = false;
     const flush = () => {
+      if (flushing) return;
       const seconds = Math.floor(spentRef.current);
       if (seconds < 5) return;
-      spentRef.current -= seconds;
-      // count it here first: a failed flush must not lose the time
-      addLocalListenSeconds(seconds);
+      flushing = true;
       void addListenTime(seconds).then((total: number | null) => {
-        if (total !== null) announceSocialChange();
+        if (total !== null) {
+          spentRef.current = Math.max(0, spentRef.current - seconds);
+          announceSocialChange();
+        }
+        // If the account RPC fails, keep these seconds in memory only and try
+        // again while the current page remains open.
+      }).finally(() => {
+        flushing = false;
       });
     };
     const timer = window.setInterval(() => {
@@ -1665,8 +1670,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         audio.currentTime >= audio.duration * 0.75
       ) {
         listenedRef.current.counted = true;
-        recordQualifiedPlay(finished);
-        recordPlayForAccount(finished);
+        if (isSignedIn()) void recordPlayForAccount(finished);
+        else recordQualifiedPlay(finished);
       }
       if (repeatRef.current === 'one') {
         audio.currentTime = 0;

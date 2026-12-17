@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "Allows the local JACos desktop window to use the signed updater and read its Windows process-tree RAM total.",
+  "windows": ["main"],
+  "local": true,
+  "platforms": ["windows"],
+  "permissions": [
+    "core:default",
+    "updater:default",
+    "allow-get-memory-usage"
+  ]
+}

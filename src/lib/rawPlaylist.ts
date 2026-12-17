@@ -14,7 +14,7 @@
  *
  *        # JACoS playlist
  *        name: Summer mix
- *        slug: late-night
+ *        slug: my-playlist
  *        id: lp-mxkoxcqk-8r4tk
  *
  *        1. el sonata (an interlude for the parasitic) — wifiskeleton — 1:02 — 1876005432
@@ -30,6 +30,7 @@ import type { SCTrack } from './soundcloud';
 export interface RawTrack {
   id: number;
   title: string;
+  /** Duration in milliseconds, matching the SoundCloud track shape. */
   duration: number;
   artist: string;
   artwork_url: string | null;
@@ -43,18 +44,18 @@ export interface RawPlaylist {
   tracks: RawTrack[];
 }
 
-/** `1:02`, `1:02:03` or plain seconds. */
+/** `1:02`, `1:02:03` or plain seconds → milliseconds. */
 export function parseDuration(text: string): number {
   const t = text.trim();
   if (!t) return 0;
-  if (/^\d+$/.test(t)) return Number(t);
+  if (/^\d+$/.test(t)) return Number(t) * 1000;
   const parts = t.split(':').map((p) => Number(p.trim()));
   if (parts.some((n) => !Number.isFinite(n))) return 0;
-  return parts.reduce((acc, n) => acc * 60 + n, 0);
+  return parts.reduce((acc, n) => acc * 60 + n, 0) * 1000;
 }
 
-export function formatDuration(seconds: number): string {
-  const s = Math.max(0, Math.round(seconds || 0));
+export function formatDuration(milliseconds: number): string {
+  const s = Math.max(0, Math.round((milliseconds || 0) / 1000));
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   const sec = s % 60;
@@ -80,16 +81,28 @@ export function toJSON(name: string, tracks: RawTrack[], meta: { slug?: string; 
   return `${JSON.stringify({ name, ...meta, tracks }, null, 2)}\n`;
 }
 
-function trackFromAny(t: Partial<RawTrack> & { id?: unknown }): RawTrack | null {
+function trackFromAny(
+  t: Partial<RawTrack> & {
+    id?: unknown;
+    duration_ms?: unknown;
+    username?: unknown;
+    user?: { username?: unknown };
+  },
+): RawTrack | null {
   const id = Number(t.id);
-  if (!Number.isFinite(id) || id < 0) return null;
+  if (!Number.isFinite(id)) return null;
   const permalinkUrl = typeof t.permalink_url === 'string' ? t.permalink_url : null;
   if (id === 0 && !permalinkUrl) return null;
+  const durationValue = t.duration_ms == null ? Number(t.duration) : Number(t.duration_ms);
+  const artist =
+    (typeof t.artist === 'string' && t.artist.trim() ? t.artist.trim() : null) ??
+    (typeof t.username === 'string' && t.username.trim() ? t.username.trim() : null) ??
+    (typeof t.user?.username === 'string' && t.user.username.trim() ? t.user.username.trim() : 'Unknown artist');
   return {
     id,
     title: typeof t.title === 'string' && t.title.trim() ? t.title.trim() : `Track ${id}`,
-    duration: Number(t.duration) || 0,
-    artist: typeof t.artist === 'string' && t.artist.trim() ? t.artist.trim() : 'Unknown artist',
+    duration: Number.isFinite(durationValue) ? durationValue : 0,
+    artist,
     artwork_url: typeof t.artwork_url === 'string' ? t.artwork_url : null,
     permalink_url: permalinkUrl,
   };

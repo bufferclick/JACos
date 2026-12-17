@@ -84,7 +84,8 @@ export default function WipeDataPanel() {
         return;
       }
 
-      // Local device: everything JACos wrote, including account snapshots.
+      // Local device: saved sessions, device preferences and caches. Account
+      // library data lives on Supabase; choosing device-only does not delete it.
       const keys: string[] = [];
       for (let i = 0; i < localStorage.length; i += 1) {
         const key = localStorage.key(i);
@@ -132,7 +133,7 @@ export default function WipeDataPanel() {
       <div className="wipe-scope" role="radiogroup" aria-label="What to wipe">
         {([
           ['database', 'The whole database', 'Every profile, library, play count, visit and other account — frees usernames such as Buffer.'],
-          ['device', 'This device only', 'Likes, playlists, history, listening time, saved sessions and cached audio in this browser.'],
+          ['device', 'This device only', 'Saved sessions, device preferences and cached audio. Your account library stays in Supabase.'],
           ['both', 'Database and this device', 'Everything, everywhere.'],
         ] as [Scope, string, string][]).map(([id, label, desc]) => (
           <label key={id} className={`wipe-option${scope === id ? ' is-active' : ''}`}>
@@ -211,7 +212,7 @@ export default function WipeDataPanel() {
             {scope === 'database'
               ? 'Every profile, library, play count and visit is deleted, and every account except yours.'
               : scope === 'device'
-                ? 'This browser loses its likes, playlists, history and cached audio.'
+                ? 'This device loses saved sessions, preferences and cached audio; account-library data remains in Supabase.'
                 : 'The whole database and this device are cleared.'}
           </p>
           <div className="field-row" style={{ marginTop: 10 }}>

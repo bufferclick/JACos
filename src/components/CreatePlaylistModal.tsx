@@ -8,6 +8,7 @@ import {
   slugProblem,
 } from '../lib/publicPlaylists';
 import { toast } from '../lib/toast';
+import { isSignedIn } from '../lib/account';
 import { parseRaw, resolveRawTracks } from '../lib/rawPlaylist';
 import { resolveUrl } from '../lib/soundcloud';
 
@@ -39,6 +40,7 @@ export default function CreatePlaylistModal({
   publishOf?: LocalPlaylist | null;
 }) {
   const publishing = !!publishOf;
+  const signedIn = isSignedIn();
   const nameRef = useRef<HTMLInputElement>(null);
 
   const [name, setName] = useState('');
@@ -137,7 +139,7 @@ export default function CreatePlaylistModal({
         });
         const pl = createLocalPlaylist(title, { tracks: resolved });
         if (!pl) {
-          toast('Could not create it — storage is full.');
+          toast('Could not create it — the playlist limit may have been reached.');
           return;
         }
         // Fill in artwork, artist links and durations in the background so the
@@ -153,7 +155,7 @@ export default function CreatePlaylistModal({
       if (visibility === 'private') {
         const pl = createLocalPlaylist(title);
         if (!pl) {
-          toast('Could not create it — storage is full.');
+          toast('Could not create it — the playlist limit may have been reached.');
           return;
         }
         toast(`Created “${pl.name}”.`);
@@ -173,7 +175,7 @@ export default function CreatePlaylistModal({
       }
       const pl = createLocalPlaylist(title, { visibility: 'public', slug: res.slug, editorKey: res.editorKey });
       if (!pl) {
-        toast('Published, but it could not be saved on this device.');
+        toast("Published, but it could not be added to this session's library.");
         return;
       }
       toast(`Created “${pl.name}” — live at /playlist/${res.slug}`);
@@ -199,7 +201,7 @@ export default function CreatePlaylistModal({
       case 'error':
         return 'Could not reach the server.';
       default:
-        return `e.g. /playlist/${slug || 'late-night'}`;
+        return `e.g. /playlist/${slug || 'my-playlist'}`;
     }
   })();
 
@@ -246,7 +248,7 @@ export default function CreatePlaylistModal({
               <div className="cpl-choices" role="radiogroup" aria-label="Who can hear it">
                 {(
                   [
-                    ['private', 'Just me', 'This device'],
+                    ['private', 'Just me', signedIn ? 'Saved to your account' : 'This session only'],
                     ['public', 'Public', 'Share a link'],
                     ['paste', 'Paste a list', 'Rebuild it'],
                   ] as [Visibility, string, string][]
@@ -279,7 +281,7 @@ export default function CreatePlaylistModal({
                   value={slug}
                   onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))}
                   onKeyDown={(e) => e.key === 'Enter' && void submit()}
-                  placeholder="late-night"
+                  placeholder="my-playlist"
                   maxLength={40}
                   spellCheck={false}
                   autoCapitalize="none"

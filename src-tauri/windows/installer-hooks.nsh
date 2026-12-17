@@ -28,6 +28,11 @@ Var JACosCreateStartMenu
   !undef MUI_FINISHPAGE_SHOWREADME
   !undef MUI_FINISHPAGE_SHOWREADME_TEXT
   !undef MUI_FINISHPAGE_SHOWREADME_FUNCTION
+  ; This app installs per-user and needs no elevation. Use a direct launch from
+  ; the install directory instead of the finish-page RunAsUser helper; the
+  ; latter is the action that fails on affected Windows installs.
+  !undef MUI_FINISHPAGE_RUN_FUNCTION
+  !define MUI_FINISHPAGE_RUN_FUNCTION JACosRunAfterInstall
   Page custom JACosShortcutOptionsPage JACosShortcutOptionsLeave
 !macroend
 
@@ -82,4 +87,11 @@ Function JACosShortcutOptionsLeave
   ${Else}
     Delete "$SMPROGRAMS\JACos.lnk"
   ${EndIf}
+FunctionEnd
+
+Function JACosRunAfterInstall
+  ; Match the app binary name from tauri.conf.json. SetOutPath sets its CWD,
+  ; which also gives the hosted WebView a stable per-install working directory.
+  SetOutPath "$INSTDIR"
+  Exec '"$INSTDIR\jacos.exe"'
 FunctionEnd

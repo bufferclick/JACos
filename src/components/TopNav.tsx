@@ -13,6 +13,7 @@ import AccountMenu from './AccountMenu';
 import NotificationsBell from './NotificationsBell';
 import MobileMenu from './MobileMenu';
 import InstallAppButton from './InstallAppButton';
+import MemoryUsageIndicator from './MemoryUsageIndicator';
 import CreatePlaylistModal from './CreatePlaylistModal';
 import { playlistSlug } from '../lib/localLibrary';
 import type { LocalPlaylist } from '../lib/localLibrary';
@@ -136,6 +137,7 @@ export default function TopNav() {
           </form>
 
           <div className="topnav-right">
+            <MemoryUsageIndicator />
             <span className="topnav-get-app"><InstallAppButton /></span>
             {signedIn && me ? (
               <a className="btn btn-orange-solid btn-sm topnav-upload" href="/upload" title="Upload a song to JACo’s">

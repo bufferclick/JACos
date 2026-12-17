@@ -19,7 +19,15 @@
 
 const VERSION = 'jacos-v5';
 const SHELL = `${VERSION}-shell`;
-const SHELL_ASSETS = ['/', '/index.html', '/favicon.svg', '/favicon-192.png', '/apple-touch-icon.png', '/manifest.webmanifest'];
+const SHELL_ASSETS = [
+  '/',
+  '/index.html',
+  '/favicon-192.png',
+  '/favicon-512.png',
+  '/favicon-maskable.png',
+  '/apple-touch-icon.png',
+  '/manifest.webmanifest',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

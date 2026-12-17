@@ -8,12 +8,14 @@ import {
   mergeAccountIntoLocal,
   onAccountChange,
   signOutAccount,
+  startLibrarySync,
   switchAccount,
 } from '../lib/account';
 import { navigate, openSignIn, openProfileSettings, openSettings } from '../lib/router';
 import { toast } from '../lib/toast';
 import { fetchMe, type MeRow } from '../lib/supabase';
 import { avatarOf, nameOf, usePublicProfile } from '../lib/publicProfile';
+import { clearLibraryMemory } from '../lib/localLibrary';
 import OwnerBadge from './OwnerBadge';
 
 /**
@@ -54,8 +56,10 @@ function AccountSwitcherRow({ current, onDone }: { current: string; onDone: () =
       onDone();
       return;
     }
+    clearLibraryMemory();
     activateAccountLibrary(username);
     const summary = await mergeAccountIntoLocal();
+    startLibrarySync();
     toast(`Switched to @${username}. ${summary}`);
     onDone();
     navigate(`/${encodeURIComponent(username)}`);
@@ -255,7 +259,7 @@ export default function AccountMenu() {
             role="menuitem"
             onClick={go(() => {
               void signOutAccount().then(() => {
-                toast('Signed out. Everything stays in this browser.');
+                toast('Signed out. Your account library remains saved online.');
                 navigate('/');
               });
             })}

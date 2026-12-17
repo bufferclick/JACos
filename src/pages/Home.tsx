@@ -8,21 +8,15 @@ import { fmtDuration } from '../lib/format';
 import { navigate, openSettings } from '../lib/router';
 import { currentUsername } from '../lib/account';
 import { toast } from '../lib/toast';
-import { readJSON } from '../lib/storage';
+import { getRecentProfiles, type RecentProfile } from '../lib/recentProfiles';
 import GitHubMark from '../components/GitHubMark';
 import { GITHUB_URL } from '../components/TopNav';
 import Leaderboard from '../components/Leaderboard';
 
-interface RecentUser {
-  permalink: string;
-  username: string;
-  avatar: string | null;
-}
-
 export default function Home() {
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
-  const [recents, setRecents] = useState<RecentUser[]>([]);
+  const [recents, setRecents] = useState<RecentProfile[]>([]);
   const [feed, setFeed] = useState<{ artist: string; permalink: string; tracks: SCTrack[] } | null>(null);
   const [feedState, setFeedState] = useState<'idle' | 'loading' | 'error'>('idle');
   const [tick, setTick] = useState(0);
@@ -30,7 +24,7 @@ export default function Home() {
   const me = currentUsername();
 
   useEffect(() => {
-    setRecents(readJSON<RecentUser[]>('recent', []));
+    setRecents(getRecentProfiles());
     return onLocalLibraryChange(() => setTick((t) => t + 1));
   }, []);
 

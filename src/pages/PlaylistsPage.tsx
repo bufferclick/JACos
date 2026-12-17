@@ -5,6 +5,7 @@ import { navigate } from '../lib/router';
 import Artwork from '../components/Artwork';
 import { artwork } from '../lib/soundcloud';
 import { toast } from '../lib/toast';
+import { currentUsername } from '../lib/account';
 import { ChevronRightIcon } from '../components/NavIcons';
 
 /**
@@ -20,6 +21,7 @@ export default function PlaylistsPage() {
   useEffect(() => onLocalLibraryChange(() => setTick((t) => t + 1)), []);
 
   const playlists = useMemo(() => getLocalPlaylists(), [tick]);
+  const username = currentUsername();
   const q = filter.trim().toLowerCase();
   const shown = q ? playlists.filter((p) => p.name.toLowerCase().includes(q)) : playlists;
 
@@ -39,7 +41,9 @@ export default function PlaylistsPage() {
       <header className="list-hero">
         <div className="list-hero-text">
           <h1>Playlists</h1>
-          <p className="list-sub">{playlists.length} playlist{playlists.length === 1 ? '' : 's'}</p>
+          <p className="list-sub">
+            {playlists.length} playlist{playlists.length === 1 ? '' : 's'} · {username ? `saved to @${username}'s account` : 'guest playlists disappear on reload'}
+          </p>
         </div>
         <div className="list-hero-actions">
           <button className="btn btn-orange-solid btn-sm btn-create" onClick={() => setCreateOpen(true)}>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   clearRecentlyPlayed,
+  clearPlayCounts,
   getRecentlyPlayed,
   onLocalLibraryChange,
   removeRecentlyPlayed,
@@ -11,13 +12,12 @@ import { useDocumentTitle } from '../lib/router';
 import TrackRow from '../components/TrackRow';
 import { toast } from '../lib/toast';
 import { clearRemotePlays } from '../lib/supabase';
+import { currentUsername } from '../lib/account';
 
 /**
- * Every track you have played, newest first.
- *
- * This doubles as the "already on this device" list, so it is searchable —
- * type a few letters of a title or artist and the list narrows. Before, finding
- * a song you had played an hour ago meant scrolling.
+ * Tracks played in this session/account, newest first. Search narrows the
+ * in-memory view; signed-in history is saved to Supabase, while guest history
+ * disappears when the page is reloaded.
  */
 export default function RecentPage() {
   const { playQueue, source, status, toggle, shuffle, toggleShuffle } = usePlayer();
@@ -80,12 +80,22 @@ export default function RecentPage() {
              */
             <button
               className="btn btn-ghost btn-sm"
-              onClick={() => {
-                if (!window.confirm('Clear your recently played list? Likes and playlists are not touched.')) return;
+              onClick={async () => {
+                if (!window.confirm('Clear recently played and most-played history? Likes and playlists are not touched.')) return;
+                if (currentUsername()) {
+                  const savedToAccount = await clearRemotePlays();
+                  if (!savedToAccount) {
+                    toast('Could not clear your account history. Nothing was saved locally.');
+                    return;
+                  }
+                  clearRecentlyPlayed();
+                  clearPlayCounts();
+                  toast('Recently played and most-played history cleared from your account.');
+                  return;
+                }
                 clearRecentlyPlayed();
-                // the profile's play counter follows: clearing history clears it
-                void clearRemotePlays();
-                toast('History cleared.');
+                clearPlayCounts();
+                toast('History cleared for this session. It will not be saved locally.');
               }}
             >
               Clear history
@@ -143,7 +153,9 @@ export default function RecentPage() {
                   // a × is one tap away from the thumb; ask before it acts
                   if (!window.confirm(`Remove “${track.title}” from Recently played?`)) return;
                   removeRecentlyPlayed(track.id);
-                  toast('Removed from Recently played.');
+                  toast(currentUsername()
+                    ? 'Removed from your account history.'
+                    : 'Removed from this session only.');
                 }}
               >
                 <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
@@ -155,8 +167,10 @@ export default function RecentPage() {
         </div>
       )}
       <p className="list-note">
-        History is kept in this browser and is what Offline Play draws from.{' '}
-        <button className="linkish" onClick={() => toast('Clearing history lands in a later update — your likes and playlists are never touched.')}>
+        {currentUsername()
+          ? 'Signed-in history is saved to your account; this page keeps only a temporary in-memory view.'
+          : 'Guest history is temporary and disappears on reload.'}{' '}
+        <button className="linkish" onClick={() => toast('Signed-in history is stored in your account. Guest history stays in memory only; clearing it does not affect likes or playlists.')}>
           About history
         </button>
       </p>

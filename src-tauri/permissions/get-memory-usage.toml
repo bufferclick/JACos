@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-get-memory-usage"
+description = "Allows the hosted JACos window to read the desktop app's process-tree working-set total."
+commands.allow = ["get_memory_usage"]

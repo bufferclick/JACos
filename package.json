@@ -1,7 +1,7 @@
 {
   "name": "jacos",
   "private": true,
-  "version": "0.9.7",
+  "version": "0.9.8",
   "type": "module",
   "description": "JACo's Soundcloud — Just Another Copy of Sweden's Soundcloud",
   "license": "MIT",
@@ -11,10 +11,13 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "desktop:dev": "tauri dev",
-    "desktop:build": "tauri build --bundles nsis"
+    "desktop:build": "tauri build --bundles nsis",
+    "desktop:build:release": "tauri build --bundles nsis --config src-tauri/tauri.release.conf.json"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "hls.js": "^1.7.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

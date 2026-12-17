@@ -4,7 +4,10 @@ import { signIn, signUp, usernameProblem, normalizeUsername, usernameTaken } fro
 import {
   mergeAccountIntoLocal,
   startLibrarySync,
+  stopLibrarySync,
   currentUsername,
+  activeLibraryOwner,
+  hasUnsavedLibraryChanges,
   rememberAccount,
   ensureCurrentAccountRemembered,
   getKnownAccounts,
@@ -18,13 +21,14 @@ import { toast } from '../lib/toast';
 import { navigate } from '../lib/router';
 import Logo from './Logo';
 import { avatarOf, usePublicProfile } from '../lib/publicProfile';
+import { clearLibraryMemory } from '../lib/localLibrary';
 
 type Mode = 'signin' | 'signup';
 
 /**
  * The account sheet. Opened from the top bar (or anywhere via
  * `jacos:open-signin`). Small on purpose: a username, a password, and — when
- * creating an account — one question about your existing local data.
+ * creating an account — one question about your temporary guest-session data.
  */
 /**
  * The picture of an account in the switcher.
@@ -116,49 +120,79 @@ export default function SignInSheet() {
   const problem = mode === 'signup' ? usernameProblem(username) : null;
   const passwordProblem = password.length > 0 && password.length < 6 ? 'At least 6 characters.' : null;
   const confirmProblem = mode === 'signup' && confirm.length > 0 && confirm !== password ? 'Passwords don’t match.' : null;
+  const activeLibraryOwnerNow = currentUsername() ?? activeLibraryOwner();
+  const signingUpToOtherAccount = mode === 'signup'
+    && activeLibraryOwnerNow !== '__guest'
+    && activeLibraryOwnerNow !== normalizeUsername(username);
   const canSubmit =
     !busy &&
     username.trim().length > 0 &&
     password.length >= 6 &&
     !problem &&
     !confirmProblem &&
-    (mode === 'signin' || merge !== null) &&
+    (mode === 'signin' || (merge !== null && (!signingUpToOtherAccount || merge === false))) &&
     !(mode === 'signup' && available === 'taken');
 
   const submit = async () => {
     if (!canSubmit) return;
+    const previousOwner = currentUsername();
+    const libraryOwner = activeLibraryOwner();
+    const sourceOwner = previousOwner ?? libraryOwner;
+    const targetOwner = normalizeUsername(username);
+    stopLibrarySync();
     setBusy(true);
     setError(null);
     try {
       if (mode === 'signin') {
         await signIn(username, password);
         rememberAccount(username);
-        // Switch the device onto THAT account's library before anything syncs.
-        activateAccountLibrary(normalizeUsername(username));
+        // A switch between account identities must never import one account's
+        // in-memory view into another. A guest session is merged only because
+        // the person explicitly signed in.
+        if (sourceOwner !== '__guest' && sourceOwner !== targetOwner) clearLibraryMemory();
+        activateAccountLibrary(targetOwner);
+        const summary = await mergeAccountIntoLocal({
+          mergeCurrentLibrary: sourceOwner === '__guest' || (sourceOwner === targetOwner && hasUnsavedLibraryChanges()),
+          importPlayCounts: sourceOwner === '__guest',
+        });
         startLibrarySync();
-        const summary = await mergeAccountIntoLocal();
-        toast(`Signed in as ${normalizeUsername(username)}. ${summary}`);
+        toast(`Signed in as ${targetOwner}. ${summary}`);
         setOpen(false);
-        navigate(`/${normalizeUsername(username)}`);
+        navigate(`/${targetOwner}`);
       } else {
         await signUp(username, password);
         rememberAccount(username);
-        if (merge) {
-          // keep what is on screen and mirror it to the new account
-          keepLocalLibraryForAccount();
+        if (merge && (sourceOwner === '__guest' || sourceOwner === targetOwner)) {
+          // This is either an explicit guest-to-account import, or the same
+          // account being confirmed again. Pull, merge, and confirm the server
+          // write before telling the user the library came with it.
+          if (sourceOwner === '__guest') keepLocalLibraryForAccount();
+          else activateAccountLibrary(targetOwner);
+          const summary = await mergeAccountIntoLocal({ importPlayCounts: sourceOwner === '__guest' });
           startLibrarySync();
-          toast('Account created — your likes and playlists came with it.');
+          toast(`Account created. ${summary}`);
+        } else if (sourceOwner === targetOwner) {
+          // “Start from the account” must never replace a real account row with
+          // an empty browser view. Reload the selected account's server library.
+          clearLibraryMemory();
+          activateAccountLibrary(targetOwner);
+          const summary = await mergeAccountIntoLocal();
+          startLibrarySync();
+          toast(`Account ready. ${summary}`);
         } else {
-          // a genuinely new account starts empty; the old data stays parked on
-          // this device and comes back if you sign out
-          startFreshAccountLibrary(normalizeUsername(username));
-          startLibrarySync();
-          toast('Account created — it starts empty, as a new account should.');
+          // Never move a different signed-in account's private library to this
+          // one, even if the merge option was selected.
+          startFreshAccountLibrary(targetOwner);
+          startLibrarySync({ pushCurrent: true });
+          toast(merge
+            ? 'Account created empty — another account’s library was not transferred.'
+            : 'Account created — it starts empty, as a new account should.');
         }
         setOpen(false);
-        navigate(`/${normalizeUsername(username)}`);
+        navigate(`/${targetOwner}`);
       }
     } catch (err) {
+      if (currentUsername()) startLibrarySync();
       const message = err instanceof Error ? err.message : 'Something went wrong.';
       setError(
         /taken/i.test(message)
@@ -227,8 +261,10 @@ export default function SignInSheet() {
                         const ok = await switchAccount(acct.username);
                         setSwitching(null);
                         if (ok) {
+                          clearLibraryMemory();
                           activateAccountLibrary(acct.username);
                           const summary = await mergeAccountIntoLocal();
+                          startLibrarySync();
                           toast(`Switched to @${acct.username}. ${summary}`);
                           setOpen(false);
                           navigate(`/${acct.username}`);
@@ -321,26 +357,32 @@ export default function SignInSheet() {
               />
               {confirmProblem && <p className="field-error">{confirmProblem}</p>}
 
-              <div className="merge-choice" role="group" aria-label="Merge local data">
-                <p className="merge-title">Merge current data with new account?</p>
+              <div className="merge-choice" role="group" aria-label="Merge current session data">
+                <p className="merge-title">
+                  {signingUpToOtherAccount
+                    ? 'Start this account without another account’s library?'
+                    : 'Merge this session into the new account?'}
+                </p>
                 <p className="modal-help">
-                  This browser already has likes, playlists and history. Merging keeps them and mirrors them to
-                  the account. Nothing is ever deleted either way.
+                  {signingUpToOtherAccount
+                    ? `You are signed in as @${activeLibraryOwnerNow}. Account libraries stay separate; sign out first if you want to merge guest-session data into a new account.`
+                    : 'Guest likes, playlists and history are temporary. Choose Merge to save them to the new account; otherwise start empty. The browser never keeps a persistent library copy.'}
                 </p>
                 <div className="merge-options">
                   <button
                     className={`theme-option${merge === true ? ' is-active' : ''}`}
                     onClick={() => setMerge(true)}
+                    disabled={signingUpToOtherAccount}
                     aria-pressed={merge === true}
                   >
-                    Merge my data
+                    {signingUpToOtherAccount ? 'Cannot merge across accounts' : 'Merge my data'}
                   </button>
                   <button
                     className={`theme-option${merge === false ? ' is-active' : ''}`}
                     onClick={() => setMerge(false)}
                     aria-pressed={merge === false}
                   >
-                    Start from the account
+                    Start empty
                   </button>
                 </div>
                 {merge === null && <p className="field-error">Pick one to continue.</p>}
@@ -357,7 +399,8 @@ export default function SignInSheet() {
 
           <p className="signin-fineprint">
             Usernames are lowercase addresses at <code>/username</code>. Passwords need 6 characters and nothing
-            else. Likes and playlists live in this browser until you sign in, then mirror to the account.
+            else. Signed-in likes, playlists, history and play counts are saved to Supabase; the browser only holds a
+            temporary in-memory view. Offline edits are not saved locally.
           </p>
         </div>
       </div>

@@ -5,25 +5,40 @@
   "identifier": "com.bufferclick.jacos",
   "mainBinaryName": "jacos",
   "build": {
-    "devUrl": "https://jac-os.pages.dev/",
-    "frontendDist": "https://jac-os.pages.dev/"
+    "beforeDevCommand": "npm run dev -- --host 0.0.0.0",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
   },
   "app": {
     "windows": [
       {
+        "label": "splashscreen",
+        "title": "JACos",
+        "url": "splashscreen.html",
+        "width": 460,
+        "height": 260,
+        "center": true,
+        "resizable": false,
+        "decorations": false,
+        "skipTaskbar": true,
+        "backgroundColor": "#0e0e11"
+      },
+      {
         "label": "main",
         "title": "JACos",
-        "url": "https://jac-os.pages.dev/",
         "width": 1180,
         "height": 780,
         "minWidth": 760,
         "minHeight": 560,
         "center": true,
-        "resizable": true
+        "resizable": true,
+        "visible": false,
+        "backgroundColor": "#0e0e11"
       }
     ],
     "security": {
-      "capabilities": []
+      "capabilities": ["main"]
     }
   },
   "bundle": {
@@ -31,7 +46,7 @@
     "targets": ["nsis"],
     "icon": ["icons/icon.ico", "icons/icon.png"],
     "shortDescription": "JACo's Soundcloud",
-    "longDescription": "A lightweight Rust desktop shell for JACo's Soundcloud, using the Windows WebView2 runtime instead of Electron.",
+    "longDescription": "A lightweight Rust desktop app for JACo's Soundcloud, with a locally bundled interface, signed automatic updates, and Windows WebView2.",
     "publisher": "Buffer",
     "category": "Music",
     "windows": {
@@ -47,6 +62,18 @@
       "webviewInstallMode": {
         "type": "downloadBootstrapper",
         "silent": true
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDJCRTQzRjNFQjY4MDA3MjYKUldRbUI0QzJQai9rS3hSaUozYmxEWnV2b3FvRGJ4VkhKcHVOVXE3RFBYVkFZTDdLWGJkazVDWU8K",
+      "endpoints": [
+        "https://github.com/bufferclick/JACos/releases/latest/download/latest.json"
+      ],
+      "requireSignedVersion": true,
+      "windows": {
+        "installMode": "passive"
       }
     }
   }

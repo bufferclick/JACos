@@ -11,9 +11,13 @@
  * CORS proxies) plus a scraped, verified client_id, remembered per-session.
  */
 
+import { isTauri } from '@tauri-apps/api/core';
 import { readJSON, writeJSON, readString, writeString, removeKey } from './storage';
 
 const API = 'https://api-v2.soundcloud.com';
+const PAGES_ORIGIN = 'https://jac-os.pages.dev';
+const BRIDGE_ORIGIN = isTauri() ? PAGES_ORIGIN : '';
+const bridgeURL = (path: string): string => `${BRIDGE_ORIGIN}${path}`;
 const MIN = 60_000;
 
 /* -------------------------------------------------------------------------- */
@@ -211,7 +215,7 @@ function looksLikeMissingRoute(res: Response, contentType: string): boolean {
 /** Ask the bridge once, cheaply, whether it exists at all. */
 async function bridgeExists(): Promise<boolean> {
   try {
-    const res = await fetch('/api/sc?probe=1', { headers: { accept: 'application/json' }, cache: 'no-store' });
+    const res = await fetch(bridgeURL('/api/sc?probe=1'), { headers: { accept: 'application/json' }, cache: 'no-store' });
     const ct = res.headers.get('content-type') ?? '';
     return res.ok && ct.includes('application/json');
   } catch {
@@ -233,7 +237,7 @@ async function bridgeJson<T>(pathOrUrl: string, params: Record<string, string | 
   const timer = setTimeout(() => ctrl.abort(), 15_000);
   let res: Response;
   try {
-    res = await fetch(`/api/sc?${q.toString()}`, {
+    res = await fetch(bridgeURL(`/api/sc?${q.toString()}`), {
       headers: { accept: 'application/json' },
       signal: ctrl.signal,
       // never serve a stale bridge answer from the HTTP cache
@@ -429,7 +433,7 @@ export function resetBridgeState(): void {
 /** Health probe for Settings: is the bridge deployed, and can it reach SoundCloud? */
 export async function probeBridge(fresh = false): Promise<{ deployed: boolean; ok: boolean; message: string }> {
   try {
-    const res = await fetch(`/api/sc?probe=1${fresh ? '&fresh=1' : ''}`, {
+    const res = await fetch(bridgeURL(`/api/sc?probe=1${fresh ? '&fresh=1' : ''}`), {
       headers: { accept: 'application/json' },
       cache: 'no-store',
     });
@@ -461,7 +465,7 @@ export async function probeBridge(fresh = false): Promise<{ deployed: boolean; o
 /** Run the bridge's own diagnostics (three real upstream calls). */
 export async function runBridgeDiagnostics(): Promise<{ ok: boolean; lines: string[] }> {
   try {
-    const res = await fetch('/api/sc?diag=1', { headers: { accept: 'application/json' }, cache: 'no-store' });
+    const res = await fetch(bridgeURL('/api/sc?diag=1'), { headers: { accept: 'application/json' }, cache: 'no-store' });
     if (!(res.headers.get('content-type') ?? '').includes('json')) {
       return { ok: false, lines: ['The bridge did not answer diagnostics — it may not be deployed on this host.'] };
     }
