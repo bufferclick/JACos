@@ -2,12 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { usePlayer } from '../state/PlayerContext';
 
 /**
- * Playback speed with a custom value, 0.1× to 10×.
+ * Playback speed with presets and a custom value from 0.25× to 3×.
  *
- * The presets cover normal listening; the slider and the number field cover
- * everything else (0.1× for learning a riff, 10× to skim a mix). Any typed
- * value snaps to 0.05 steps, which is fine enough to "match the beat" without
- * turning into a float mess.
+ * The presets cover normal listening; the slider and the exact-value field
+ * cover everything else. Values snap to 0.05 steps, which is fine enough to
+ * "match the beat" without turning into a float mess.
  *
  * **Pitch follows speed** by default — 1.5× is audibly higher, 0.75× is deeper,
  * like a tape played fast. Switching that off keeps voices natural.
@@ -48,7 +47,7 @@ export default function SpeedControl({
     };
   }, [open]);
 
-  /** 0.25× to 3×. Anything typed outside that is clamped, not accepted. */
+  /** 0.25× to 3×. Values outside the supported range are clamped. */
   const commit = (raw: string) => {
     const n = Number(raw.replace(',', '.'));
     if (Number.isFinite(n)) setSpeed(Math.min(3, Math.max(0.25, n)));
@@ -131,7 +130,7 @@ export default function SpeedControl({
           </label>
 
           <p className="speed-hint">
-            0.1× to 10×. This rate belongs to <strong>this song</strong> — the next track starts at 1× again.
+            0.25× to 3×. This rate belongs to <strong>this song</strong> — the next track starts at 1× again.
           </p>
         </div>
       )}

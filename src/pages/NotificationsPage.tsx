@@ -9,6 +9,7 @@ import {
   getUnblockRequests,
   getNotifications,
   getPendingUploads,
+  removeUnblockRequest,
   markNotificationsRead,
   reviewUpload,
   songToTrack,
@@ -55,6 +56,7 @@ export default function NotificationsPage({
   const [items, setItems] = useState<JacosNotification[]>([]);
   const [pending, setPending] = useState<JacosSong[]>([]);
   const [requests, setRequests] = useState<UnblockRequest[]>([]);
+  const [removingRequest, setRemovingRequest] = useState<string | null>(null);
   const [songCache, setSongCache] = useState<Record<string, JacosSong | null>>({});
   const [markingRead, setMarkingRead] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
@@ -176,6 +178,21 @@ export default function NotificationsPage({
     void load();
   };
 
+  const removeRequest = async (request: UnblockRequest) => {
+    if (!isOwner || removingRequest) return;
+    if (!window.confirm(`Remove “${request.title}” from the unblock hunt? This cannot be undone.`)) return;
+    setRemovingRequest(request.id);
+    const result = await removeUnblockRequest(request.id);
+    setRemovingRequest(null);
+    if (!result.ok) {
+      toast(result.error ?? 'Could not remove that request.', { ttl: 7000 });
+      void load();
+      return;
+    }
+    setRequests((prev) => prev.filter((item) => item.id !== request.id));
+    toast(`Removed “${request.title}” from the unblock hunt.`);
+  };
+
   const inboxItems = items.filter((n) => !HUNT_KINDS.has(n.kind));
   const huntItems = items.filter((n) => HUNT_KINDS.has(n.kind));
   const unreadHere = (list === 'inbox' ? inboxItems : huntItems).some((n) => !n.read);
@@ -213,7 +230,7 @@ export default function NotificationsPage({
               navigate('/notifications/unblock');
             }}
           >
-            Unblock hunt <span className="tab-count">{requests.length + huntItems.length}</span>
+            Unblock hunt <span className="tab-count">{requests.length}</span>
           </a>
         </div>
         {unreadHere && (
@@ -354,6 +371,17 @@ export default function NotificationsPage({
                       <a className="btn btn-sm btn-orange-solid" href={`/request/${encodeURIComponent(r.id)}`}>
                         {r.status === 'claimed' ? 'See it' : 'Upload it'}
                       </a>
+                      {isOwner && (
+                        <button
+                          className="btn btn-sm btn-danger"
+                          onClick={() => void removeRequest(r)}
+                          disabled={removingRequest !== null}
+                          aria-label={`Remove ${r.title} from the unblock hunt`}
+                          title="Remove this request from the hunt"
+                        >
+                          {removingRequest === r.id ? 'Removing…' : 'Remove'}
+                        </button>
+                      )}
                     </span>
                   </li>
                 ))}

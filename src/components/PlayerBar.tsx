@@ -382,8 +382,8 @@ export default function PlayerBar() {
         </div>
       </div>
       {moreOpen && (
-        <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && setMoreOpen(false)}>
-          <div className="modal modal-sm player-sheet" role="dialog" aria-modal="true" aria-label="Player options">
+        <div className="modal-overlay player-options-overlay" onMouseDown={(e) => e.target === e.currentTarget && setMoreOpen(false)}>
+          <div className="modal modal-sm player-sheet player-options-dialog" role="dialog" aria-modal="true" aria-label="Player options">
             <div className="modal-head">
               <h2 className="modal-title">Player</h2>
               <button className="icon-btn" onClick={() => setMoreOpen(false)} aria-label="Close">
@@ -404,7 +404,7 @@ export default function PlayerBar() {
                   aria-label="Volume"
                 />
               </div>
-              <div className="sheet-row">
+              <div className="sheet-row sheet-row-speed">
                 <span className="sheet-label">Speed</span>
                 <SpeedControl
                   speed={speed}

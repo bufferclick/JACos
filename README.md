@@ -2,7 +2,7 @@
 
 **Just Another Copy of Sweden's Soundcloud** — paste a public SoundCloud profile or playlist URL and stream what they publish, straight from SoundCloud's own CDN.
 
-[![version](https://img.shields.io/badge/version-0.9.9-ff5500.svg)](package.json)
+[![version](https://img.shields.io/badge/version-0.9.10-ff5500.svg)](package.json)
 [![license](https://img.shields.io/badge/license-MIT-ff5500.svg)](LICENSE)
 
 Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all audio belongs to its uploaders.
@@ -24,7 +24,7 @@ Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all
 - **Mirror tier for blocked songs** — some tracks are listed but have *no stream* (uploader disabled off-platform playback, region-locked, or Go+-only). No proxy fixes that, because SoundCloud offers nothing. Deploy the tiny mirror worker in `infra/mirror-worker` (free Cloudflare Workers, no keys), paste its URL in Settings → **Mirror audio**, and those tracks are fetched server-side, played through the normal chain and cached in the browser — so the second play never needs it again.
 - **Queue you can see and edit** — “Play next” and “Add to queue” from any row's … menu, an **Up next** panel in the player (badge shows the count), jump to any queued track, remove one, or clear the tail. Your hand-built queue survives a reload.
 - **Continue where you left off** — the last track and second are saved as you listen; the next visit puts it back in the player paused, with a **Continue** button that resumes exactly there (toggle in Settings).
-- **Playback speed** — 0.75× to 2× in the player bar, pitch-corrected, remembered.
+- **Playback speed** — 0.25× to 3×, with presets, a custom slider, an exact value field, and a pitch-follows-speed toggle on both desktop and mobile. Each rate is remembered per track.
 - **Artist pages that work** — search inside an artist's tracks, sort by newest / oldest / most played / most liked / A–Z, and **Follow** an artist (stored in this browser) so their newest uploads appear on Home as **New from people you follow**.
 - **Home that isn't empty** — new uploads from artists you follow, a **Jump back in** shelf (your queue, recently played, likes), and the usual search box.
 - **Downloads what it can** — when a format won't stream in `<audio>`, JACos downloads it through the API instead (progressive files directly, HLS by fetching the playlist plus every segment and joining them), verifies the result, and stores it in Cache Storage. Replays never touch the network.
@@ -115,6 +115,19 @@ Settings, **About**: version and build timestamp of the running build, GitHub li
 The version in the footer comes from `package.json` at build time (see `src/lib/buildInfo.ts`) — if the live site shows an older number, the deploy is stale, not the code.
 
 ## Changelog
+
+### 0.9.10
+
+**Full player controls on phones, a clearer unblock hunt, and the JACos v1 milestone.**
+
+- Playback speed on a phone now includes presets, a custom slider, exact value input, and the pitch-follows-speed setting. The player’s three-dot options open in a centered dialog.
+- Site owners can remove active unblock requests. The hunt count is the number of songs still waiting for copies, not notifications, and an accepted unblock earns +10 fame total.
+- The JACos v1 announcement links to the changelog. Its dedicated milestone card is separate from the package version history and stays after the announcement is retired.
+- Version 0.9.10.
+
+### JACos v1 milestone
+
+A product milestone card for JACos v1 remains in the changelog independently of the title announcement.
 
 ### 0.9.9
 
