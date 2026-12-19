@@ -43,7 +43,7 @@ export default function ProfilePlaylistPage({ username, id }: { username: string
   const [libraryTick, setLibraryTick] = useState(0);
   const [retryTick, setRetryTick] = useState(0);
   const [state, setState] = useState<LoadState>({ status: 'loading' });
-  const { playQueue, toggle, status: playerStatus, source, shuffle, toggleShuffle } = usePlayer();
+  const { playQueue, toggle, status: playerStatus, source } = usePlayer();
   const owner = currentUsername() === username.toLowerCase();
   const local = useMemo(() => getLocalPlaylist(id), [id, libraryTick]);
 
@@ -105,9 +105,8 @@ export default function ProfilePlaylistPage({ username, id }: { username: string
 
   const shuffleAll = useCallback(() => {
     if (!playlist || tracks.length === 0) return;
-    if (!shuffle) toggleShuffle();
-    playQueue(tracks, Math.floor(Math.random() * tracks.length), sourceInfo);
-  }, [playlist, tracks, shuffle, toggleShuffle, playQueue, sourceInfo]);
+    playQueue(tracks, Math.floor(Math.random() * tracks.length), sourceInfo, { shuffle: true });
+  }, [playlist, tracks, playQueue, sourceInfo]);
 
   if (owner && local) return <LocalPlaylistPage key={local.id} id={local.id} />;
 

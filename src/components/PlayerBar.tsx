@@ -301,12 +301,7 @@ export default function PlayerBar() {
 
         {/* ---- right side ---- */}
         <div className="pb-right">
-          {/*
-            Like sits first: on a phone `.pb-right` becomes `display: contents`,
-            so this one control joins the grid beside the title while the rest
-            of the group (queue, playlist, menu, speed, volume) is hidden and
-            lives in the ··· sheet instead.
-          */}
+          {/* Keep like and Add to playlist reachable on phones; the other bar tools stay tucked away. */}
 <span className="pb-like-slot">
         <button
           className={`pb-icon${isLiked ? ' is-on' : ''}`}
@@ -340,7 +335,7 @@ export default function PlayerBar() {
             </svg>
             {upNext.length > 0 && <span className="pb-badge" aria-hidden="true">{upNext.length > 9 ? '9+' : upNext.length}</span>}
           </button>
-          <span className="pb-tools"><AddToPlaylistButton track={current} size="bar" /></span>
+          <span className="pb-tools pb-playlist-tool"><AddToPlaylistButton track={current} size="bar" /></span>
           <span className="pb-tools"><TrackMenu track={current} size="bar" align="right" /></span>
           <SpeedControl
             speed={speed}

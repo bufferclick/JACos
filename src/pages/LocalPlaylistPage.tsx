@@ -24,7 +24,7 @@ import { toast } from '../lib/toast';
 import { currentUsername } from '../lib/account';
 
 export default function LocalPlaylistPage({ id }: { id: string }) {
-  const { playQueue, toggle, status, source, shuffle, toggleShuffle } = usePlayer();
+  const { playQueue, toggle, status, source } = usePlayer();
   const [tick, setTick] = useState(0);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState('');
@@ -83,10 +83,9 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
 
   const shuffleAll = useCallback(() => {
     if (!playlist || playlist.tracks.length === 0) return;
-    if (!shuffle) toggleShuffle();
     const start = Math.floor(Math.random() * playlist.tracks.length);
-    playQueue(playlist.tracks, start, sourceInfo as { type: 'local'; id: number; title: string });
-  }, [playlist, shuffle, toggleShuffle, playQueue, sourceInfo]);
+    playQueue(playlist.tracks, start, sourceInfo as { type: 'local'; id: number; title: string }, { shuffle: true });
+  }, [playlist, playQueue, sourceInfo]);
 
   /** Debounce quick mobile taps, then confirm the shared snapshot was updated. */
   const queuePublicOrderSync = useCallback((playlistId: string) => {

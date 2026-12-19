@@ -8665,8 +8665,7 @@ html[data-booting] #root {
   .pb-title { font-size: 13px; }
   .pb-artist { font-size: 11px; }
 
-  /* like + ···: one real cluster in the right-hand cell — NOT dissolved.
-     `display: contents` here is what used to swallow them. */
+  /* Like, Add to playlist, and ··· stay in the right-hand cell. */
   .pb-right {
     grid-area: like;
     display: flex !important;
@@ -8676,7 +8675,8 @@ html[data-booting] #root {
   }
   .pb-like-slot { display: inline-flex !important; align-items: center; }
   .pb-like-slot .pb-icon { width: 34px; height: 34px; }
-  .pb-right > *:not(.pb-like-slot):not(.pb-more) { display: none !important; }
+  .pb-playlist-tool { display: flex; align-items: center; }
+  .pb-right > *:not(.pb-like-slot):not(.pb-playlist-tool):not(.pb-more) { display: none !important; }
 
   /* the seek line: full width, thin, real touch target */
   .pb-timeline { grid-area: seek; width: 100%; gap: 6px; margin: 0; }
@@ -8708,7 +8708,7 @@ html[data-booting] #root {
     flex: 0 0 32px;
   }
 
-  .pb-viz, .pb-resume, .pb-volume, .pb-speed, .pb-tools { display: none !important; }
+  .pb-viz, .pb-resume, .pb-volume, .pb-speed, .pb-tools:not(.pb-playlist-tool) { display: none !important; }
   .pb-error { grid-column: 1 / -1; font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   /* no collapsed state exists any more — this makes the old rules inert */
