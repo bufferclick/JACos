@@ -2,7 +2,7 @@
 
 **Just Another Copy of Sweden's Soundcloud** — paste a public SoundCloud profile or playlist URL and stream what they publish, straight from SoundCloud's own CDN.
 
-[![version](https://img.shields.io/badge/version-0.9.10-ff5500.svg)](package.json)
+[![version](https://img.shields.io/badge/version-1.0.0-ff5500.svg)](package.json)
 [![license](https://img.shields.io/badge/license-MIT-ff5500.svg)](LICENSE)
 
 Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all audio belongs to its uploaders.
@@ -116,14 +116,14 @@ The version in the footer comes from `package.json` at build time (see `src/lib/
 
 ## Changelog
 
-### 0.9.10
+### 1.0.0
 
 **Full player controls on phones, a clearer unblock hunt, and the JACos v1 milestone.**
 
 - Playback speed on a phone now includes presets, a custom slider, exact value input, and the pitch-follows-speed setting. The player’s three-dot options open in a centered dialog.
 - Site owners can remove active unblock requests. The hunt count is the number of songs still waiting for copies, not notifications, and an accepted unblock earns +10 fame total.
 - The JACos v1 announcement links to the changelog. Its dedicated milestone card is separate from the package version history and stays after the announcement is retired.
-- Version 0.9.10.
+- Version 1.0.0.
 
 ### JACos v1 milestone
 
