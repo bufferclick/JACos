@@ -3,10 +3,14 @@ use serde::Serialize;
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MemoryUsage {
-    /// Exact sum of process working sets in bytes.
+    /// Sum of the sampled working sets in bytes.
     bytes: u64,
-    /// JACos plus the WebView2 processes in its process tree.
+    /// Number of the JACos shell and its descendants successfully sampled.
     process_count: usize,
+    /// Descendants that could not be sampled for a non-transient reason.
+    omitted_process_count: usize,
+    /// False when the process tree could not be enumerated; only JACos itself is sampled.
+    process_tree_available: bool,
 }
 
 #[tauri::command]
@@ -72,6 +76,7 @@ mod windows_memory {
         fn Process32FirstW(snapshot: Handle, entry: *mut ProcessEntry32W) -> i32;
         fn Process32NextW(snapshot: Handle, entry: *mut ProcessEntry32W) -> i32;
         fn OpenProcess(access: u32, inherit_handle: i32, process_id: u32) -> Handle;
+        fn GetCurrentProcess() -> Handle;
         fn CloseHandle(handle: Handle) -> i32;
         fn GetLastError() -> u32;
     }
@@ -145,42 +150,71 @@ mod windows_memory {
 
     pub fn measure() -> Result<MemoryUsage, String> {
         let root_pid = std::process::id();
-        let process_ids = process_tree(root_pid)?;
+        // A process-tree snapshot can fail temporarily while WebView2 is
+        // starting up. Still report the JACos shell's own working set instead
+        // of turning the whole indicator into "Unavailable".
+        let (process_ids, process_tree_available) = match process_tree(root_pid) {
+            Ok(process_ids) => (process_ids, true),
+            Err(_) => (HashSet::from([root_pid]), false),
+        };
+
         let mut bytes = 0_u64;
         let mut process_count = 0_usize;
+        let mut omitted_process_count = 0_usize;
 
         for process_id in process_ids {
-            let handle = unsafe {
-                OpenProcess(
-                    PROCESS_QUERY_INFORMATION | PROCESS_VM_READ,
-                    0,
-                    process_id,
-                )
+            // The current-process pseudo-handle avoids needlessly reopening
+            // ourselves with VM_READ rights; descendants still need real handles.
+            let handle = if process_id == root_pid {
+                unsafe { GetCurrentProcess() }
+            } else {
+                unsafe {
+                    OpenProcess(
+                        PROCESS_QUERY_INFORMATION | PROCESS_VM_READ,
+                        0,
+                        process_id,
+                    )
+                }
             };
             if handle.is_null() {
                 let error = unsafe { GetLastError() };
-                // A WebView2 child can exit between the process snapshot and
-                // OpenProcess. It is no longer using RAM, so omit that race.
-                if error == ERROR_INVALID_PARAMETER {
+                // WebView2 processes can exit between the snapshot and the
+                // read. Ignore that race, but don't let one inaccessible child
+                // hide the memory that Windows did let us measure.
+                if error == ERROR_INVALID_HANDLE || error == ERROR_INVALID_PARAMETER {
                     continue;
                 }
-                return Err(format!(
-                    "Windows could not measure JACos process {process_id} (error {error})."
-                ));
+                if process_id == root_pid {
+                    return Err(format!(
+                        "Windows could not measure the JACos process (error {error})."
+                    ));
+                }
+                omitted_process_count += 1;
+                continue;
             }
-            let handle = OwnedHandle(handle);
+            // GetCurrentProcess returns a pseudo-handle and must not be closed.
+            let _owned_handle = (process_id != root_pid).then(|| OwnedHandle(handle));
 
             let mut counters: ProcessMemoryCountersEx = unsafe { zeroed() };
             let counters_size = size_of::<ProcessMemoryCountersEx>() as u32;
             counters.cb = counters_size;
-            if unsafe { GetProcessMemoryInfo(handle.0, &mut counters, counters_size) } == 0 {
+            if unsafe { GetProcessMemoryInfo(handle, &mut counters, counters_size) } == 0 {
                 let error = unsafe { GetLastError() };
                 if error == ERROR_INVALID_HANDLE || error == ERROR_INVALID_PARAMETER {
+                    if process_id == root_pid {
+                        return Err(format!(
+                            "Windows could not read the JACos process memory (error {error})."
+                        ));
+                    }
                     continue;
                 }
-                return Err(format!(
-                    "Windows could not read memory for JACos process {process_id} (error {error})."
-                ));
+                if process_id == root_pid {
+                    return Err(format!(
+                        "Windows could not read the JACos process memory (error {error})."
+                    ));
+                }
+                omitted_process_count += 1;
+                continue;
             }
 
             bytes = bytes
@@ -196,6 +230,8 @@ mod windows_memory {
         Ok(MemoryUsage {
             bytes,
             process_count,
+            omitted_process_count,
+            process_tree_available,
         })
     }
 }
