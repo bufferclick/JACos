@@ -29,7 +29,7 @@ export interface ReleaseNote {
 
 export const RELEASES: ReleaseNote[] = [
   {
-    version: '0.9.10',
+    version: '1.0.0',
     month: '2026-12',
     headline: 'Full player controls on phones, a clearer unblock hunt, and the JACos v1 milestone',
     items: [
