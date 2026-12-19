@@ -29,6 +29,14 @@ export interface ReleaseNote {
 
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '1.0.2',
+    month: '2026-12',
+    headline: 'The Playlist action is easy to find on phones',
+    items: [
+      'The mobile player now puts a labeled Playlist button beside Repeat in the transport row. It opens the same Add to playlist dialog as desktop.',
+    ],
+  },
+  {
     version: '1.0.1',
     month: '2026-12',
     headline: 'Playlists follow their order, with a more reliable mobile player',

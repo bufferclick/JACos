@@ -208,6 +208,9 @@ export default function PlayerBar() {
             <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7.5h11l-2.8-2.8M17 12.5H6l2.8 2.8" /></svg>
             {repeat === 'one' && <span className="repeat-one-badge" aria-hidden="true">1</span>}
           </button>
+          <span className="pb-mobile-playlist">
+            <AddToPlaylistButton track={current} size="bar" mobileLabel="Playlist" />
+          </span>
         </div>
 
         {/* ---- artwork + title + timeline ---- */}
@@ -301,7 +304,7 @@ export default function PlayerBar() {
 
         {/* ---- right side ---- */}
         <div className="pb-right">
-          {/* Keep like and Add to playlist reachable on phones; the other bar tools stay tucked away. */}
+          {/* Keep the like beside track info on phones; the playlist action joins the transport row below. */}
 <span className="pb-like-slot">
         <button
           className={`pb-icon${isLiked ? ' is-on' : ''}`}
@@ -335,7 +338,7 @@ export default function PlayerBar() {
             </svg>
             {upNext.length > 0 && <span className="pb-badge" aria-hidden="true">{upNext.length > 9 ? '9+' : upNext.length}</span>}
           </button>
-          <span className="pb-tools pb-playlist-tool"><AddToPlaylistButton track={current} size="bar" mobileLabel="Playlist" /></span>
+          <span className="pb-tools"><AddToPlaylistButton track={current} size="bar" /></span>
           <span className="pb-tools"><TrackMenu track={current} size="bar" align="right" /></span>
           <SpeedControl
             speed={speed}
