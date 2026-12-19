@@ -9268,3 +9268,144 @@ body.is-reordering * { cursor: grabbing !important; }
 @media (max-width: 760px) {
   .runtime-memory { min-height: 30px; gap: 5px; padding: 0 7px; }
 }
+
+/* JACos v1 announcement: persistent until explicitly retired, with a small
+   confetti burst that respects reduced-motion preferences. */
+.v1-announcement {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 10px 0 8px;
+  border: 1px solid color-mix(in srgb, var(--orange) 40%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--orange-tint) 74%, var(--panel));
+  color: var(--text);
+  font-size: 11.5px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.v1-announcement strong { font-size: 11.5px; font-weight: 800; }
+.v1-announcement a { color: var(--orange); font-size: 11px; font-weight: 800; text-decoration: none; }
+.v1-announcement a:hover { text-decoration: underline; text-underline-offset: 2px; }
+.v1-confetti { position: relative; display: inline-block; flex: 0 0 16px; width: 16px; height: 16px; }
+.v1-confetti i { position: absolute; display: block; width: 3px; height: 6px; border-radius: 1px; animation: v1-confetti-dance 1.8s ease-in-out infinite; }
+.v1-confetti i:nth-child(1) { top: 1px; left: 7px; background: #ff9b37; transform: rotate(15deg); }
+.v1-confetti i:nth-child(2) { top: 5px; left: 1px; background: #37b26b; transform: rotate(-28deg); animation-delay: -.35s; }
+.v1-confetti i:nth-child(3) { top: 9px; left: 5px; background: #6c8cff; transform: rotate(24deg); animation-delay: -.7s; }
+.v1-confetti i:nth-child(4) { top: 3px; left: 12px; background: #ff5a7a; transform: rotate(32deg); animation-delay: -.9s; }
+.v1-confetti i:nth-child(5) { top: 10px; left: 12px; width: 4px; height: 3px; border-radius: 50%; background: #ffd447; animation-delay: -.5s; }
+@keyframes v1-confetti-dance {
+  0%, 100% { translate: 0 0; }
+  50% { translate: 0 -3px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .v1-confetti i { animation: none; }
+}
+
+/* The mobile player menu is a centered dialog, not the generic phone sheet. */
+@media (max-width: 760px) {
+  .player-options-overlay {
+    align-items: center;
+    justify-content: center;
+    padding: max(16px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
+    overflow-y: auto;
+  }
+  .player-options-dialog {
+    width: min(420px, calc(100vw - 24px));
+    max-width: 420px;
+    height: auto;
+    max-height: calc(100dvh - 32px);
+    margin: auto;
+    border-radius: 16px;
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+    overflow: hidden;
+  }
+  .player-options-dialog .player-sheet-body { min-height: 0; overflow-y: auto; }
+  .player-options-dialog .pb-speed {
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    min-width: 56px;
+    min-height: 38px;
+    font-size: 13px;
+  }
+  .player-options-dialog .sheet-row-speed { flex-wrap: wrap; }
+  .player-options-dialog .sheet-row-speed > .speed-wrap { display: contents; }
+  .player-options-dialog .sheet-row-speed .speed-pop {
+    position: static;
+    flex: 1 0 100%;
+    width: 100%;
+    box-sizing: border-box;
+    margin-top: 4px;
+  }
+  .player-options-dialog .speed-preset { min-height: 34px; }
+  .player-options-dialog .speed-slider { min-width: 0; min-height: 28px; }
+  .player-options-dialog .speed-exact { flex-wrap: wrap; }
+}
+
+/* Keep the release announcement beside the brand on desktop. On a narrow
+   header it gets its own centered line so its message and changelog link never
+   disappear behind the account controls. */
+@media (max-width: 760px) {
+  :root { --nav-h: 84px; }
+  .topnav { height: auto; }
+  .topnav-inner {
+    height: auto;
+    min-height: 52px;
+    flex-wrap: wrap;
+    row-gap: 2px;
+    padding: 6px 12px 8px;
+  }
+  .topnav-inner > .topnav-menu { order: 0; }
+  .topnav-inner > .logo { order: 1; }
+  .topnav-inner > .topnav-right { order: 2; margin-left: auto; }
+  .topnav-inner > .v1-announcement {
+    order: 3;
+    flex: 0 0 100%;
+    justify-content: center;
+    min-height: 28px;
+    margin: 0;
+  }
+}
+
+/* The fixed-height mobile header above wraps into two deliberate rows. */
+
+/* The product-milestone card is intentionally distinct from numbered package releases. */
+.release.is-milestone {
+  border-color: color-mix(in srgb, var(--orange) 55%, var(--border));
+  background: color-mix(in srgb, var(--orange-tint) 35%, var(--panel));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--orange) 18%, transparent) inset;
+}
+.release.is-milestone .release-head h2 { color: var(--orange); }
+.release-tag-milestone {
+  border: 1px solid color-mix(in srgb, var(--orange) 36%, var(--border));
+  background: var(--panel);
+  color: var(--orange);
+}
+
+@media (min-width: 761px) and (max-width: 1023px) {
+  .topnav { height: auto; }
+  .topnav-inner {
+    height: auto;
+    min-height: 48px;
+    flex-wrap: wrap;
+    row-gap: 4px;
+    padding: 6px 12px;
+  }
+  .topnav-inner > .topnav-menu { order: 0; }
+  .topnav-inner > .logo { order: 1; }
+  .topnav-inner .search { order: 2; flex: 1 1 180px; min-width: 0; max-width: none; }
+  .topnav-inner > .topnav-right { order: 3; margin-left: auto; }
+  .topnav-inner > .v1-announcement {
+    order: 4;
+    flex: 0 0 100%;
+    justify-content: center;
+    margin: 0;
+    gap: 4px;
+    padding-right: 7px;
+    padding-left: 6px;
+  }
+  .v1-announcement strong, .v1-announcement a { font-size: 10px; }
+}

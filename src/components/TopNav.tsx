@@ -118,6 +118,13 @@ export default function TopNav() {
             </svg>
           </button>
           <Logo size={40} />
+          <div className="v1-announcement" role="group" aria-label="JACos v1 release announcement">
+            <span className="v1-confetti" aria-hidden="true">
+              <i /><i /><i /><i /><i />
+            </span>
+            <strong>Update v1 releases!</strong>
+            <a href="/changelog">View changes</a>
+          </div>
           <form className="search" role="search" onSubmit={(e) => void submit(e)}>
             <svg className="search-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <circle cx="7" cy="7" r="5.2" stroke="currentColor" strokeWidth="1.6" />

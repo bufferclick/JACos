@@ -23,37 +23,47 @@ export default function ChangelogPage() {
       </header>
 
       <ol className="changelog-list">
-        {RELEASES.map((release, index) => (
-          <li key={release.version} id={`v${release.version}`} className={`release${index === 0 ? ' is-latest' : ''}`}>
-            <div className="release-head">
-              <h2>
-                v{release.version}
-                {index === 0 && <span className="release-tag">latest</span>}
-              </h2>
-              <time dateTime={release.month}>{formatMonth(release.month)}</time>
-            </div>
-            <p className="release-headline">{release.headline}</p>
+        {RELEASES.map((release) => {
+          const isLatest = !release.milestone && release.version === appVersion;
+          const heading = release.milestone ? 'JACos v1' : `v${release.version}`;
+          const id = release.milestone ? 'v1' : `v${release.version}`;
+          return (
+            <li
+              key={release.milestone ? 'jacos-v1-milestone' : release.version}
+              id={id}
+              className={`release${isLatest ? ' is-latest' : ''}${release.milestone ? ' is-milestone' : ''}`}
+            >
+              <div className="release-head">
+                <h2>
+                  {heading}
+                  {isLatest && <span className="release-tag">latest</span>}
+                  {release.milestone && <span className="release-tag release-tag-milestone">milestone</span>}
+                </h2>
+                <time dateTime={release.month}>{formatMonth(release.month)}</time>
+              </div>
+              <p className="release-headline">{release.headline}</p>
 
-            {release.items.length > 0 && (
-              <ul className="release-items">
-                {release.items.map((item) => (
-                  <li key={item}>{item}</li>
-                ))}
-              </ul>
-            )}
-
-            {release.fixes && release.fixes.length > 0 && (
-              <>
-                <h3 className="release-sub">Fixed</h3>
-                <ul className="release-items release-fixes">
-                  {release.fixes.map((item) => (
+              {release.items.length > 0 && (
+                <ul className="release-items">
+                  {release.items.map((item) => (
                     <li key={item}>{item}</li>
                   ))}
                 </ul>
-              </>
-            )}
-          </li>
-        ))}
+              )}
+
+              {release.fixes && release.fixes.length > 0 && (
+                <>
+                  <h3 className="release-sub">Fixed</h3>
+                  <ul className="release-items release-fixes">
+                    {release.fixes.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </li>
+          );
+        })}
       </ol>
 
       <p className="changelog-note">

@@ -15,6 +15,8 @@
 
 export interface ReleaseNote {
   version: string;
+  /** A product milestone card, kept separate from the package version history. */
+  milestone?: boolean;
   /** ISO year-month of the release; exact day is intentionally not shown */
   month: string;
   /** one line: the shape of the update */
@@ -26,6 +28,30 @@ export interface ReleaseNote {
 }
 
 export const RELEASES: ReleaseNote[] = [
+  {
+    version: '0.9.10',
+    month: '2026-12',
+    headline: 'Full player controls on phones, a clearer unblock hunt, and the JACos v1 milestone',
+    items: [
+      'Playback speed on a phone now includes presets, a custom slider, an exact value field, and the pitch-follows-speed setting.',
+      'The player’s three-dot options open as a centered dialog on phones instead of a bottom sheet.',
+      'Site owners can remove active unblock requests; the hunt count reflects songs waiting for copies, not the number of notifications sent about them.',
+    ],
+    fixes: [
+      'An accepted unblock earns +10 fame total, not +11.',
+    ],
+  },
+  {
+    version: '1',
+    milestone: true,
+    month: '2026-12',
+    headline: 'JACos v1 brings the whole player and unblock hunt together on every screen.',
+    items: [
+      'The complete speed controls travel with the mobile player: choose a preset, fine-tune a custom rate, enter an exact value, and decide whether pitch follows speed.',
+      'The options dialog stays centered on phones, while the unblock hunt stays focused on songs that still need a playable copy.',
+      'Site-owner moderation can clear an active request, and an accepted unblock earns +10 fame total.',
+    ],
+  },
   {
     version: '0.9.9',
     month: '2026-12',

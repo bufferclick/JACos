@@ -73,7 +73,7 @@ create table if not exists public.jacos_mod_actions (
   id          bigserial primary key,
   actor       text not null,
   target      text not null,
-  action      text not null,          -- ban | unban | approve | deny
+  action      text not null,          -- ban | unban | approve | deny | remove_unblock_request
   kind        text,                   -- account | ip | device (bans only)
   detail      text,
   created_at  timestamptz not null default now()
@@ -292,8 +292,8 @@ begin
    where id = p_id;
 
   if p_accept then
-    -- +1 for the song, +10 because it is an unblock
-    v_fame := 1 + case when v_unblocks > 0 then 10 else 0 end;
+    -- An unblock earns +10 fame total; ordinary uploads earn +1.
+    v_fame := case when v_unblocks > 0 then 10 else 1 end;
     update public.jacos_profiles set fame = fame + v_fame, updated_at = now()
      where user_id = v_upload.user_id;
 
@@ -2071,7 +2071,7 @@ begin
   end if;
 
   if p_accept then
-    v_fame := 1 + case when v_unblocks > 0 then 10 else 0 end;
+    v_fame := case when v_unblocks > 0 then 10 else 1 end;
     update public.jacos_profiles set fame = fame + v_fame, updated_at = now()
      where user_id = v_upload.user_id;
 
@@ -2369,3 +2369,42 @@ begin
 end;
 $fn$;
 grant execute on function public.jacos_unblock_request(uuid) to anon, authenticated;
+
+/*
+ * Removing a request is a moderation action, not a client-side list edit.
+ * The helper is callable only by authenticated users and checks the owner flag
+ * again inside the security-definer function before deleting an active row.
+ */
+create or replace function public.jacos_remove_unblock_request(p_id uuid)
+returns jsonb
+language plpgsql security definer
+set search_path = public
+as $fn$
+declare
+  v_actor text;
+  v_request public.jacos_unblock_requests;
+begin
+  if auth.uid() is null or not public.jacos_is_owner() then
+    raise exception 'not allowed' using errcode = '42501';
+  end if;
+
+  select username into v_actor from public.jacos_profiles where user_id = auth.uid();
+
+  delete from public.jacos_unblock_requests
+   where id = p_id and status in ('open', 'claimed')
+   returning * into v_request;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'Request no longer exists or is not active.');
+  end if;
+
+  insert into public.jacos_mod_actions (actor, target, action, detail)
+  values (v_actor, coalesce(v_request.requester_name, 'unknown'), 'remove_unblock_request',
+          v_request.title || ' (' || v_request.id::text || ')');
+
+  perform public.jacos_ping('unblock_requests', jsonb_build_object('removed', v_request.id));
+  return jsonb_build_object('ok', true, 'id', v_request.id);
+end;
+$fn$;
+revoke all on function public.jacos_remove_unblock_request(uuid) from public, anon;
+grant execute on function public.jacos_remove_unblock_request(uuid) to authenticated;

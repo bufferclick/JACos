@@ -651,6 +651,16 @@ export async function getUnblockRequests(): Promise<UnblockRequest[]> {
   }
 }
 
+/** Remove an active unblock request. The server independently checks site ownership. */
+export async function removeUnblockRequest(id: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const result = await rpcCall<{ ok?: boolean; error?: string }>('jacos_remove_unblock_request', { p_id: id });
+    return result?.ok ? { ok: true } : { ok: false, error: result?.error ?? 'Could not remove that request.' };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Could not remove that request.' };
+  }
+}
+
 /**
  * Ask for an unblock. Everyone but you gets a notification, and the first
  * person to send an accepted copy claims it.
