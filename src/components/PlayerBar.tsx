@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { usePlayer } from '../state/PlayerContext';
 import { artwork, type SCTrack } from '../lib/soundcloud';
 import { navigate, soundcloudArtistPath, soundcloudTrackPath } from '../lib/router';
@@ -381,7 +382,8 @@ export default function PlayerBar() {
       </button>
         </div>
       </div>
-      {moreOpen && (
+      {/* Escape the fixed player's stacking context so the dialog can cover the mobile tab bar. */}
+      {moreOpen && createPortal(
         <div className="modal-overlay player-options-overlay" onMouseDown={(e) => e.target === e.currentTarget && setMoreOpen(false)}>
           <div className="modal modal-sm player-sheet player-options-dialog" role="dialog" aria-modal="true" aria-label="Player options">
             <div className="modal-head">
@@ -434,7 +436,8 @@ export default function PlayerBar() {
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
       <QueuePanel open={queueOpen} onClose={() => setQueueOpen(false)} />
     </div>
