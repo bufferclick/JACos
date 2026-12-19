@@ -4,9 +4,10 @@
  * Three things it must get right, all of them learned from watching the last
  * version behave badly:
  *
- *  1. **Never break playback.** Capturing a media element is permanent, so the
- *     graph is created once per page and never disconnected. Every failure path
- *     leaves the plain `<audio>` untouched.
+ *  1. **Never break playback.** The player keeps its shared audio element on
+ *     the browser's native path because queue tracks can be cross-origin. The
+ *     visualiser only borrows an existing analyser graph; it never captures or
+ *     re-routes the audio element.
  *
  *  2. **Stereo, mirrored, without a seam.** The two halves meet in the middle
  *     and grow *outward* — the left channel's bars point left, the right
@@ -29,7 +30,6 @@ import { effectAnalysers, shouldUseAudioGraph } from '../lib/audioEffects';
 
 interface Tap {
   ctx: AudioContext;
-  splitter: ChannelSplitterNode;
   analyserL: AnalyserNode;
   analyserR: AnalyserNode;
   dataL: Uint8Array;
@@ -41,7 +41,6 @@ interface Tap {
 }
 
 let tap: Tap | null = null;
-let tapFailed = false;
 /**
  * Frames where the analysers were silent although the element was playing.
  *
@@ -53,73 +52,27 @@ let tapFailed = false;
  */
 let silentFrames = 0;
 
-function ensureTap(audio: HTMLAudioElement): Tap | null {
-  if (tap) return tap;
-  if (tapFailed || !shouldUseAudioGraph()) {
-    tapFailed = true;
-    return null;
-  }
+function ensureTap(): Tap | null {
+  if (tap || !shouldUseAudioGraph()) return tap;
 
-  // The player routes the element through one shared graph. That
-  // graph cannot be re-created — a second `createMediaElementSource` on the
-  // same element throws — so the analysers are borrowed from it instead.
+  // Never create a MediaElementSource here. Capturing the shared element is
+  // irreversible and can silence a later cross-origin track. Borrow a graph
+  // only if the player has explicitly provided one; otherwise use the clock
+  // based visual fallback.
   const shared = effectAnalysers();
-  if (shared) {
-    tap = {
-      ctx: shared.ctx,
-      splitter: null as unknown as ChannelSplitterNode,
-      analyserL: shared.left,
-      analyserR: shared.right,
-      dataL: new Uint8Array(shared.left.frequencyBinCount),
-      dataR: new Uint8Array(shared.right.frequencyBinCount),
-      timeL: new Uint8Array(shared.left.fftSize),
-      timeR: new Uint8Array(shared.right.fftSize),
-      mono: false,
-    };
-    return tap;
-  }
+  if (!shared) return null;
 
-  try {
-    const Ctor =
-      window.AudioContext ??
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctor) throw new Error('no Web Audio');
-
-    const ctx = new Ctor();
-    const source = ctx.createMediaElementSource(audio);
-    const splitter = ctx.createChannelSplitter(2);
-
-    const analyserL = ctx.createAnalyser();
-    const analyserR = ctx.createAnalyser();
-    for (const a of [analyserL, analyserR]) {
-      a.fftSize = 1024; // ~21 Hz per bin: enough to see bass lines, not just a blur
-      a.smoothingTimeConstant = 0.35; // low enough to hit on the beat
-      a.minDecibels = -88;
-      a.maxDecibels = -12;
-    }
-
-    source.connect(splitter);
-    splitter.connect(analyserL, 0);
-    splitter.connect(analyserR, 1);
-    // the sound must still reach the speakers, untouched
-    source.connect(ctx.destination);
-
-    tap = {
-      ctx,
-      splitter,
-      analyserL,
-      analyserR,
-      dataL: new Uint8Array(analyserL.frequencyBinCount),
-      dataR: new Uint8Array(analyserR.frequencyBinCount),
-      timeL: new Uint8Array(analyserL.fftSize),
-      timeR: new Uint8Array(analyserR.fftSize),
-      mono: false,
-    };
-    return tap;
-  } catch {
-    tapFailed = true;
-    return null;
-  }
+  tap = {
+    ctx: shared.ctx,
+    analyserL: shared.left,
+    analyserR: shared.right,
+    dataL: new Uint8Array(shared.left.frequencyBinCount),
+    dataR: new Uint8Array(shared.right.frequencyBinCount),
+    timeL: new Uint8Array(shared.left.fftSize),
+    timeR: new Uint8Array(shared.right.fftSize),
+    mono: false,
+  };
+  return tap;
 }
 
 export default function Visualizer({
@@ -146,7 +99,7 @@ export default function Visualizer({
     canvas.height = Math.round(height * dpr);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    let t = ensureTap(audio);
+    let t = ensureTap();
     const resumeIfNeeded = () => {
       if (t && t.ctx.state === 'suspended' && playing) void t.ctx.resume().catch(() => undefined);
     };
@@ -209,9 +162,9 @@ export default function Visualizer({
       g.clearRect(0, 0, width, height);
       accentRgb = readAccent();
 
-      // the shared graph may appear after this component mounts (it is built on
-      // the first play), so try again until it does
-      if (!t) t = ensureTap(audio);
+      // A safe shared graph may appear after this component mounts. If none is
+      // available, the player remains native and the clock-based fallback runs.
+      if (!t) t = ensureTap();
       let lData: Uint8Array | null = null;
       let rData: Uint8Array | null = null;
       let level = 0;

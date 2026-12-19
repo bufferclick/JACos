@@ -11,7 +11,7 @@ import {
 import type Hls from 'hls.js';
 import { getTrackById, hydrateTrack, type SCTrack } from '../lib/soundcloud';
 import { toast } from '../lib/toast';
-import { applyEffects, attachEffects, cutEffects, resumeEffects, resumeEffectsAsync, detachEffects, effectAnalysers, isMobileDevice } from '../lib/audioEffects';
+import { isMobileDevice } from '../lib/audioEffects';
 import { readString, writeString } from '../lib/storage';
 import {
   recordQualifiedPlay,
@@ -567,10 +567,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (attempt === 0) fallbackDepthRef.current = 0;
 
       attemptingRef.current = true;
-      // Web Audio refuses to carry cross-origin media that was fetched without
-      // CORS: the element plays, the graph outputs silence. JACo's uploads come
-      // from the storage CDN, so ask for CORS explicitly (the bucket allows it).
-      // Same-origin blobs and the cache do not care either way.
+      // JACo's storage bucket serves CORS headers, so opt those uploads into
+      // CORS. Leave SoundCloud and third-party streams in native no-CORS mode;
+      // their CDNs may not expose the headers a Web Audio graph would require.
       audio.crossOrigin = track.jacos ? 'anonymous' : null;
       // A fresh start (no saved second handed in) abandons the old spot: the
       // last session's position belongs to the last session's song.
@@ -604,13 +603,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       /** `true` when sound is actually coming out. */
       const play = async (override?: { startAt?: number }): Promise<boolean> => {
         try {
-          // the effect chain must be running before sound goes through it, and
-          // the resume has to *finish* — starting play while the context is
-          // still suspended is what made the first press of a JACo's upload
-          // silent until you pressed it again.
-          attachEffects(audio);
-          resumeEffects();
-          await resumeEffectsAsync();
+          // Keep the shared element on its native output path. A
+          // MediaElementAudioSourceNode permanently captures it, and a
+          // cross-origin SoundCloud source without CORS then produces silence;
+          // disconnecting that node cannot restore the browser's native path.
           try {
             await audio.play();
           } catch (playErr) {
@@ -618,7 +614,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             // Nothing attached (raced load) and not an autoplay refusal → re-arm.
             if ((name === 'NotSupportedError' || name === 'AbortError') && !isAutoplayBlock(playErr)) {
               await rearm();
-              await resumeEffectsAsync();
               await audio.play();
             } else {
               throw playErr;
@@ -707,7 +702,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             if (audio.readyState >= 3 || audio.currentTime > 0.15) return true;
           }
           try {
-            await resumeEffectsAsync();
             await audio.play();
             if (!audio.paused && (audio.readyState >= 3 || audio.currentTime > 0.15)) return true;
           } catch (err) {
@@ -1081,7 +1075,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     } else {
       setStatus('paused');
       audio.pause();
-      cutEffects();
     }
   }, [audio, loadAndPlay]);
 
@@ -1265,9 +1258,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         if (cached) {
           const url = URL.createObjectURL(cached);
           objectUrlRef.current = url;
+          activeKeyRef.current = 'cache';
           audio.src = url;
         } else if (chain[0]) {
           const url = await chain[0].resolveUrl();
+          activeKeyRef.current = chain[0].key;
           audio.src = url;
         } else {
           // no source yet: show the restored second anyway, so the UI is right
@@ -1363,10 +1358,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('pagehide', save);
   }, [audio]);
 
-  /** Pause, with a click-free mute of the output. */
+  /** Pause the native media element. */
   const pauseNow = useCallback(() => {
     audio.pause();
-    cutEffects();
   }, [audio]);
 
   const toggle = useCallback(() => {
@@ -1399,8 +1393,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         /* seek before metadata is best-effort */
       }
     }
-    // the click is also the gesture that lets the effect graph run
-    resumeEffects();
     // resume in place; if the browser started blocked, this click is the
     // user gesture that unblocks it (no reload needed)
     if (blockedRef.current) {
@@ -1502,35 +1494,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   /* ---------------- audio element wiring ---------------- */
 
+  // Keep the shared media element on the browser's native path. A
+  // MediaElementAudioSourceNode captures it permanently and can silence
+  // cross-origin SoundCloud URLs without CORS; the visualiser uses its safe
+  // clock-based fallback instead of claiming ownership of the audio element.
   useEffect(() => {
+    // Re-apply the listener's existing output setting at each track boundary;
+    // changing sources must never reset their volume or mute choice.
     audio.volume = muted ? 0 : volume;
-  }, [audio, volume, muted]);
-
-  // Route the element through the shared graph once (the visualiser's analysers
-  // live there). If Web Audio is unavailable this returns null and playback is
-  // simply untouched.
-  useEffect(() => {
-    attachEffects(audio);
-    const resume = () => resumeEffects();
-    window.addEventListener('pointerdown', resume, { capture: true });
-    window.addEventListener('keydown', resume, { capture: true });
-    return () => {
-      window.removeEventListener('pointerdown', resume, { capture: true } as EventListenerOptions);
-      window.removeEventListener('keydown', resume, { capture: true } as EventListenerOptions);
-    };
-  }, [audio]);
-
-  // Desktop browsers may suspend Web Audio while backgrounded. Resume the
-  // optional visual/effects graph when returning; mobile devices never route
-  // playback through it (see shouldUseAudioGraph) so their native audio session
-  // can continue while the screen is locked.
-  useEffect(() => {
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible' && !audio.paused) resumeEffects();
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [audio]);
+  }, [audio, volume, muted, current?.id]);
 
   useEffect(() => {
     // Some browsers drop the rate when a new source is attached, so this runs
@@ -1553,7 +1525,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     // an account that saved 8× before the ceiling existed comes back at 3×
     const own = Math.min(3, Math.max(0.25, trackSpeeds[String(current.id)] ?? trackSpeeds.global ?? 1));
     setSpeedState(own);
-    applyEffects();
     // deliberately only when the track changes — editing the map for the
     // current track must not fight the audio element
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1582,16 +1553,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       lastProgressRef.current = Date.now();
     };
     const onPause = () => setStatus((s) => (s === 'loading' ? s : 'paused'));
-    /**
-     * Playing but producing nothing.
-     *
-     * A cross-origin media element routed through Web Audio without CORS plays
-     * silently: the element's clock runs and the graph outputs zeros. If the
-     * song is making progress but the analysers see nothing for a few seconds,
-     * take the element out of the effects graph for this session and reload the
-     * source plainly — audible without the shelf beats silent with it.
-     */
-    const silenceFrames = { count: 0, reloaded: false };
     const onProgress = () => {
       lastProgressRef.current = Date.now();
     };
@@ -1605,28 +1566,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const t = currentTrackRef.current;
       if (!t || attemptingRef.current) return;
       if (audio.paused || audio.ended || audio.readyState === 0) return;
-      // silence check: the clock advances, the graph sees nothing
-      if (!audio.paused && !silenceFrames.reloaded && audio.currentTime > 2) {
-        const reading = effectAnalysers();
-        if (reading) {
-          const buf = new Uint8Array(reading.mono.frequencyBinCount);
-          reading.mono.getByteFrequencyData(buf as Uint8Array<ArrayBuffer>);
-          let peak = 0;
-          for (let i = 0; i < buf.length; i += 4) peak = Math.max(peak, buf[i]);
-          silenceFrames.count = peak > 0 ? 0 : silenceFrames.count + 1;
-          if (silenceFrames.count >= 3) {
-            // Three quiet checks (~15 s) while the song moves: the graph is not
-            // carrying this sound. Play it plainly instead of silently.
-            silenceFrames.reloaded = true;
-            silenceFrames.count = 0;
-            detachEffects(audio);
-            const at = audio.currentTime;
-            toast('Sound was being swallowed by the effects — playing it directly.', { ttl: 6000 });
-            void loadRef.current(t, { startAt: at, attempt: fallbackDepthRef.current });
-          }
-        }
-      }
-
       const idle = Date.now() - lastProgressRef.current;
       if (Number.isFinite(audio.currentTime) && idle > STALL_TIMEOUT_MS) {
         lastProgressRef.current = Date.now();
@@ -1852,7 +1791,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setHandler('play', () => {
       void (async () => {
         try {
-          await resumeEffectsAsync();
           if (!audio.paused || !current) return;
           if (!audio.currentSrc || audio.readyState === 0) {
             await loadAndPlay(current, resumedFrom === null ? undefined : { startAt: resumedFrom });
