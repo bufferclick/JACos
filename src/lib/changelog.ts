@@ -27,6 +27,21 @@ export interface ReleaseNote {
 
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '0.9.9',
+    month: '2026-12',
+    headline: 'Track changes that stay audible, and a real RAM reading',
+    items: [
+      'The shared player audio stays on the browser’s native path, so cross-origin SoundCloud streams do not become silent inside a Web Audio graph while the playhead keeps moving.',
+      'The visualiser uses its playback-clock fallback when no safe analyser graph is available.',
+      'The Windows app now reports JACos and its WebView2 process-tree memory use. Partial totals are clearly marked as lower bounds.',
+    ],
+    fixes: [
+      'Automatic track changes preserve the listener’s existing volume and mute setting; switching songs does not change or save a different value.',
+      'Touch devices using desktop-site mode are recognized so optional background caching does not compete with live playback.',
+      'A failed RAM refresh keeps the last successful reading visible instead of discarding it.',
+    ],
+  },
+  {
     version: '0.9.8',
     month: '2026-12',
     headline: 'Your account is the library; the browser is only a temporary view',

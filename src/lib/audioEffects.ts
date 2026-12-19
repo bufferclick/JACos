@@ -1,13 +1,14 @@
 /**
- * The player's audio graph.
+ * Optional Web Audio graph helpers for a CORS-clean media element.
  *
- * This used to be a bass boost plus a reverb send. Both are **gone** (asked for
- * twice: "remove bass boost and reverb") — the element is now routed straight
- * through a limiter, which does nothing audible on its own and exists so the
- * graph still has a fixed shape for the visualiser's analysers.
+ * The shared player deliberately keeps its `<audio>` on the browser's native
+ * output path: `createMediaElementSource` permanently captures an element, and
+ * cross-origin SoundCloud media without CORS then produces silence. The player
+ * no longer attaches that shared element here; its visualiser borrows analysers
+ * only if a safe graph is provided.
  *
- * The graph itself must stay: `createMediaElementSource` can only be called
- * once per element, and the analysers that drive the waveform live here.
+ * Bass boost and reverb were removed. This optional graph now contains only a
+ * transparent limiter and analysers.
  */
 
 /** Kept so old stored settings typecheck; nothing reads them any more. */
@@ -81,9 +82,23 @@ let currentEffects: TrackEffects = { ...DEFAULT_EFFECTS };
 export function isMobileDevice(): boolean {
   if (typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent || '';
-  const iOS = /iPad|iPhone|iPod/i.test(ua) ||
+  const userAgentData = (navigator as Navigator & { userAgentData?: { mobile?: boolean } }).userAgentData;
+  const ios = /iPad|iPhone|iPod/i.test(ua) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  return iOS || /Android|\bMobile\b/i.test(ua);
+  const mobileUa = /Android|\bMobile\b|Windows Phone|IEMobile/i.test(ua);
+  const coarsePointer = typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches;
+  const smallTouchScreen = typeof window !== 'undefined' &&
+    navigator.maxTouchPoints > 0 &&
+    Math.min(window.screen.width, window.screen.height) <= 900;
+
+  // Some browsers let phones/tablets request the desktop site, which removes
+  // "Mobile" from the UA and could let optional whole-file caching compete with
+  // live playback. Touch/coarse-pointer signals catch those devices without
+  // relying on the UA alone.
+  return !!userAgentData?.mobile || ios || mobileUa ||
+    (navigator.maxTouchPoints > 0 && coarsePointer) || smallTouchScreen;
 }
 
 export function shouldUseAudioGraph(): boolean {
@@ -219,15 +234,11 @@ export async function resumeEffectsAsync(): Promise<void> {
 }
 
 /**
- * Take the audio element back out of the effects graph.
- *
- * `createMediaElementSource` cannot be undone, but it can be **bypassed**: the
- * element is re-attached to the destination directly, so sound comes out
- * untouched. That is the last resort when the graph is producing silence for
- * something that is definitely playing (media fetched without CORS is the usual
- * cause) — plain sound beats a silent "enhanced" one.
- *
- * The graph itself is kept alive so a later track can still use it.
+ * Disconnect the graph's processing nodes and connect the source to its
+ * destination directly. This changes routing but does not undo
+ * `createMediaElementSource` or restore the element's native output path; a
+ * CORS-restricted media source may still emit silence. Do not use this as a
+ * recovery path for cross-origin media.
  */
 export function detachEffects(audio: HTMLAudioElement): void {
   if (!graph) return;

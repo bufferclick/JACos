@@ -2,7 +2,7 @@
 
 **Just Another Copy of Sweden's Soundcloud** — paste a public SoundCloud profile or playlist URL and stream what they publish, straight from SoundCloud's own CDN.
 
-[![version](https://img.shields.io/badge/version-0.9.8-ff5500.svg)](package.json)
+[![version](https://img.shields.io/badge/version-0.9.9-ff5500.svg)](package.json)
 [![license](https://img.shields.io/badge/license-MIT-ff5500.svg)](LICENSE)
 
 Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all audio belongs to its uploaders.
@@ -115,6 +115,15 @@ Settings, **About**: version and build timestamp of the running build, GitHub li
 The version in the footer comes from `package.json` at build time (see `src/lib/buildInfo.ts`) — if the live site shows an older number, the deploy is stale, not the code.
 
 ## Changelog
+
+### 0.9.9
+
+**Track changes stay audible, and the Windows app shows its RAM use.**
+
+- The shared audio element stays on the browser’s native path, so cross-origin SoundCloud tracks are not routed through a Web Audio graph that can silence them while playback continues.
+- Automatic track changes reapply the existing volume and mute choice without changing either setting. Touch devices using desktop-site mode are also recognized so optional background caching does not compete with live playback.
+- The Windows RAM indicator reports JACos and its WebView2 process tree. Partial readings are marked as lower bounds, and a failed refresh keeps the last successful value visible.
+- Version 0.9.9.
 
 ### 0.9.8
 
