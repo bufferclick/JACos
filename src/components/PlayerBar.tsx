@@ -335,7 +335,7 @@ export default function PlayerBar() {
             </svg>
             {upNext.length > 0 && <span className="pb-badge" aria-hidden="true">{upNext.length > 9 ? '9+' : upNext.length}</span>}
           </button>
-          <span className="pb-tools pb-playlist-tool"><AddToPlaylistButton track={current} size="bar" /></span>
+          <span className="pb-tools pb-playlist-tool"><AddToPlaylistButton track={current} size="bar" mobileLabel="Playlist" /></span>
           <span className="pb-tools"><TrackMenu track={current} size="bar" align="right" /></span>
           <SpeedControl
             speed={speed}
