@@ -8634,6 +8634,9 @@ html[data-booting] #root {
    3. A switched-off profile section still showed its number.
    ========================================================================== */
 
+/* The optional playlist label is only shown in the compact mobile player. */
+.track-action-mobile-label { display: none; }
+
 /* ---- the phone player: one height, three rows, every button ------------
    Desktop markup is untouched. On a phone the artwork, title block, like,
    timeline and transport each get their own cell; the transport is a real
@@ -8676,6 +8679,17 @@ html[data-booting] #root {
   .pb-like-slot { display: inline-flex !important; align-items: center; }
   .pb-like-slot .pb-icon { width: 34px; height: 34px; }
   .pb-playlist-tool { display: flex; align-items: center; }
+  .pb-playlist-tool .track-action {
+    width: auto;
+    padding: 0 6px;
+    gap: 4px;
+    white-space: nowrap;
+  }
+  .pb-playlist-tool .track-action-mobile-label {
+    display: inline;
+    font-size: 10px;
+    font-weight: 700;
+  }
   .pb-right > *:not(.pb-like-slot):not(.pb-playlist-tool):not(.pb-more) { display: none !important; }
 
   /* the seek line: full width, thin, real touch target */
