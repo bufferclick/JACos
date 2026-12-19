@@ -23,7 +23,7 @@ export default function PublicPlaylistPage({ slug, initial }: { slug: string; in
     | { status: 'upstream-error'; playlist: PublicPlaylist; snapshotCount: number }
     | { status: 'ready'; playlist: PublicPlaylist; tracks: SCTrack[] }
   >({ status: 'loading' });
-  const { playQueue, toggle, status, source, shuffle, toggleShuffle } = usePlayer();
+  const { playQueue, toggle, status, source } = usePlayer();
 
   useEffect(() => {
     let alive = true;
@@ -78,10 +78,9 @@ export default function PublicPlaylistPage({ slug, initial }: { slug: string; in
 
   const shuffleAll = useCallback(() => {
     if (state.status !== 'ready' || state.tracks.length === 0) return;
-    if (!shuffle) toggleShuffle();
     const start = Math.floor(Math.random() * state.tracks.length);
-    playQueue(state.tracks, start, sourceInfo);
-  }, [state, shuffle, toggleShuffle, playQueue, sourceInfo]);
+    playQueue(state.tracks, start, sourceInfo, { shuffle: true });
+  }, [state, playQueue, sourceInfo]);
 
   if (state.status === 'loading') {
     return (

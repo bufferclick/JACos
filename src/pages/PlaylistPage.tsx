@@ -22,7 +22,7 @@ type LoadState =
 
 export default function PlaylistPage({ id }: { id: number }) {
   const [state, setState] = useState<LoadState>({ status: 'loading' });
-  const { playQueue, toggle, status, source, shuffle, toggleShuffle } = usePlayer();
+  const { playQueue, toggle, status, source } = usePlayer();
 
   const load = useCallback(async () => {
     setState({ status: 'loading' });
@@ -54,10 +54,9 @@ export default function PlaylistPage({ id }: { id: number }) {
 
   const shuffleAll = useCallback(() => {
     if (state.status !== 'ready' || state.tracks.length === 0) return;
-    if (!shuffle) toggleShuffle();
     const start = Math.floor(Math.random() * state.tracks.length);
-    playQueue(state.tracks, start, { type: 'playlist', id, title: state.playlist.title });
-  }, [state, shuffle, toggleShuffle, playQueue, id]);
+    playQueue(state.tracks, start, { type: 'playlist', id, title: state.playlist.title }, { shuffle: true });
+  }, [state, playQueue, id]);
 
   const totalDuration = useMemo(
     () => (state.status === 'ready' ? state.tracks.reduce((sum, t) => sum + (t.duration || 0), 0) : 0),

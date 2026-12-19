@@ -73,7 +73,7 @@ interface PlayerContextValue {
   resumedFrom: number | null;
   /** a restored position that no audio element is attached to yet */
   pendingStart: number | null;
-  playQueue: (tracks: SCTrack[], startIndex: number, source: PlaySource) => void;
+  playQueue: (tracks: SCTrack[], startIndex: number, source: PlaySource, options?: { shuffle?: boolean }) => void;
   /** play this track right after the current one */
   playNext: (track: SCTrack) => void;
   /** append this track to the end of the queue */
@@ -328,6 +328,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [pendingStart, setPendingStart] = useState<number | null>(null);
   const currentRef = useRef<SCTrack | null>(null);
   currentRef.current = current;
+  const statusRef = useRef(status);
+  statusRef.current = status;
+  const playbackIntentRef = useRef(false);
+  const resumeAfterForegroundRef = useRef(false);
   const upNextRef = useRef(upNext);
   upNextRef.current = upNext;
   const resumeAppliedRef = useRef(false);
@@ -379,6 +383,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const reportFailure = useCallback(
     (track: SCTrack, message: string) => {
+      playbackIntentRef.current = false;
+      resumeAfterForegroundRef.current = false;
       setStatus('error');
       setErrorMessage(message);
       // A song that will not play is a request waiting to happen: the page
@@ -557,6 +563,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const loadAndPlay = useCallback(
     async (track: SCTrack, opts: LoadOptions = {}) => {
+      playbackIntentRef.current = true;
       const token = ++loadToken.current;
       const skip = new Set(opts.skip ?? []);
       const attempt = opts.attempt ?? 0;
@@ -928,6 +935,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         }
         if (superseded()) return;
         const message = err instanceof Error ? err.message : 'Could not load this track.';
+        playbackIntentRef.current = false;
+        resumeAfterForegroundRef.current = false;
         setStatus('error');
         setErrorMessage(message);
       } finally {
@@ -1002,13 +1011,21 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   );
 
   const playQueue = useCallback(
-    (tracks: SCTrack[], startIndex: number, src: PlaySource) => {
+    (tracks: SCTrack[], startIndex: number, src: PlaySource, options?: { shuffle?: boolean }) => {
       // A list that arrived malformed must never take the page down with it.
       const list = Array.isArray(tracks) ? tracks : [];
       const playable = list.filter(isFullTrack);
       if (playable.length === 0) {
         toast('No streamable tracks in this list.');
         return;
+      }
+      // A normal playlist selection follows the playlist order, even if shuffle
+      // was left on from another source. The Shuffle All actions opt in explicitly.
+      if (src.type === 'playlist' || src.type === 'local') {
+        const shouldShuffle = options?.shuffle === true;
+        shuffleRef.current = shouldShuffle;
+        setShuffle(shouldShuffle);
+        writeString('shuffle', shouldShuffle ? '1' : '0');
       }
       const fullIndex = list.filter(isFullTrack).indexOf(list[startIndex] as SCTrack);
       const clamped = Math.max(0, Math.min(playable.length - 1, fullIndex === -1 ? 0 : fullIndex));
@@ -1030,6 +1047,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         // already the current song: never reload it. Playing means "leave it
         // alone", paused means "carry on from where it was".
         if (audio.paused && status !== 'loading') {
+          playbackIntentRef.current = true;
           void audio.play().catch(() => {
             /* the next press is the gesture */
           });
@@ -1073,6 +1091,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setIndex(0);
       void loadAndPlay(q[0]);
     } else {
+      playbackIntentRef.current = false;
+      resumeAfterForegroundRef.current = false;
       setStatus('paused');
       audio.pause();
     }
@@ -1360,6 +1380,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   /** Pause the native media element. */
   const pauseNow = useCallback(() => {
+    playbackIntentRef.current = false;
+    resumeAfterForegroundRef.current = false;
+    statusRef.current = 'paused';
     audio.pause();
   }, [audio]);
 
@@ -1395,6 +1418,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
     // resume in place; if the browser started blocked, this click is the
     // user gesture that unblocks it (no reload needed)
+    playbackIntentRef.current = true;
     if (blockedRef.current) {
       void loadAndPlay(current);
       return;
@@ -1548,11 +1572,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const onPlay = () => {
+      playbackIntentRef.current = true;
+      statusRef.current = 'playing';
       setStatus('playing');
       setBlocked(false);
       lastProgressRef.current = Date.now();
     };
-    const onPause = () => setStatus((s) => (s === 'loading' ? s : 'paused'));
+    const onPause = () => {
+      if (statusRef.current !== 'loading') statusRef.current = 'paused';
+      setStatus((s) => (s === 'loading' ? s : 'paused'));
+    };
     const onProgress = () => {
       lastProgressRef.current = Date.now();
     };
@@ -1561,10 +1590,73 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const onWaiting = () => {
       lastProgressRef.current = lastProgressRef.current || Date.now();
     };
+    const resumeAfterForeground = () => {
+      // Background tabs throttle media events and timers. Start a fresh stall
+      // window on return instead of mistaking that silence for a dead stream.
+      lastProgressRef.current = Date.now();
+      if (document.visibilityState !== 'visible' || !resumeAfterForegroundRef.current) return;
+      resumeAfterForegroundRef.current = false;
+
+      const track = currentTrackRef.current;
+      if (!track || !audio.paused || audio.ended || attemptingRef.current || statusRef.current === 'loading') return;
+      const at = audio.currentTime;
+      const startAt = Number.isFinite(at) && at > 2 ? at : undefined;
+      if (!audio.currentSrc || audio.readyState === 0) {
+        void loadRef.current(track, { startAt });
+        return;
+      }
+      void audio.play().then(
+        () => {
+          setBlocked(false);
+          setErrorMessage(null);
+        },
+        (error) => {
+          if (isAutoplayBlock(error)) {
+            setBlocked(true);
+            setStatus('paused');
+            setErrorMessage('Press play to start audio.');
+            return;
+          }
+          if (attemptingRef.current || currentTrackRef.current?.id !== track.id) return;
+          const key = activeKeyRef.current;
+          if (key) {
+            const nextSkip = new Set(skipRef.current);
+            nextSkip.add(key);
+            skipRef.current = nextSkip;
+          }
+          void loadRef.current(track, {
+            skip: new Set(skipRef.current),
+            attempt: fallbackDepthRef.current + 1,
+            startAt,
+          });
+        },
+      );
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        if (playbackIntentRef.current) resumeAfterForegroundRef.current = true;
+        lastProgressRef.current = Date.now();
+        return;
+      }
+      resumeAfterForeground();
+    };
+    const onPageHide = () => {
+      if (playbackIntentRef.current) resumeAfterForegroundRef.current = true;
+      lastProgressRef.current = Date.now();
+    };
+    const onPageShow = () => resumeAfterForeground();
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pageshow', onPageShow);
+
     window.clearInterval(stallTimerRef.current);
     stallTimerRef.current = window.setInterval(() => {
       const t = currentTrackRef.current;
       if (!t || attemptingRef.current) return;
+      if (document.visibilityState !== 'visible') {
+        lastProgressRef.current = Date.now();
+        return;
+      }
       if (audio.paused || audio.ended || audio.readyState === 0) return;
       const idle = Date.now() - lastProgressRef.current;
       if (Number.isFinite(audio.currentTime) && idle > STALL_TIMEOUT_MS) {
@@ -1649,6 +1741,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       }
 
       const message = 'The stream failed to load. Try again, or check Settings → connection.';
+      playbackIntentRef.current = false;
+      resumeAfterForegroundRef.current = false;
       setStatus('error');
       setErrorMessage(message);
       toast(message, {
@@ -1666,6 +1760,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     audio.addEventListener('waiting', onWaiting);
     return () => {
       window.clearInterval(stallTimerRef.current);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pageshow', onPageShow);
       audio.removeEventListener('play', onPlay);
       audio.removeEventListener('pause', onPause);
       audio.removeEventListener('durationchange', onDurationChange);
@@ -1675,7 +1772,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       audio.removeEventListener('progress', onProgress);
       audio.removeEventListener('waiting', onWaiting);
     };
-  }, [audio, next, scSourceUrl]);
+  }, [audio, next, scSourceUrl, setBlocked]);
 
   // Autoplay policy blocked the start: the very next tap/keypress anywhere
   // starts the music, because that gesture is exactly what the browser wants.
@@ -1789,6 +1886,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
 
     setHandler('play', () => {
+      playbackIntentRef.current = true;
       void (async () => {
         try {
           if (!audio.paused || !current) return;
