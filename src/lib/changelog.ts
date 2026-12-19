@@ -29,6 +29,18 @@ export interface ReleaseNote {
 
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '1.0.1',
+    month: '2026-12',
+    headline: 'Playlists follow their order, with a more reliable mobile player',
+    items: [
+      'The Add to playlist control stays within reach in the mobile player.',
+    ],
+    fixes: [
+      'Starting a playlist normally follows its listed order even if shuffle was left on elsewhere; Shuffle All still shuffles.',
+      'Background-tab timer throttling no longer triggers a false stream-stall recovery. If the browser pauses active playback while hidden, the player tries to resume at the same track and position when you return.',
+    ],
+  },
+  {
     version: '1.0.0',
     month: '2026-12',
     headline: 'Full player controls on phones, a clearer unblock hunt, and the JACos v1 milestone',
