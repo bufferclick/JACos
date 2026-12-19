@@ -2,7 +2,7 @@
 
 **Just Another Copy of Sweden's Soundcloud** — paste a public SoundCloud profile or playlist URL and stream what they publish, straight from SoundCloud's own CDN.
 
-[![version](https://img.shields.io/badge/version-1.0.1-ff5500.svg)](package.json)
+[![version](https://img.shields.io/badge/version-1.0.2-ff5500.svg)](package.json)
 [![license](https://img.shields.io/badge/license-MIT-ff5500.svg)](LICENSE)
 
 Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all audio belongs to its uploaders.
@@ -115,6 +115,13 @@ Settings, **About**: version and build timestamp of the running build, GitHub li
 The version in the footer comes from `package.json` at build time (see `src/lib/buildInfo.ts`) — if the live site shows an older number, the deploy is stale, not the code.
 
 ## Changelog
+
+### 1.0.2
+
+**The Playlist action is easy to find on phones.**
+
+- The mobile player now puts a labeled Playlist button beside Repeat in the transport row. It opens the same Add to playlist dialog as desktop.
+- Version 1.0.2.
 
 ### 1.0.1
 

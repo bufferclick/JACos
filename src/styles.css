@@ -8634,7 +8634,8 @@ html[data-booting] #root {
    3. A switched-off profile section still showed its number.
    ========================================================================== */
 
-/* The optional playlist label is only shown in the compact mobile player. */
+/* The mobile-only playlist control stays beside the repeat action in the transport row. */
+.pb-mobile-playlist { display: none; }
 .track-action-mobile-label { display: none; }
 
 /* ---- the phone player: one height, three rows, every button ------------
@@ -8668,7 +8669,7 @@ html[data-booting] #root {
   .pb-title { font-size: 13px; }
   .pb-artist { font-size: 11px; }
 
-  /* Like, Add to playlist, and ··· stay in the right-hand cell. */
+  /* Like and ··· stay beside the track; playlist action joins the transport row. */
   .pb-right {
     grid-area: like;
     display: flex !important;
@@ -8678,19 +8679,22 @@ html[data-booting] #root {
   }
   .pb-like-slot { display: inline-flex !important; align-items: center; }
   .pb-like-slot .pb-icon { width: 34px; height: 34px; }
-  .pb-playlist-tool { display: flex; align-items: center; }
-  .pb-playlist-tool .track-action {
+  .pb-mobile-playlist { display: flex; align-items: center; flex: 0 0 auto; }
+  .pb-mobile-playlist .track-action {
     width: auto;
+    min-width: 34px;
+    height: 34px;
+    min-height: 34px;
     padding: 0 6px;
     gap: 4px;
     white-space: nowrap;
   }
-  .pb-playlist-tool .track-action-mobile-label {
+  .pb-mobile-playlist .track-action-mobile-label {
     display: inline;
     font-size: 10px;
     font-weight: 700;
   }
-  .pb-right > *:not(.pb-like-slot):not(.pb-playlist-tool):not(.pb-more) { display: none !important; }
+  .pb-right > *:not(.pb-like-slot):not(.pb-more) { display: none !important; }
 
   /* the seek line: full width, thin, real touch target */
   .pb-timeline { grid-area: seek; width: 100%; gap: 6px; margin: 0; }
@@ -8698,7 +8702,7 @@ html[data-booting] #root {
   .pb-seek { height: 18px; }
   .pb-seek-thumb { width: 11px; height: 11px; margin-left: -5.5px; }
 
-  /* the transport: row three, centred, all five buttons on a phone */
+  /* the transport: row three, centred, with the playlist action after repeat */
   .pb-controls {
     grid-area: ctrl;
     display: flex;
@@ -8722,7 +8726,7 @@ html[data-booting] #root {
     flex: 0 0 32px;
   }
 
-  .pb-viz, .pb-resume, .pb-volume, .pb-speed, .pb-tools:not(.pb-playlist-tool) { display: none !important; }
+  .pb-viz, .pb-resume, .pb-volume, .pb-speed, .pb-tools { display: none !important; }
   .pb-error { grid-column: 1 / -1; font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   /* no collapsed state exists any more — this makes the old rules inert */
@@ -8731,6 +8735,10 @@ html[data-booting] #root {
   body.has-player .app-main { padding-bottom: calc(var(--playerbar-h) + var(--tabbar-h) + 24px); }
   body.has-player .page { padding-bottom: calc(var(--playerbar-h) + var(--tabbar-h) + 24px); }
   body.has-player .footer { padding-bottom: calc(var(--playerbar-h) + var(--tabbar-h) + 16px); }
+}
+
+@media (max-width: 360px) {
+  .pb-mobile-playlist .track-action-mobile-label { display: none; }
 }
 
 /* a very short phone in landscape gives the seek line up, not the buttons */
