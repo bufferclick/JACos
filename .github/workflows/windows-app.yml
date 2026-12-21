@@ -37,7 +37,17 @@ jobs:
           targets: x86_64-pc-windows-msvc
 
       - name: Build JACos installer
-        run: npm run desktop:build
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP 'jacos-installer-build.log'
+          & npm run desktop:build *> $log
+          $buildExitCode = $LASTEXITCODE
+          Get-Content -Path $log
+          if ($buildExitCode -ne 0) {
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '### Windows installer build output (last 100 lines)'
+            Get-Content -Path $log -Tail 100 | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+            exit $buildExitCode
+          }
 
       - name: Name installer jacossetup.exe
         shell: pwsh
