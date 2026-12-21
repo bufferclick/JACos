@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { isTauri } from '@tauri-apps/api/core';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import '@fontsource-variable/inter';
 import './styles.css';
 import App from './App';
@@ -11,7 +11,6 @@ import { applyTheme, getThemePref, holdCachedPaint, paintStoredProfileTheme, pai
 import { installLinkInterceptor, installPointerFocusGuard } from './lib/router';
 import { registerServiceWorker } from './lib/pwa';
 import { startUpdateWatch } from './lib/updateWatch';
-import { startDesktopUpdater } from './lib/desktopUpdater';
 import { initAccount } from './lib/account';
 import { loadStoredSession } from './lib/supabase';
 
@@ -34,7 +33,7 @@ try {
   const boot = document.getElementById('root');
   if (boot && boot.childElementCount === 0) {
     boot.innerHTML =
-      '<div style="display:grid;place-items:center;min-height:60vh;font-family:Inter,system-ui,sans-serif;color:var(--orange,#ff5500);font-size:13px;letter-spacing:.08em;font-weight:800">[\\]</div>';
+      '<div data-jacos-boot-placeholder style="display:grid;place-items:center;min-height:60vh;font-family:Inter,system-ui,sans-serif;color:var(--orange,#ff5500);font-size:13px;letter-spacing:.08em;font-weight:800">[\\]</div>';
   }
 } catch {
   /* ignore */
@@ -111,6 +110,11 @@ void initAccount();
 const container = document.getElementById('root');
 if (!container) throw new Error('Missing #root element');
 
+function showDesktopWindow(): void {
+  if (!isTauri()) return;
+  void invoke('app_ready').catch((error) => console.error('Could not show the JACos startup error:', error));
+}
+
 function bootFailed(err: unknown): void {
   // If React never mounts, the page is a grey rectangle and the user has no
   // way out. Always leave a visible, working reload instead.
@@ -122,6 +126,8 @@ function bootFailed(err: unknown): void {
       <button onclick="location.reload()" style="margin-top:14px;padding:10px 18px;border:0;border-radius:999px;background:#f50;color:#fff;font-weight:700;font-size:14px;cursor:pointer">Reload</button>
       <p style="margin-top:10px;color:#6f6f6f;font-size:12px">Still stuck? Open Settings → Reset connection, or clear this site&rsquo;s data.</p>
     </div>`;
+  revealApp();
+  showDesktopWindow();
 }
 
 try {
@@ -130,16 +136,14 @@ try {
       <App />
     </StrictMode>,
   );
-  // Two frames: one for React's commit, one for the browser to style it, so
-  // the first thing painted is already the finished theme. Desktop updates
-  // start only after that first visible frame.
-  requestAnimationFrame(() => requestAnimationFrame(() => {
-    revealApp();
-    startDesktopUpdater();
-  }));
+  // A hidden Tauri WebView may pause requestAnimationFrame. Its first committed
+  // React layout effect reveals the theme and tells Rust to show the window;
+  // browsers can use the usual two-frame first-paint guard.
+  if (!isTauri()) {
+    requestAnimationFrame(() => requestAnimationFrame(() => revealApp()));
+  }
 } catch (err) {
   bootFailed(err);
-  revealApp();
 }
 
 // A throw during the first render escapes the try above (React schedules it).

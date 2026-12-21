@@ -9459,3 +9459,58 @@ body.is-reordering * { cursor: grabbing !important; }
 .playlist-offline-status summary { cursor: pointer; font-weight: 650; }
 .playlist-offline-status ul { display: grid; gap: 5px; margin: 7px 0 0; padding-left: 18px; }
 .playlist-offline-status li { overflow-wrap: anywhere; }
+
+/* Tauri borderless desktop-window title bar. */
+:root { --desktop-windowbar-height: 36px; }
+.desktop-windowbar {
+  position: sticky;
+  top: 0;
+  z-index: 120;
+  display: flex;
+  width: 100%;
+  height: var(--desktop-windowbar-height);
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.desktop-windowbar + .topnav { top: var(--desktop-windowbar-height); }
+.desktop-windowbar-drag {
+  display: flex;
+  min-width: 0;
+  height: 100%;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  color: var(--text);
+  cursor: default;
+  -webkit-app-region: drag;
+}
+.desktop-windowbar-drag img { display: block; flex: 0 0 auto; border-radius: 4px; pointer-events: none; }
+.desktop-windowbar-drag span { font-size: 12px; font-weight: 650; letter-spacing: .01em; }
+.desktop-windowbar-controls { display: flex; height: 100%; flex: 0 0 auto; }
+.desktop-window-control {
+  display: grid;
+  width: 46px;
+  height: 100%;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background-color .12s, color .12s;
+}
+.desktop-window-control:hover { background: var(--panel-grey); color: var(--text); }
+.desktop-window-control.is-close:hover { background: #c42b1c; color: #fff; }
+.desktop-window-control svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+.desktop-window-control:focus-visible { position: relative; z-index: 1; outline-offset: -3px; }
+.desktop-windowbar ~ .app-shell .rail {
+  top: calc(var(--desktop-windowbar-height) + 48px);
+  height: calc(100vh - var(--desktop-windowbar-height) - 48px);
+  height: calc(100dvh - var(--desktop-windowbar-height) - 48px);
+}

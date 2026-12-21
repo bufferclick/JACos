@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-app-ready"
+description = "Allows the hosted JACos window to finish startup and dismiss the splash screen."
+commands.allow = ["app_ready"]

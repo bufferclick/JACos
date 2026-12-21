@@ -1,6 +1,7 @@
 import { PlayerProvider, usePlayer } from './state/PlayerContext';
 import { useRoute } from './lib/router';
 import TopNav, { GITHUB_URL } from './components/TopNav';
+import DesktopWindowBar from './components/DesktopWindowBar';
 import PlayerBar from './components/PlayerBar';
 import BlockedPrompt from './components/BlockedPrompt';
 import Toasts from './components/Toasts';
@@ -9,8 +10,10 @@ import GitHubMark from './components/GitHubMark';
 import { appVersion, buildTitle } from './lib/buildInfo';
 import { mentionTarget } from './lib/query';
 import { navigate } from './lib/router';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import { checkForUpdate } from './lib/updateWatch';
+import { startDesktopUpdater } from './lib/desktopUpdater';
 import Home from './pages/Home';
 import UserPage from './pages/UserPage';
 import PlaylistPage from './pages/PlaylistPage';
@@ -46,7 +49,7 @@ import NavRail from './components/NavRail';
 import TabBar from './components/TabBar';
 import { migrateLegacyLikes } from './lib/localLibrary';
 import AppErrorBoundary from './components/AppErrorBoundary';
-import { holdCachedPaint, isProfileTheme, paintOwnTheme, setOwnTheme, themeOwner } from './lib/theme';
+import { holdCachedPaint, isProfileTheme, paintOwnTheme, revealApp, setOwnTheme, themeOwner } from './lib/theme';
 import { getPublicProfile } from './lib/supabase';
 import { currentUsername, onAccountChange } from './lib/account';
 import { onLiveChange } from './lib/live';
@@ -301,6 +304,17 @@ export default function App() {
     void migrateLegacyLikes();
   }, []);
 
+  // Tauri keeps the main window hidden until React has committed its first UI.
+  // Reveal the themed shell first, then let Rust show the window and dismiss the
+  // dark splash screen in the same startup handoff.
+  useLayoutEffect(() => {
+    if (!isTauri()) return;
+    revealApp();
+    void invoke('app_ready')
+      .then(() => startDesktopUpdater())
+      .catch((error) => console.error('Could not finish opening the JACos window:', error));
+  }, []);
+
   /*
    * Ask the server which build it is running, as soon as the app is mounted.
    *
@@ -315,6 +329,7 @@ export default function App() {
   return (
     <AppErrorBoundary resetKey="app" scope="app">
       <PlayerProvider>
+        <DesktopWindowBar />
         <TopNav />
         <div className="app-shell">
           <NavRail />

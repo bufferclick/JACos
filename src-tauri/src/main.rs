@@ -3,45 +3,47 @@
 mod memory;
 
 use std::{thread, time::Duration};
-use tauri::{webview::PageLoadEvent, Manager};
+use tauri::{AppHandle, Manager, WebviewWindow};
+
+/// Show the desktop window only after React has committed its first themed UI.
+#[tauri::command]
+fn app_ready(window: WebviewWindow, app: AppHandle) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Only the main JACos window can finish startup.".to_string());
+    }
+
+    window.show().map_err(|error| error.to_string())?;
+    let _ = window.set_focus();
+    if let Some(splash) = app.get_webview_window("splashscreen") {
+        let _ = splash.close();
+    }
+    Ok(())
+}
 
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
-            let main_window = app.get_webview_window("main");
-            let splash_window = app.get_webview_window("splashscreen");
-
-            if let Some(main_window) = main_window {
-                let splash_on_load = splash_window.clone();
-                main_window.on_page_load(move |window, payload| {
-                    if matches!(payload.event(), PageLoadEvent::Finished) {
-                        let _ = window.show();
-                        let _ = window.set_focus();
-                        if let Some(splash) = &splash_on_load {
-                            let _ = splash.close();
-                        }
+            if let Some(main_window) = app.get_webview_window("main") {
+                let splash_on_timeout = app.get_webview_window("splashscreen");
+                let main_timeout = main_window.clone();
+                thread::spawn(move || {
+                    // A broken or stale frontend must not leave the splash up
+                    // forever. Normal startup calls app_ready as soon as the
+                    // first React tree is committed, well before this fallback.
+                    thread::sleep(Duration::from_secs(15));
+                    if !main_timeout.is_visible().unwrap_or(false) {
+                        let _ = main_timeout.show();
+                        let _ = main_timeout.set_focus();
+                    }
+                    if let Some(splash) = splash_on_timeout {
+                        let _ = splash.close();
                     }
                 });
-
-                // If WebView2 never reports a completed navigation, do not leave
-                // the startup card covering the app forever. The bundled shell
-                // is local, so this is only a last-resort failure path.
-                if let Some(splash) = splash_window {
-                    let main_timeout = main_window.clone();
-                    thread::spawn(move || {
-                        thread::sleep(Duration::from_secs(15));
-                        let _ = main_timeout.show();
-                        let _ = splash.close();
-                    });
-                } else {
-                    let _ = main_window.show();
-                }
             }
-
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![memory::get_memory_usage])
+        .invoke_handler(tauri::generate_handler![memory::get_memory_usage, app_ready])
         .run(tauri::generate_context!())
         .expect("failed to run JACos");
 }

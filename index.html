@@ -181,7 +181,10 @@
         var KEY = 'jacos:boot-recovery';
         var reloading = false;
         function root() { return document.getElementById('root'); }
-        function isEmpty() { var r = root(); return !r || r.childElementCount === 0; }
+        function isBootPlaceholder(r) {
+          return !!(r && r.childElementCount === 1 && r.firstElementChild && r.firstElementChild.hasAttribute('data-jacos-boot-placeholder'));
+        }
+        function isEmpty() { var r = root(); return !r || r.childElementCount === 0 || isBootPlaceholder(r); }
         /*
          * A page that mounted is a page that worked.
          *
@@ -195,7 +198,7 @@
         (function watchMount() {
           var r = root();
           if (!r) return;
-          var mark = function () { if (r.childElementCount > 0) mounted = true; };
+          var mark = function () { if (r.childElementCount > 0 && !isBootPlaceholder(r)) mounted = true; };
           try {
             new MutationObserver(mark).observe(r, { childList: true });
           } catch (e) {}

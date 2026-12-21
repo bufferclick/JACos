@@ -57,16 +57,15 @@ export default function MemoryUsageIndicator() {
 
   if (!desktop) return null;
 
-  const childCount = usage ? Math.max(0, usage.processCount - 1) : 0;
   const partial = !!usage && (!usage.processTreeAvailable || usage.omittedProcessCount > 0);
   const unavailable = !usage && !!error;
   const detail = usage
     ? [
-        `${partial ? 'At least ' : ''}${usage.bytes.toLocaleString()} working-set bytes sampled across the JACos process and ${childCount} detected descendant process${childCount === 1 ? '' : 'es'}.`,
+        `${partial ? 'At least ' : ''}${usage.bytes.toLocaleString()} working-set bytes sampled across ${usage.processCount} JACos process${usage.processCount === 1 ? '' : 'es'}.`,
         !usage.processTreeAvailable
-          ? 'Windows could not enumerate the process tree, so this reading covers the JACos shell process only.'
+          ? 'Windows could not sample the complete JACos process tree; the displayed total is a lower bound.'
           : usage.omittedProcessCount > 0
-            ? `${usage.omittedProcessCount} descendant process${usage.omittedProcessCount === 1 ? '' : 'es'} could not be read; the displayed total is a lower bound.`
+            ? `${usage.omittedProcessCount} JACos process${usage.omittedProcessCount === 1 ? '' : 'es'} could not be read; the displayed total is a lower bound.`
             : '',
         'Windows reports each process separately, so shared pages may be counted more than once.',
         error ? `The latest refresh failed; showing the last successful reading. ${error}` : '',
