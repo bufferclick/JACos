@@ -44,8 +44,12 @@ jobs:
           $buildExitCode = $LASTEXITCODE
           Get-Content -Path $log
           if ($buildExitCode -ne 0) {
-            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '### Windows installer build output (last 100 lines)'
-            Get-Content -Path $log -Tail 100 | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+            $diagnostics = (Get-Content -Path $log -Tail 60) -join "`n"
+            if ($diagnostics.Length -gt 12000) { $diagnostics = $diagnostics.Substring($diagnostics.Length - 12000) }
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '### Windows installer build output (last 60 lines)'
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $diagnostics
+            $annotation = $diagnostics.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Output "::error title=Windows installer build diagnostics::$annotation"
             exit $buildExitCode
           }
 
