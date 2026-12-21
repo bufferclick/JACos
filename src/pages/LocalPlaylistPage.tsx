@@ -17,6 +17,7 @@ import { fmtCount, fmtTotalDuration } from '../lib/format';
 import { usePlayer } from '../state/PlayerContext';
 import { navigate } from '../lib/router';
 import TrackRow from '../components/TrackRow';
+import SavePlaylistOfflineButton from '../components/SavePlaylistOfflineButton';
 import Artwork from '../components/Artwork';
 import ForkButton from '../components/ForkButton';
 import CreatePlaylistModal from '../components/CreatePlaylistModal';
@@ -441,6 +442,7 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
           <button className="btn btn-outline btn-block" onClick={toggleReorder} disabled={playlist.tracks.length < 2} aria-pressed={reordering}>
             {reordering ? 'Done reordering' : 'Reorder tracks'}
           </button>
+          <SavePlaylistOfflineButton tracks={playlist.tracks} />
           <ForkButton name={playlist.name} tracks={playlist.tracks} />
         </div>
         <div className="playlist-links">

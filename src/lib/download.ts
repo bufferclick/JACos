@@ -17,7 +17,7 @@
  */
 
 import { buildAudioChain, type AudioSource } from './mediaSources';
-import { getCachedAudio } from './audioCache';
+import { getCachedAudio, MAX_TRACK_BYTES } from './audioCache';
 import type { SCTrack } from './soundcloud';
 
 export type DownloadResult =
@@ -251,10 +251,17 @@ export async function saveTrackOffline(
   if (!track || typeof track.id !== 'number') return { ok: false, reason: 'That track has no id.' };
 
   const existing = await getCachedAudio(track.id).catch(() => null);
+  let cacheWriteFailed = false;
   if (existing && existing.size > 0) {
-    // Re-store it as pinned so it is protected from eviction.
-    await putCachedAudio(track.id, existing, { title: track.title, source: 'offline', pinned: true });
-    return { ok: true, fromCache: true, bytes: existing.size };
+    // Re-store it as pinned so it is protected from eviction. A cache hit is
+    // not enough: report success only if the pinned write actually succeeded.
+    try {
+      const stored = await putCachedAudio(track.id, existing, { title: track.title, source: 'offline', pinned: true });
+      if (stored) return { ok: true, fromCache: true, bytes: existing.size };
+      cacheWriteFailed = true;
+    } catch {
+      cacheWriteFailed = true;
+    }
   }
 
   let chain: AudioSource[] = [];
@@ -266,20 +273,27 @@ export async function saveTrackOffline(
 
   for (const source of chain) {
     onProgress?.(source.label);
+    let blob: Blob | null = null;
     try {
-      const blob = await source.download();
-      if (!blob || blob.size === 0) continue;
+      blob = await source.download();
+    } catch {
+      continue;
+    }
+    if (!blob || blob.size === 0) continue;
+    try {
       const stored = await putCachedAudio(track.id, blob, { title: track.title, source: source.key, pinned: true });
       if (stored) return { ok: true, fromCache: false, bytes: blob.size };
+      cacheWriteFailed = true;
     } catch {
-      /* next source */
+      cacheWriteFailed = true;
     }
   }
 
   return {
     ok: false,
-    reason:
-      chain.length === 0
+    reason: cacheWriteFailed
+      ? `Audio was available, but this browser could not store it offline. The track may exceed the ${Math.floor(MAX_TRACK_BYTES / (1024 * 1024))} MB per-track limit, browser storage may be full, or Cache Storage may be unavailable. Try freeing browser storage or another source.`
+      : chain.length === 0
         ? 'SoundCloud offers no stream for this track. Add a mirror in Settings → Mirror audio and it can still be saved.'
         : 'Could not fetch this track right now — try again, or add a mirror in Settings → Mirror audio.',
   };

@@ -5,6 +5,7 @@ import { fmtTotalDuration } from '../lib/format';
 import { usePlayer } from '../state/PlayerContext';
 import { navigate } from '../lib/router';
 import TrackRow from '../components/TrackRow';
+import SavePlaylistOfflineButton from '../components/SavePlaylistOfflineButton';
 import Artwork from '../components/Artwork';
 import ForkButton from '../components/ForkButton';
 import { toast } from '../lib/toast';
@@ -181,6 +182,7 @@ export default function PublicPlaylistPage({ slug, initial }: { slug: string; in
           <button className="btn btn-outline btn-block" onClick={shuffleAll} disabled={tracks.length === 0}>
             Shuffle play
           </button>
+          <SavePlaylistOfflineButton tracks={tracks} />
           <ForkButton name={playlist.name} tracks={tracks} />
         </div>
         <div className="playlist-links">
