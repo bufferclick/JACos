@@ -6,6 +6,7 @@ import { getLocalPlaylist, hashPlaylistId, onLocalLibraryChange } from '../lib/l
 import { fmtTotalDuration } from '../lib/format';
 import { usePlayer } from '../state/PlayerContext';
 import TrackRow from '../components/TrackRow';
+import SavePlaylistOfflineButton from '../components/SavePlaylistOfflineButton';
 import Artwork from '../components/Artwork';
 import ForkButton from '../components/ForkButton';
 import LocalPlaylistPage from './LocalPlaylistPage';
@@ -184,6 +185,7 @@ export default function ProfilePlaylistPage({ username, id }: { username: string
             <button className="btn btn-outline btn-block" onClick={shuffleAll} disabled={tracks.length === 0}>
               Shuffle play
             </button>
+            <SavePlaylistOfflineButton tracks={tracks} />
             <ForkButton name={playlist.name} tracks={tracks} />
           </div>
           <div className="playlist-links">

@@ -6,6 +6,7 @@ import { usePlayer } from '../state/PlayerContext';
 import { useDocumentTitle } from '../lib/router';
 import TrackRow from '../components/TrackRow';
 import Artwork from '../components/Artwork';
+import SavePlaylistOfflineButton from '../components/SavePlaylistOfflineButton';
 import { toast } from '../lib/toast';
 import { hashPlaylistId } from '../lib/localLibrary';
 import { publicUrl } from '../lib/urls';
@@ -157,6 +158,7 @@ export default function RemotePlaylistPage({ slug }: { slug: string }) {
           <button className="btn btn-orange-solid btn-block" onClick={playAll} disabled={tracks.length === 0}>
             {isPlaying ? 'Pause' : 'Play playlist'}
           </button>
+          <SavePlaylistOfflineButton tracks={tracks} />
         </div>
         <div className="playlist-links">
           <button className="linkish" onClick={() => void copy()}>Copy link</button>

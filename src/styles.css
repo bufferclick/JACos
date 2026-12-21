@@ -9431,3 +9431,31 @@ body.is-reordering * { cursor: grabbing !important; }
   }
   .v1-announcement strong, .v1-announcement a { font-size: 10px; }
 }
+
+/* Playlist-wide offline cache progress and partial failures. */
+.playlist-offline-status {
+  display: grid;
+  gap: 7px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.playlist-offline-status progress {
+  display: block;
+  width: 100%;
+  height: 5px;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  accent-color: var(--orange);
+  background: var(--border-soft);
+}
+.playlist-offline-status progress::-webkit-progress-bar { background: var(--border-soft); }
+.playlist-offline-status progress::-webkit-progress-value { background: var(--orange); }
+.playlist-offline-status progress::-moz-progress-bar { background: var(--orange); }
+.playlist-offline-status.is-error { color: var(--danger, #d44); }
+.playlist-offline-status details { color: var(--text-secondary); }
+.playlist-offline-status summary { cursor: pointer; font-weight: 650; }
+.playlist-offline-status ul { display: grid; gap: 5px; margin: 7px 0 0; padding-left: 18px; }
+.playlist-offline-status li { overflow-wrap: anywhere; }

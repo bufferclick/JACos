@@ -9,6 +9,7 @@ import {
 import { usePlayer } from '../state/PlayerContext';
 import { fmtCount, fmtFullCount, fmtDate, fmtTotalDuration } from '../lib/format';
 import TrackRow from '../components/TrackRow';
+import SavePlaylistOfflineButton from '../components/SavePlaylistOfflineButton';
 import ForkButton from '../components/ForkButton';
 import ErrorPanel from '../components/ErrorPanel';
 import Artwork from '../components/Artwork';
@@ -157,6 +158,7 @@ export default function PlaylistPage({ id }: { id: number }) {
           <button className="btn btn-outline btn-block" onClick={shuffleAll} disabled={tracks.length === 0}>
             Shuffle play
           </button>
+          <SavePlaylistOfflineButton tracks={tracks} />
           <ForkButton name={playlist.title} tracks={tracks} />
         </div>
         <div className="playlist-links">
