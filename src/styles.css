@@ -9601,7 +9601,9 @@ body.is-reordering * { cursor: grabbing !important; }
 .playback-lab-metric-wide { grid-column: 1 / -1; }
 .playback-lab-metrics .is-error { border-color: color-mix(in srgb, var(--danger) 40%, var(--border)); }
 .playback-lab-metrics .is-error strong { color: var(--danger); }
-.playback-lab-error { margin-top: 12px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border)); border-radius: var(--radius); background: color-mix(in srgb, var(--danger) 6%, var(--bg)); color: var(--danger); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.playback-lab-error { display: flex; flex-direction: column; gap: 5px; margin-top: 12px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border)); border-radius: var(--radius); background: color-mix(in srgb, var(--danger) 6%, var(--bg)); color: var(--danger); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.playback-lab-error strong { font-size: 12px; }
+.playback-lab-error small { color: var(--ink-3); font-size: 10.5px; line-height: 1.45; }
 .playback-lab-queue-card { padding-bottom: 10px; }
 .playback-lab-track-list { list-style: none; max-height: 380px; overflow-y: auto; margin: 0; padding: 0; }
 .playback-lab-track-list li { border-top: 1px solid var(--border-soft); }

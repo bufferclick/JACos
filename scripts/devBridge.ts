@@ -104,6 +104,7 @@ async function bridge(url: URL): Promise<CacheEntry> {
   }
 
   const noCache = url.searchParams.get('nocache') === '1';
+  const overrideClientId = url.searchParams.get('client_id');
   url.searchParams.delete('path');
   url.searchParams.delete('nocache');
   url.searchParams.delete('client_id');
@@ -117,12 +118,12 @@ async function bridge(url: URL): Promise<CacheEntry> {
   }
 
   const params = new URLSearchParams(url.searchParams);
-  const key = `${target}?${params.toString()}`;
+  const key = `${target}?${params.toString()}${overrideClientId ? `#${overrideClientId}` : ''}`;
   const hit = cache.get(key);
   if (!noCache && hit && hit.expires > Date.now()) return hit;
 
   for (let attempt = 0; attempt < 3; attempt++) {
-    const id = await getClientId(attempt > 0);
+    const id = overrideClientId ?? await getClientId(attempt > 0);
     const to = new URL(target);
     for (const [k, v] of params) to.searchParams.set(k, v);
     to.searchParams.set('client_id', id);
@@ -139,7 +140,7 @@ async function bridge(url: URL): Promise<CacheEntry> {
       if (!noCache) cache.set(key, entry);
       return entry;
     }
-    if ([401, 403, 429].includes(res.status) && attempt < 2) {
+    if (!overrideClientId && [401, 403, 429].includes(res.status) && attempt < 2) {
       clientId = null;
       continue;
     }

@@ -1397,6 +1397,7 @@ export default function PlaybackLabPage() {
   const selectedPreset = PLAYBACK_PRESETS.find((preset) => preset.id === presetId) ?? null;
   const selectedPresetName = selectedPreset ? `${selectedPreset.id} · ${selectedPreset.title}` : 'Custom settings';
   const presetLocked = queueBusy || ['loading', 'playing', 'paused'].includes(status);
+  const clientIdError = Boolean(errorMessage && /client_id/i.test(errorMessage));
   const statusLabel = status === 'ready' ? 'Ready' : status.charAt(0).toUpperCase() + status.slice(1);
 
   const copyDiagnostics = useCallback(async () => {
@@ -1575,7 +1576,13 @@ export default function PlaybackLabPage() {
                 <span>{fmtClock(snapshot.duration)}</span>
               </div>
             )}
-            {errorMessage && <div className="playback-lab-error" role="alert">{errorMessage}</div>}
+            {errorMessage && (
+              <div className="playback-lab-error" role="alert">
+                {clientIdError && <strong>SoundCloud connection issue — this is not a preset result.</strong>}
+                <span>{errorMessage}</span>
+                {clientIdError && <small>No track audio started. Retry after the bridge recovers; if this keeps happening, tell me the connection error persisted.</small>}
+              </div>
+            )}
           </section>
 
           {queue.length > 0 && (
