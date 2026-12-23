@@ -77,7 +77,8 @@ loadStoredSession();
  */
 holdCachedPaint(true);
 try {
-  const first = (window.location.pathname.split('/').filter(Boolean)[0] ?? '').toLowerCase();
+  const parts = window.location.pathname.split('/').filter(Boolean);
+  const first = (parts[0] ?? '').toLowerCase();
   const RESERVED = new Set([
     'soundcloud', 'user', 'u', 'playlist', 'playlists', 'resolve', 'search', 'likes', 'library',
     'recent', 'recently-played', 'most-played', 'mostplayed', 'account', 'signin', 'public', 'api',
@@ -85,7 +86,8 @@ try {
     'og', 'manifest', 'index', 'help', 'about', 'upload', 'notifications', 'mod', 'songs',
     'changelog', 'whats-new', 'request', 'hyped', 'leaderboard',
   ]);
-  if (first && !RESERVED.has(first)) paintStoredProfileTheme(first);
+  const profile = first === 'u' ? parts[1] : first && !RESERVED.has(first) ? parts[0] : undefined;
+  if (profile) paintStoredProfileTheme(decodeURIComponent(profile));
   else paintStoredTheme();
 } catch {
   paintStoredTheme();

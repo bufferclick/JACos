@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useRoute, navigate } from '../lib/router';
+import { jacosProfilePath, useRoute, navigate } from '../lib/router';
 import {
   getLikedTracks,
   getLocalPlaylists,
@@ -91,7 +91,7 @@ export default function NavRail() {
         {/* No Leaderboard entry: it is on the home page and at /leaderboard,
             and the rail is the sidebar. Asking for it twice was one link too
             many in the place that is meant to be a list of your own things. */}
-        <a className={`rail-link rail-link-sm${route.name === 'mostplayed' ? ' is-active' : ''}`} href={me ? `/${encodeURIComponent(me)}/most-played` : '/most-played'}>
+        <a className={`rail-link rail-link-sm${route.name === 'mostplayed' ? ' is-active' : ''}`} href={me ? jacosProfilePath(me, 'most-played') : '/most-played'}>
           <svg width={18} height={18} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M3 14.5V9.2M7.6 14.5V5.4M12.2 14.5v-3.6M16.8 14.5V7" />
           </svg>
@@ -148,7 +148,7 @@ export default function NavRail() {
       <div className="rail-group">
         <div className="rail-head">JACo’s</div>
         {signedIn && me ? (
-          <a className={`rail-link rail-link-sm${route.name === 'account' && route.username === me ? ' is-active' : ''}`} href={`/${encodeURIComponent(me)}`}>
+          <a className={`rail-link rail-link-sm${route.name === 'account' && route.username === me ? ' is-active' : ''}`} href={jacosProfilePath(me)}>
             <span className="rail-avatar" aria-hidden="true">{me.slice(0, 1).toUpperCase()}</span>
             <span>@{me}</span>
             <span className="rail-count">you</span>

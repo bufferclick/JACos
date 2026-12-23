@@ -9,7 +9,7 @@ import Logo from './components/Logo';
 import GitHubMark from './components/GitHubMark';
 import { appVersion, buildTitle } from './lib/buildInfo';
 import { mentionTarget } from './lib/query';
-import { navigate } from './lib/router';
+import { jacosProfilePath, navigate } from './lib/router';
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { checkForUpdate } from './lib/updateWatch';
@@ -73,7 +73,7 @@ function useReleaseAnnouncement(): void {
  *
  * Your own theme is the app's theme: once you pick one, every page is painted
  * in it — Home, Search, the player, everywhere. A profile is the one exception:
- * on `/<someone>` you wear *their* colour for as long as you are there, and the
+ * on `/u/<someone>` you wear *their* colour for as long as you are there, and the
  * moment you leave it your own comes back. Nothing is remembered about the visit.
  */
 function loadMine(): void {
@@ -149,7 +149,7 @@ function SearchTarget({ q }: { q: string }) {
   const mention = mentionTarget(trimmed);
   const href = mention
     ? mention.kind === 'jacos'
-      ? `/${encodeURIComponent(mention.name.toLowerCase())}`
+      ? jacosProfilePath(mention.name)
       : `/soundcloud/${encodeURIComponent(mention.name)}`
     : null;
 
@@ -229,11 +229,8 @@ function RouteSwitch({ route }: { route: ReturnType<typeof useRoute> }) {
       return <NotificationsPage key={route.username ?? 'me'} tab={route.tab} requestId={route.requestId} />;
     case 'mod':
       return <ModPanelPage key={route.username} username={route.username} />;
-    case 'jacosSongs': {
-      // the songs live on the profile; send people there
-      window.location.replace(`/${encodeURIComponent(route.username)}`);
-      return null;
-    }
+    case 'jacosSongs':
+      return <ProfileSongsRedirect username={route.username} />;
     case 'signin':
       return <SignInPage />;
     case 'playlists':
@@ -251,6 +248,13 @@ function RouteSwitch({ route }: { route: ReturnType<typeof useRoute> }) {
     default:
       return <NotFound />;
   }
+}
+
+function ProfileSongsRedirect({ username }: { username: string }) {
+  useEffect(() => {
+    window.location.replace(jacosProfilePath(username));
+  }, [username]);
+  return null;
 }
 
 function Footer() {

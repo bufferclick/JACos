@@ -11,7 +11,7 @@
  *
  *   /<user>/<song>              → song title, artist, artwork
  *   /soundcloud/<artist>/<track>→ same, resolved through SoundCloud
- *   /<user>                     → profile name, bio, picture
+ *   /u/<user>                   → profile name, bio, picture
  *   /soundcloud/<artist>        → artist name, followers, picture
  *   anything else               → the site's own preview
  *
@@ -209,9 +209,12 @@ async function describe(env: Env, url: URL): Promise<Meta | null> {
     }
   }
 
-  /* ---- /soundcloud/<artist> (already handled) and /<user> profiles ---- */
-  if (segs.length === 1 && !RESERVED.has(lower)) {
-    const profile = await jacosProfile(head);
+  /* ---- /u/<user> profiles, plus old bare /<user> profile links ---- */
+  const canonicalProfile = lower === 'u' && segs.length === 2 && !!rest[0];
+  const legacyProfile = segs.length === 1 && !RESERVED.has(lower);
+  if (canonicalProfile || legacyProfile) {
+    const username = canonicalProfile ? rest[0]! : head;
+    const profile = await jacosProfile(username);
     if (profile) {
       /*
        * A profile card shows the person and what they have done — the picture
@@ -229,14 +232,16 @@ async function describe(env: Env, url: URL): Promise<Meta | null> {
         description: [profile.bio?.trim(), stats.join(' · ')].filter(Boolean).join('\n').slice(0, 320),
         image: bigArtwork(profile.pfp_track?.artwork_url),
         color: themeColour(profile) ?? SITE_COLOR,
-        url: url.toString(),
+        url: new URL(`/u/${encodeURIComponent(profile.username.toLowerCase())}`, origin).toString(),
         type: 'profile',
         extra: [['profile:username', profile.username]],
       };
     }
-    // a JACo's profile that does not exist yet may still be a SoundCloud artist
-    const user = await sc<SoundCloudUser>(env, `/resolve?url=${encodeURIComponent(`https://soundcloud.com/${head}`)}`);
-    if (user && user.username) return userMeta(user, url);
+    // Old bare-name links may still point to SoundCloud artists; /u is JACos-only.
+    if (legacyProfile) {
+      const user = await sc<SoundCloudUser>(env, `/resolve?url=${encodeURIComponent(`https://soundcloud.com/${head}`)}`);
+      if (user && user.username) return userMeta(user, url);
+    }
   }
 
   return null;
@@ -445,9 +450,10 @@ function segs(pathname: string): string[] {
   }
 }
 
-/** A one-segment path that is not one of the app's own routes: a profile. */
+/** A canonical /u/<name> or legacy bare profile path. */
 function profileOnly(parts: string[]): boolean {
-  return parts.length === 1 && !RESERVED.has(parts[0].toLowerCase());
+  return (parts.length === 1 && !RESERVED.has(parts[0].toLowerCase())) ||
+    (parts.length === 2 && parts[0].toLowerCase() === 'u');
 }
 
 function withoutPicture(meta: Meta): Meta {

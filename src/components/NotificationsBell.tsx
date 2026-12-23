@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getNotifications, getPendingUploads, markNotificationsRead, type JacosNotification } from '../lib/jacosSongs';
+import { jacosProfilePath } from '../lib/router';
 import { currentUsername, onAccountChange } from '../lib/account';
 import { onLiveChange } from '../lib/live';
 import { isSiteOwner } from '../lib/owner';
@@ -9,7 +10,7 @@ import { onSocialChange } from '../lib/jacosSongs';
  * The notification box, next to the account menu.
  *
  * A bell with a count; opening it lists the latest notifications and — for the
- * owner — how many uploads are waiting. The full page is `/<you>/notifications`.
+ * owner — how many uploads are waiting. The full page is `/u/<you>/notifications`.
  */
 export default function NotificationsBell() {
   const [open, setOpen] = useState(false);
@@ -128,7 +129,7 @@ export default function NotificationsBell() {
                   href={
                     n.kind === 'hype' && n.actor
                       ? /* "someone hyped you" opens *them* */
-                        `/${encodeURIComponent(n.actor)}`
+                        jacosProfilePath(n.actor)
                       : /* a request link opens the hunt with that request lit up */
                         /^\/?request\//.test(n.link ?? '') && /[0-9a-f-]{36}/i.test(n.link ?? '')
                         ? `/notifications/unblock?id=${/[0-9a-f-]{36}/i.exec(n.link as string)![0]}`

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { usePlayer } from '../state/PlayerContext';
 import { artwork, type SCTrack } from '../lib/soundcloud';
-import { navigate, soundcloudArtistPath, soundcloudTrackPath } from '../lib/router';
+import { jacosProfilePath, navigate, soundcloudArtistPath, soundcloudTrackPath } from '../lib/router';
 import { TrackArtwork } from './TrackRow';
 import AddToPlaylistButton from './AddToPlaylistButton';
 import QueuePanel from './QueuePanel';
@@ -145,7 +145,7 @@ export default function PlayerBar() {
   const jacosUser = (current as SCTrack & { jacos_username?: string }).jacos_username || current.user?.permalink;
   const jacosSlug = (current as SCTrack & { jacos_slug?: string }).jacos_slug || current.permalink;
   const artistHref = isJacos && jacosUser
-    ? `/${encodeURIComponent(jacosUser)}`
+    ? jacosProfilePath(jacosUser)
     : current.user
       ? soundcloudArtistPath(current.user.permalink)
       : undefined;

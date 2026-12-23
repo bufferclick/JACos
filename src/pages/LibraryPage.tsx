@@ -9,7 +9,7 @@ import {
 } from '../lib/localLibrary';
 import { artwork } from '../lib/soundcloud';
 import { fmtCount } from '../lib/format';
-import { openSettings } from '../lib/router';
+import { jacosProfilePath, openSettings } from '../lib/router';
 import { currentUsername } from '../lib/account';
 import { usePlayer } from '../state/PlayerContext';
 import Artwork from '../components/Artwork';
@@ -67,7 +67,7 @@ export default function LibraryPage() {
         </a>
         {/* The rail is hidden on a phone, and Most played was the one shortcut
             that went with it — so the phone lost a whole page. */}
-        <a className="lib-shortcut" href={me ? `/${encodeURIComponent(me)}/most-played` : '/most-played'}>
+        <a className="lib-shortcut" href={me ? jacosProfilePath(me, 'most-played') : '/most-played'}>
           <span className="lib-shortcut-icon" aria-hidden="true">
             <svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 14.5V9.2M7.6 14.5V5.4M12.2 14.5v-3.6M16.8 14.5V7" /></svg>
           </span>

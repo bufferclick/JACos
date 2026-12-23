@@ -29,6 +29,15 @@ export interface ReleaseNote {
 
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '1.0.3',
+    month: '2026-12',
+    headline: 'Every JACos profile has one clear address',
+    items: [
+      'Profiles now live at /u/<username>. Their Most played, preview, moderation, uploaded songs and notifications routes stay under that profile address.',
+      'Old bare profile links redirect to /u/<username>. Existing /<username>/<song> JACo’s links and /soundcloud/... routes keep working unchanged.',
+    ],
+  },
+  {
     version: '1.0.2',
     month: '2026-12',
     headline: 'The Playlist action is easy to find on phones',

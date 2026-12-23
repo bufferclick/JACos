@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { artwork, avatar, type SCTrack } from '../lib/soundcloud';
 import { fmtDuration } from '../lib/format';
 import { usePlayer } from '../state/PlayerContext';
-import { useDocumentTitle } from '../lib/router';
+import { jacosProfilePath, useDocumentTitle } from '../lib/router';
 import { toast } from '../lib/toast';
 import { isTrackLiked, toggleLikedTrack } from '../lib/localLibrary';
 import TrackMenu from '../components/TrackMenu';
@@ -139,7 +139,7 @@ export default function JacosSongPage({ username, slug }: { username: string; sl
 
       <div className="track-page-info">
         <p className="track-page-artist">
-          <a href={`/${encodeURIComponent(song.username)}`}>
+          <a href={jacosProfilePath(song.username)}>
             {uploader?.avatar ? (
               <img className="artist-pfp" src={uploader.avatar} alt="" width={22} height={22} loading="lazy" />
             ) : (
@@ -169,7 +169,7 @@ export default function JacosSongPage({ username, slug }: { username: string; sl
             {typeof likeCount === 'number' && likeCount > 0 && <span className="like-count">{likeCount}</span>}
           </button>
           <AddToPlaylistButton track={track} />
-          <a className="btn btn-outline btn-sm" href={`/${encodeURIComponent(song.username)}`}>
+          <a className="btn btn-outline btn-sm" href={jacosProfilePath(song.username)}>
             Uploader profile
           </a>
           <TrackMenu track={track} size="bar" />
@@ -229,7 +229,7 @@ function SoundcloudFallback({ username, slug }: { username: string; slug: string
         <code>/{username}/{slug}</code> is not one of JACo’s songs, and SoundCloud does not know it either. It may still
         be waiting for review.
       </p>
-      <a className="btn btn-outline" href={`/${encodeURIComponent(username)}`}>See {username}’s profile</a>
+      <a className="btn btn-outline" href={jacosProfilePath(username)}>See {username}’s profile</a>
     </div>
   );
 }

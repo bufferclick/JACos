@@ -11,7 +11,7 @@ import {
   startLibrarySync,
   switchAccount,
 } from '../lib/account';
-import { navigate, openSignIn, openProfileSettings, openSettings } from '../lib/router';
+import { jacosProfilePath, navigate, openSignIn, openProfileSettings, openSettings } from '../lib/router';
 import { toast } from '../lib/toast';
 import { fetchMe, type MeRow } from '../lib/supabase';
 import { avatarOf, nameOf, usePublicProfile } from '../lib/publicProfile';
@@ -62,7 +62,7 @@ function AccountSwitcherRow({ current, onDone }: { current: string; onDone: () =
     startLibrarySync();
     toast(`Switched to @${username}. ${summary}`);
     onDone();
-    navigate(`/${encodeURIComponent(username)}`);
+    navigate(jacosProfilePath(username));
   };
 
   return (
@@ -193,7 +193,7 @@ export default function AccountMenu() {
             </span>
           </div>
 
-          <button className="account-menu-item" role="menuitem" onClick={go(() => navigate(`/${encodeURIComponent(name)}`))}>
+          <button className="account-menu-item" role="menuitem" onClick={go(() => navigate(jacosProfilePath(name)))}>
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
               <circle cx="8" cy="5.6" r="2.6" />
               <path d="M2.8 13.4c.6-2.5 2.7-3.8 5.2-3.8s4.6 1.3 5.2 3.8" strokeLinecap="round" />

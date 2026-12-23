@@ -3,7 +3,7 @@ import { forgetPlayCount, getMostPlayed, getPlayCounts, onLocalLibraryChange, re
 import { toast } from '../lib/toast';
 import { forgetRemotePlay } from '../lib/supabase';
 import { usePlayer } from '../state/PlayerContext';
-import { navigate, useDocumentTitle } from '../lib/router';
+import { jacosProfilePath, navigate, useDocumentTitle } from '../lib/router';
 import { currentUsername } from '../lib/account';
 import { fmtFullCount } from '../lib/format';
 import TrackRow from '../components/TrackRow';
@@ -31,10 +31,10 @@ export default function MostPlayedPage({ username }: { username?: string }) {
 
   const isMine = !username || (!!me && username.toLowerCase() === me.toLowerCase());
 
-  // `/most-played` is shorthand; the address should read `/<you>/most-played`
+  // `/most-played` is shorthand; the address should read `/u/<you>/most-played`
   useEffect(() => {
     if (username || !me) return;
-    window.history.replaceState(null, '', `/${encodeURIComponent(me)}/most-played`);
+    window.history.replaceState(null, '', jacosProfilePath(me, 'most-played'));
   }, [username, me]);
 
   useEffect(() => onLocalLibraryChange(() => setTick((t) => t + 1)), []);
@@ -127,7 +127,7 @@ export default function MostPlayedPage({ username }: { username?: string }) {
             past that, nobody browses it.
           </p>
           <div className="empty-actions">
-            <a className="btn btn-outline btn-sm" href={`/${encodeURIComponent(username ?? '')}`}>
+            <a className="btn btn-outline btn-sm" href={jacosProfilePath(username ?? '')}>
               Open their profile
             </a>
             <button className="btn btn-orange-solid btn-sm" onClick={() => navigate('/most-played')}>

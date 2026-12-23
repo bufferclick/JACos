@@ -18,7 +18,7 @@ import {
   keepLocalLibraryForAccount,
 } from '../lib/account';
 import { toast } from '../lib/toast';
-import { navigate } from '../lib/router';
+import { jacosProfilePath, navigate } from '../lib/router';
 import Logo from './Logo';
 import { avatarOf, usePublicProfile } from '../lib/publicProfile';
 import { clearLibraryMemory } from '../lib/localLibrary';
@@ -158,7 +158,7 @@ export default function SignInSheet() {
         startLibrarySync();
         toast(`Signed in as ${targetOwner}. ${summary}`);
         setOpen(false);
-        navigate(`/${targetOwner}`);
+        navigate(jacosProfilePath(targetOwner));
       } else {
         await signUp(username, password);
         rememberAccount(username);
@@ -189,7 +189,7 @@ export default function SignInSheet() {
             : 'Account created — it starts empty, as a new account should.');
         }
         setOpen(false);
-        navigate(`/${targetOwner}`);
+        navigate(jacosProfilePath(targetOwner));
       }
     } catch (err) {
       if (currentUsername()) startLibrarySync();
@@ -267,7 +267,7 @@ export default function SignInSheet() {
                           startLibrarySync();
                           toast(`Switched to @${acct.username}. ${summary}`);
                           setOpen(false);
-                          navigate(`/${acct.username}`);
+                          navigate(jacosProfilePath(acct.username));
                         } else {
                           setMode('signin');
                           setUsername(acct.username);
@@ -398,7 +398,7 @@ export default function SignInSheet() {
           </button>
 
           <p className="signin-fineprint">
-            Usernames are lowercase addresses at <code>/username</code>. Passwords need 6 characters and nothing
+            Usernames are lowercase addresses at <code>/u/username</code>. Passwords need 6 characters and nothing
             else. Signed-in likes, playlists, history and play counts are saved to Supabase; the browser only holds a
             temporary in-memory view. Offline edits are not saved locally.
           </p>

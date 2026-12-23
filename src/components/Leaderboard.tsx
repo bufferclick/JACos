@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import AvatarMosaic from './AvatarMosaic';
 import { getLeaderboard, type LeaderRow } from '../lib/jacosSongs';
 import { onSocialChange } from '../lib/jacosSongs';
+import { jacosProfilePath } from '../lib/router';
 
 type Board = 'listening' | 'plays' | 'fame' | 'hypes';
 
@@ -99,7 +100,7 @@ export default function Leaderboard({
               <span className={`leaderboard-rank${i < 3 ? ` is-top is-${i + 1}` : ''}`} aria-hidden="true">
                 {i + 1}
               </span>
-              <a className="leaderboard-person" href={`/${encodeURIComponent(row.username)}`}>
+              <a className="leaderboard-person" href={jacosProfilePath(row.username)}>
                 {/* a picture if there is one; otherwise the same four-cover
                     mosaic a profile uses, not a single letter */}
                 <AvatarMosaic

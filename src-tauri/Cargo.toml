@@ -1,6 +1,6 @@
 [package]
 name = "jacos"
-version = "1.0.2"
+version = "1.0.3"
 description = "JACo's Soundcloud desktop shell"
 authors = ["Buffer"]
 edition = "2021"

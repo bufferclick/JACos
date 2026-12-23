@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useDocumentTitle } from '../lib/router';
+import { jacosProfilePath, useDocumentTitle } from '../lib/router';
 import { artwork } from '../lib/soundcloud';
 import { fmtFullCount } from '../lib/format';
 import {
@@ -136,7 +136,7 @@ export default function UnblockRequestPage({ id }: { id: string }) {
             <div>
               <dt>Asked by</dt>
               <dd>
-                <a href={`/${encodeURIComponent(request.requester)}`}>@{request.requester}</a>
+                <a href={jacosProfilePath(request.requester)}>@{request.requester}</a>
               </dd>
             </div>
             <div>
@@ -184,7 +184,7 @@ export default function UnblockRequestPage({ id }: { id: string }) {
             <p className="request-note">
               This one is already unblocked by @{request.fulfilled_by ?? 'someone'} — you can play it from{' '}
               {request.fulfilled_by ? (
-                <a href={`/${encodeURIComponent(request.fulfilled_by)}`}>their profile</a>
+                <a href={jacosProfilePath(request.fulfilled_by)}>their profile</a>
               ) : (
                 'the songs page'
               )}

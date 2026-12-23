@@ -75,7 +75,7 @@ export function watchSystemTheme(): () => void {
  * The colour a profile paints itself with.
  *
  * This is a *profile* setting, not an app setting: it is saved on your account
- * and applied only while someone is looking at `/<you>`. Opening any other page
+ * and applied only while someone is looking at `/u/<you>`. Opening any other page
  * puts the visitor's own theme straight back — the tint never leaks into the
  * rest of the app.
  */

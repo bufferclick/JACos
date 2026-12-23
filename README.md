@@ -2,7 +2,7 @@
 
 **Just Another Copy of Sweden's Soundcloud** — paste a public SoundCloud profile or playlist URL and stream what they publish, straight from SoundCloud's own CDN.
 
-[![version](https://img.shields.io/badge/version-1.0.2-ff5500.svg)](package.json)
+[![version](https://img.shields.io/badge/version-1.0.3-ff5500.svg)](package.json)
 [![license](https://img.shields.io/badge/license-MIT-ff5500.svg)](LICENSE)
 
 Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all audio belongs to its uploaders.
@@ -90,19 +90,20 @@ Real paths, no `#`:
 | `/` | Home |
 | `/search/<query>` | Search results |
 | `/library`, `/likes`, `/recent`, `/playlists` | Your library |
-| **`/<username>`** | A JACo's profile — always a profile, never a redirect |
-| `/<username>/most-played` | Every track you've played, with its play count |
+| **`/u/<username>`** | A JACo's profile — always a profile, never a redirect |
+| `/u/<username>/most-played` | Every track you've played, with its play count |
+| `/u/<username>/preview`, `/u/<username>/mod`, `/u/<username>/songs`, `/u/<username>/notifications` | Profile preview, moderation, uploads and notifications |
 | **`/playlist/<slug>`** | A private playlist from your signed-in account or current guest session, otherwise a shared playlist |
 | `/playlist/<slug>/raw` | That playlist as plain text you can copy and paste back |
 | `/playlist/<soundcloud-id>` | A SoundCloud playlist |
 | `/soundcloud/<artist>`, `/soundcloud/<artist>/<track>` | SoundCloud content |
 | `/signin` | Sign up / sign in |
 
-`/most-played` and `/public/<slug>` still work — they redirect to the canonical `/…/most-played` and `/playlist/<slug>` — and old `#/…` links are migrated on first load. Old `/playlists/<id>` links resolve too.
+`/most-played` and `/public/<slug>` still work — they redirect to the signed-in user's `/u/<username>/most-played` and `/playlist/<slug>` — and old `#/…` links are migrated on first load. Old bare profile links (`/<username>`, plus their profile-specific pages) rewrite to `/u/<username>`. Existing JACo's song links (`/<username>/<song>`) and SoundCloud routes (`/soundcloud/...`) stay unchanged. Old `/playlists/<id>` links resolve too.
 
 ## Accounts
 
-`supabase/accounts.sql` is the full schema for `jacos_profiles` / `jacos_libraries` and the RPCs behind `/<username>` (top-four most-played grid, counters and library sync). Existing deployments should apply the ordered files in `supabase/migrations/`; the current account-library migrations are `20261216192235_server_authoritative_account_library.sql` and `20261216192533_account_library_count_import.sql`. Sign-up is username + 6-character password; Supabase Auth sees `<username>@users.jacos.local`, so **email autoconfirm must stay on** for sign-ups to work without a mail server.
+`supabase/accounts.sql` is the full schema for `jacos_profiles` / `jacos_libraries` and the RPCs behind `/u/<username>` (top-four most-played grid, counters and library sync). Existing deployments should apply the ordered files in `supabase/migrations/`; the current account-library migrations are `20261216192235_server_authoritative_account_library.sql` and `20261216192533_account_library_count_import.sql`. Sign-up is username + 6-character password; Supabase Auth sees `<username>@users.jacos.local`, so **email autoconfirm must stay on** for sign-ups to work without a mail server.
 
 ## Settings
 
@@ -115,6 +116,14 @@ Settings, **About**: version and build timestamp of the running build, GitHub li
 The version in the footer comes from `package.json` at build time (see `src/lib/buildInfo.ts`) — if the live site shows an older number, the deploy is stale, not the code.
 
 ## Changelog
+
+### 1.0.3
+
+**Every JACos profile has one clear address.**
+
+- Profiles and profile-specific pages now use `/u/<username>`, including Most played, preview, moderation, uploaded songs and notifications.
+- Old bare profile links rewrite to `/u/<username>`. Existing JACo's song links (`/<username>/<song>`) and SoundCloud routes (`/soundcloud/...`) are unchanged.
+- Version 1.0.3.
 
 ### 1.0.2
 

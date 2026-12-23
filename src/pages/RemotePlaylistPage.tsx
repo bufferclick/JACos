@@ -3,7 +3,7 @@ import { getPublicPlaylist, type PublicPlaylist } from '../lib/publicPlaylists';
 import { getTracksByIds, artwork, type SCTrack } from '../lib/soundcloud';
 import { fmtTotalDuration } from '../lib/format';
 import { usePlayer } from '../state/PlayerContext';
-import { useDocumentTitle } from '../lib/router';
+import { jacosProfilePath, useDocumentTitle } from '../lib/router';
 import TrackRow from '../components/TrackRow';
 import Artwork from '../components/Artwork';
 import SavePlaylistOfflineButton from '../components/SavePlaylistOfflineButton';
@@ -94,7 +94,7 @@ export default function RemotePlaylistPage({ slug }: { slug: string }) {
           </p>
           <div className="empty-actions">
             <a className="btn btn-orange-solid btn-sm" href="/playlists">Your playlists</a>
-            <a className="btn btn-outline btn-sm" href={`/${encodeURIComponent(slug)}`}>
+            <a className="btn btn-outline btn-sm" href={jacosProfilePath(slug)}>
               Is there a profile called “{slug}”?
             </a>
           </div>
