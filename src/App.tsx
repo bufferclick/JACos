@@ -10,7 +10,7 @@ import GitHubMark from './components/GitHubMark';
 import { appVersion, buildTitle } from './lib/buildInfo';
 import { mentionTarget } from './lib/query';
 import { jacosProfilePath, navigate } from './lib/router';
-import { useEffect, useLayoutEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { checkForUpdate } from './lib/updateWatch';
 import { startDesktopUpdater } from './lib/desktopUpdater';
@@ -54,6 +54,8 @@ import { getPublicProfile } from './lib/supabase';
 import { currentUsername, onAccountChange } from './lib/account';
 import { onLiveChange } from './lib/live';
 import { announceRelease } from './lib/jacosSongs';
+
+const PlaybackLabPage = lazy(() => import('./pages/PlaybackLabPage'));
 
 /**
  * Announce the running version once per release.
@@ -204,6 +206,10 @@ function RouteSwitch({ route }: { route: ReturnType<typeof useRoute> }) {
       return <HypedPage />;
     case 'leaderboard':
       return <LeaderboardPage />;
+    case 'playbacklab':
+      return playbackLabPreviewEnabled()
+        ? <Suspense fallback={<div className="page container"><p>Opening the playback diagnostic…</p></div>}><PlaybackLabPage /></Suspense>
+        : <NotFound />;
     case 'search':
       // `@name` and `@@name` typed into a search box are a place, not a query
       return <SearchTarget key={route.q} q={route.q} />;
@@ -303,6 +309,21 @@ function BlockedWatcher() {
   return <BlockedPrompt track={failedTrack} onClose={() => setDismissed(failedTrack.id)} />;
 }
 
+/** Keep the experiment on local builds and Cloudflare PR previews, never the production host. */
+function playbackLabPreviewEnabled(): boolean {
+  const host = window.location.hostname.toLowerCase();
+  return host === 'localhost' || host === '127.0.0.1' || host.endsWith('.e2b.app') ||
+    (host.endsWith('.jac-os.pages.dev') && host !== 'jac-os.pages.dev');
+}
+
+function RoutedPlayerBar() {
+  const route = useRoute();
+  // The lab owns a separate HTMLMediaElement. Hiding the shared bar prevents an
+  // accidental second player from competing for audio focus during a device test.
+  if (route.name === 'playbacklab' && playbackLabPreviewEnabled()) return null;
+  return <PlayerBar />;
+}
+
 export default function App() {
   useEffect(() => {
     void migrateLegacyLikes();
@@ -343,7 +364,7 @@ export default function App() {
         </div>
         <Footer />
         <TabBar />
-        <PlayerBar />
+        <RoutedPlayerBar />
         <Toasts />
         <SignInSheet />
         <ProfileSheet />

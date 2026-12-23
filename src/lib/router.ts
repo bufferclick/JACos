@@ -49,6 +49,8 @@ export type Route =
   | { name: 'hyped' }
   /** who leads in plays, fame and hypes: /leaderboard */
   | { name: 'leaderboard' }
+  /** a local-only diagnostic page for testing mobile playback methods */
+  | { name: 'playbacklab' }
   /** the upload form */
   | { name: 'upload' }
   /** one unblock request, as its own page with the whole story on it */
@@ -66,7 +68,7 @@ export const RESERVED_FIRST = new Set([
   'recent', 'recently-played', 'most-played', 'mostplayed', 'account', 'signin', 'public', 'api', 'assets', 'static', 'settings', 'raw',
   'download', 'offline', 'sitemap', 'robots', 'favicon', 'og', 'manifest',
   'index', 'help', 'about', '_redirects', 'sw', 'workers', 'upload', 'notifications', 'mod', 'songs',
-  'changelog', 'whats-new', 'request', 'hyped', 'leaderboard',
+  'changelog', 'whats-new', 'request', 'hyped', 'leaderboard', 'playback-lab', 'playbacklab',
 ]);
 
 /** Username rules: no spaces, lowercase letters, digits and `_` only. */
@@ -143,6 +145,7 @@ export function parsePath(pathname: string): Route {
   if ((lower === 'changelog' || lower === 'whats-new') && !rest[0]) return { name: 'changelog' };
   if (lower === 'hyped' && !rest[0]) return { name: 'hyped' };
   if (lower === 'leaderboard' && !rest[0]) return { name: 'leaderboard' };
+  if ((lower === 'playback-lab' || lower === 'playbacklab') && !rest[0]) return { name: 'playbacklab' };
   if (lower === 'upload') return { name: 'upload' };
   // /request/<id> — the page an "unblock request" notification opens
   if (lower === 'request' && rest[0]) return { name: 'unblockrequest', id: rest[0] };

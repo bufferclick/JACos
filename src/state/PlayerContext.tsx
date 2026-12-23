@@ -97,6 +97,8 @@ interface PlayerContextValue {
   isCurrent: (trackId: number) => boolean;
   /** re-run the whole source chain for the current track (the Retry button) */
   retry: () => void;
+  /** stop and invalidate any in-flight load; used by the isolated playback lab */
+  stopPlayback: () => void;
 }
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
@@ -1555,6 +1557,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (current) void loadAndPlay(current, { forceFresh: true });
   }, [current, loadAndPlay]);
 
+  const stopPlayback = useCallback(() => {
+    // The diagnostic player uses its own media element. Invalidate a pending
+    // queue load too, or its late play() could race the lab's test stream.
+    loadToken.current += 1;
+    attemptingRef.current = false;
+    playbackIntentRef.current = false;
+    resumeAfterForegroundRef.current = false;
+    statusRef.current = 'paused';
+    setStatus('paused');
+    setErrorMessage(null);
+    releaseSource();
+  }, [releaseSource]);
+
   const seekTo = useCallback(
     (seconds: number) => {
       if (!Number.isFinite(seconds)) return;
@@ -1974,37 +1989,47 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   // Publish metadata by replacing it directly; do not clear the active session
   // between songs. On Android that brief "no session" gap can suspend the page
-  // while the next source is being resolved in the background.
+  // while the next source is being resolved in the background. A diagnostic
+  // route can temporarily own navigator.mediaSession; its restore event puts
+  // this app player's metadata back when the lab unmounts.
   useEffect(() => {
     if (!('mediaSession' in navigator)) return;
     const mediaSession = navigator.mediaSession;
-    if (!current) {
-      try {
-        mediaSession.metadata = null;
-        mediaSession.playbackState = 'none';
-      } catch {
-        /* unsupported metadata state */
+    const publishMetadata = () => {
+      const track = currentTrackRef.current;
+      if (!track) {
+        try {
+          mediaSession.metadata = null;
+          mediaSession.playbackState = 'none';
+        } catch {
+          /* unsupported metadata state */
+        }
+        return;
       }
-      return;
-    }
-    if (typeof MediaMetadata !== 'undefined') {
-      try {
-        mediaSession.metadata = new MediaMetadata({
-          title: current.title,
-          artist: current.user?.username ?? 'SoundCloud',
-          artwork: current.artwork_url
-            ? [
-                { src: current.artwork_url.replace(/-(large|original|t\d+x\d+)(?=\.)/i, '-t300x300'), sizes: '300x300', type: 'image/jpeg' },
-              ]
-            : [],
-        });
-      } catch {
-        /* metadata is optional */
+      if (typeof MediaMetadata !== 'undefined') {
+        try {
+          mediaSession.metadata = new MediaMetadata({
+            title: track.title,
+            artist: track.user?.username ?? 'SoundCloud',
+            artwork: track.artwork_url
+              ? [
+                  { src: track.artwork_url.replace(/-(large|original|t\d+x\d+)(?=\.)/i, '-t300x300'), sizes: '300x300', type: 'image/jpeg' },
+                ]
+              : [],
+          });
+        } catch {
+          /* metadata is optional */
+        }
       }
-    }
+    };
+    publishMetadata();
+    window.addEventListener('jacos:media-session-restore', publishMetadata);
+    return () => window.removeEventListener('jacos:media-session-restore', publishMetadata);
   }, [current]);
 
   // One persistent set of OS handlers; their commands read the latest refs.
+  // The playback lab can temporarily take over these browser-global handlers,
+  // then ask the shared player to reinstall them when the lab closes.
   useEffect(() => {
     if (!('mediaSession' in navigator)) return;
     const mediaSession = navigator.mediaSession;
@@ -2021,18 +2046,27 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       }
     };
 
-    setHandler('play', () => mediaSessionCommandsRef.current.play());
-    setHandler('pause', () => mediaSessionCommandsRef.current.pause());
-    setHandler('stop', () => mediaSessionCommandsRef.current.stop());
-    setHandler('previoustrack', () => mediaSessionCommandsRef.current.previous());
-    setHandler('nexttrack', () => mediaSessionCommandsRef.current.next());
-    setHandler('seekbackward', (details) => mediaSessionCommandsRef.current.seekBackward(details?.seekOffset ?? 10));
-    setHandler('seekforward', (details) => mediaSessionCommandsRef.current.seekForward(details?.seekOffset ?? 10));
-    setHandler('seekto', (details) => {
-      if (typeof details?.seekTime === 'number') mediaSessionCommandsRef.current.seekTo(details.seekTime);
-    });
+    const installHandlers = () => {
+      setHandler('play', () => mediaSessionCommandsRef.current.play());
+      setHandler('pause', () => mediaSessionCommandsRef.current.pause());
+      setHandler('stop', () => mediaSessionCommandsRef.current.stop());
+      setHandler('previoustrack', () => mediaSessionCommandsRef.current.previous());
+      setHandler('nexttrack', () => mediaSessionCommandsRef.current.next());
+      setHandler('seekbackward', (details) => mediaSessionCommandsRef.current.seekBackward(details?.seekOffset ?? 10));
+      setHandler('seekforward', (details) => mediaSessionCommandsRef.current.seekForward(details?.seekOffset ?? 10));
+      setHandler('seekto', (details) => {
+        if (typeof details?.seekTime === 'number') mediaSessionCommandsRef.current.seekTo(details.seekTime);
+      });
+    };
+    const restoreHandlers = () => {
+      installHandlers();
+      syncMediaSessionPlaybackRef.current();
+    };
 
+    installHandlers();
+    window.addEventListener('jacos:media-session-restore', restoreHandlers);
     return () => {
+      window.removeEventListener('jacos:media-session-restore', restoreHandlers);
       actions.forEach((action) => setHandler(action, null));
       try {
         mediaSession.metadata = null;
@@ -2217,6 +2251,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     toggleLike,
     isCurrent,
     retry,
+    stopPlayback,
   };
 
   return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;
