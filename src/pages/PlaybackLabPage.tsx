@@ -1,11 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type Hls from 'hls.js';
 import { getCachedAudio } from '../lib/audioCache';
-import { currentUsername } from '../lib/account';
 import { buildAudioChain, type AudioSource } from '../lib/mediaSources';
-import { getLocalPlaylist } from '../lib/localLibrary';
-import { getPlaylist, getTracksByIds, resolveUrl, type SCTrack } from '../lib/soundcloud';
-import { getProfilePlaylist, type ProfilePlaylistTrack } from '../lib/supabase';
+import { artwork, searchTracks, type SCTrack } from '../lib/soundcloud';
 import { useDocumentTitle } from '../lib/router';
 import { usePlayer } from '../state/PlayerContext';
 
@@ -158,27 +155,6 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function profilePlaylistSnapshot(track: ProfilePlaylistTrack): SCTrack {
-  const user = track.username
-    ? {
-        id: 0,
-        permalink: track.user_permalink ?? '',
-        permalink_url: track.user_permalink ? `https://soundcloud.com/${track.user_permalink}` : '',
-        username: track.username,
-        avatar_url: null,
-      }
-    : undefined;
-  return {
-    id: track.id,
-    title: track.title,
-    duration: track.duration,
-    artwork_url: track.artwork_url,
-    permalink_url: track.permalink_url ?? undefined,
-    permalink: track.permalink ?? undefined,
-    ...(user ? { user } : {}),
-  };
-}
-
 function isAutoplayError(error: unknown): boolean {
   return error instanceof DOMException
     ? error.name === 'NotAllowedError' || error.name === 'SecurityError'
@@ -290,18 +266,18 @@ function mediaErrorLabel(audio: HTMLAudioElement): string | null {
 export default function PlaybackLabPage() {
   useDocumentTitle('Mobile playback lab');
   const {
-    queue: appQueue,
-    index: appQueueIndex,
     volume: savedVolume,
     muted: savedMuted,
     stopPlayback,
   } = usePlayer();
 
-  const [input, setInput] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<SCTrack[]>([]);
+  const [searchBusy, setSearchBusy] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [queue, setQueue] = useState<SCTrack[]>([]);
   const [queueIndex, setQueueIndex] = useState(0);
-  const [queueTitle, setQueueTitle] = useState('No test queue loaded');
-  const [queueBusy, setQueueBusy] = useState(false);
+  const queueTitle = 'Two-song playback test';
   const [presetId, setPresetId] = useState<PlaybackPreset['id'] | 'custom'>('A');
   const [transport, setTransport] = useState<TransportMode>('app-chain');
   const [handoff, setHandoff] = useState<HandoffMode>('reuse');
@@ -313,6 +289,7 @@ export default function PlaybackLabPage() {
   const [testVolume, setTestVolume] = useState(savedVolume);
   const [testMuted, setTestMuted] = useState(savedMuted);
   const [status, setStatus] = useState<LabStatus>('idle');
+  const presetLocked = searchBusy || ['loading', 'playing', 'paused'].includes(status);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [entries, setEntries] = useState<LogEntry[]>([]);
   const [snapshot, setSnapshot] = useState<{
@@ -975,7 +952,7 @@ export default function PlaybackLabPage() {
   }, [attachSource, clearAudioSource, createAudio, preloadNext, scanTrack, setLabStatus]);
   playIndexRef.current = playIndex;
 
-  const installQueue = useCallback((tracks: SCTrack[], title: string, startIndex = 0) => {
+  const installQueue = useCallback((tracks: SCTrack[], startIndex = 0) => {
     runIdRef.current += 1;
     for (const audio of [...audioElementsRef.current]) clearAudioSource(audio, true);
     activeAudioRef.current = null;
@@ -985,115 +962,54 @@ export default function PlaybackLabPage() {
     currentIndexRef.current = Math.max(0, Math.min(startIndex, Math.max(0, tracks.length - 1)));
     setQueue(tracks);
     setQueueIndex(currentIndexRef.current);
-    setQueueTitle(title);
     setSourceOptions([]);
     setSourceChoice('auto');
     sourceChoiceRef.current = 'auto';
     setErrorMessage(null);
     setSnapshot(null);
     setLabStatus(tracks.length ? 'ready' : 'idle');
-    logRef.current(`Loaded ${tracks.length} track${tracks.length === 1 ? '' : 's'} into the isolated lab queue: ${title}.`);
+    logRef.current(`Two-song test order updated: ${tracks.length}/2 songs selected.`);
     if (tracks.length) publishSessionRef.current();
   }, [clearAudioSource, setLabStatus]);
 
-  const loadFromInput = useCallback(async (event?: React.FormEvent<HTMLFormElement>) => {
+  const searchForTracks = useCallback(async (event?: React.FormEvent<HTMLFormElement>) => {
     event?.preventDefault();
-    const value = input.trim();
-    if (!value) return;
-    setQueueBusy(true);
-    setErrorMessage(null);
-    const safeInput = /^\d{5,}$/.test(value) ? `playlist ID ${value}` : safeSourceLabel(value);
-    logRef.current(`Resolving test input: ${safeInput}.`);
+    const query = searchQuery.trim();
+    if (!query) return;
+    setSearchBusy(true);
+    setSearchError(null);
+    setSearchResults([]);
+    logRef.current(`Searching SoundCloud for “${query}”.`);
     try {
-      let playlistId: number | null = null;
-      let profilePlaylistRef: { username: string; id: string } | null = null;
-      if (/^\d{5,}$/.test(value)) playlistId = Number(value);
-      else {
-        try {
-          const parsed = new URL(value, window.location.href);
-          const isJacosHost = parsed.origin === window.location.origin
-            || parsed.hostname === 'jac-os.pages.dev'
-            || parsed.hostname.endsWith('.jac-os.pages.dev');
-          if (isJacosHost) {
-            const profileMatch = parsed.pathname.match(/^\/playlist\/@([^/]+)\/([^/]+)\/?$/i);
-            if (profileMatch) {
-              profilePlaylistRef = {
-                username: decodeURIComponent(profileMatch[1]),
-                id: decodeURIComponent(profileMatch[2]),
-              };
-            } else {
-              const match = parsed.pathname.match(/^\/playlist\/(\d{5,})(?:\/|$)/i);
-              if (match) playlistId = Number(match[1]);
-            }
-          }
-        } catch {
-          // Let SoundCloud's resolver provide the useful URL error below.
-        }
-      }
-
-      let tracks: SCTrack[] = [];
-      let title = 'SoundCloud track';
-      if (profilePlaylistRef) {
-        const { username, id } = profilePlaylistRef;
-        const local = currentUsername()?.toLowerCase() === username.toLowerCase() ? getLocalPlaylist(id) : null;
-        if (local) {
-          tracks = local.tracks;
-          title = local.name;
-        } else {
-          const playlist = await getProfilePlaylist(username, id);
-          if (!playlist) throw new Error(`Could not load @${username}’s JACos playlist “${id}”. It may be private or unavailable; try “Use app queue” instead.`);
-          const ids = playlist.tracks.map((track) => track.id).filter((trackId) => Number.isFinite(trackId));
-          const hydrated = await getTracksByIds(ids).catch(() => [] as SCTrack[]);
-          const byId = new Map(hydrated.map((track) => [track.id, track]));
-          tracks = playlist.tracks.map((snapshot) => {
-            const fallback = profilePlaylistSnapshot(snapshot);
-            const full = byId.get(snapshot.id);
-            if (!full) return fallback;
-            return {
-              ...full,
-              title: full.title || snapshot.title,
-              duration: full.duration || snapshot.duration,
-              artwork_url: full.artwork_url ?? snapshot.artwork_url,
-              permalink_url: full.permalink_url ?? snapshot.permalink_url ?? undefined,
-              permalink: full.permalink ?? snapshot.permalink ?? undefined,
-            };
-          }).filter((track) => typeof track.duration === 'number');
-          title = playlist.name;
-        }
-      } else if (playlistId !== null) {
-        const playlist = await getPlaylist(playlistId);
-        tracks = (playlist.tracks ?? []).filter((track): track is SCTrack => typeof track?.duration === 'number');
-        title = playlist.title;
-      } else {
-        const resolved = await resolveUrl(value);
-        if (resolved.kind === 'track') {
-          tracks = [resolved.track];
-          title = resolved.track.title;
-        } else if (resolved.kind === 'playlist') {
-          const playlist = await getPlaylist(resolved.playlist.id);
-          tracks = (playlist.tracks ?? []).filter((track): track is SCTrack => typeof track?.duration === 'number');
-          title = playlist.title;
-        } else {
-          throw new Error('That link resolves to a profile, not a track or playlist. Paste a SoundCloud or JACos playlist link, a SoundCloud track link, or playlist ID.');
-        }
-      }
-      if (!tracks.length) throw new Error('No playable track entries were found in that playlist.');
-      installQueue(tracks, title);
+      const result = await searchTracks(query);
+      const items = result.items.filter((track) => Number.isFinite(track.id)).slice(0, 8);
+      setSearchResults(items);
+      if (items.length) logRef.current(`Found ${items.length} tracks for “${query}”.`);
+      else setSearchError(`No tracks found for “${query}”. Try another title or artist.`);
     } catch (error) {
-      setErrorMessage(errorText(error));
-      logRef.current(`Could not load test queue: ${errorText(error)}`, 'error');
+      const message = errorText(error);
+      setSearchError(message);
+      logRef.current(`Track search failed: ${message}`, 'error');
     } finally {
-      setQueueBusy(false);
+      setSearchBusy(false);
     }
-  }, [input, installQueue]);
+  }, [searchQuery]);
 
-  const useMainPlayerQueue = useCallback(() => {
-    if (!appQueue.length) return;
-    const start = Math.min(Math.max(0, appQueueIndex), appQueue.length - 1);
-    const tracks = appQueue.slice(start);
-    installQueue(tracks, 'Current app-player queue snapshot');
-    logRef.current('Copied the currently loaded app-player queue into the lab. The app player stays paused; test playback uses separate audio elements.');
-  }, [appQueue, appQueueIndex, installQueue]);
+  const addTrackToQueue = useCallback((track: SCTrack) => {
+    if (presetLocked || queue.length >= 2) return;
+    if (queue.some((selected) => selected.id === track.id)) {
+      setSearchError('Choose two different tracks for this test.');
+      return;
+    }
+    setSearchError(null);
+    installQueue([...queue, track]);
+  }, [installQueue, presetLocked, queue]);
+
+  const removeTrackFromQueue = useCallback((index: number) => {
+    if (presetLocked) return;
+    installQueue(queue.filter((_, trackIndex) => trackIndex !== index));
+    setSearchError(null);
+  }, [installQueue, presetLocked, queue]);
 
   const togglePlay = useCallback(() => {
     const audio = activeAudioRef.current;
@@ -1116,8 +1032,10 @@ export default function PlaybackLabPage() {
       });
       return;
     }
-    const start = Math.min(currentIndexRef.current, Math.max(0, currentQueueRef.current.length - 1));
-    void playIndexRef.current(start, statusRef.current === 'error' ? 'retry' : 'start');
+    const restartingPair = statusRef.current === 'ended';
+    const start = restartingPair ? 0 : Math.min(currentIndexRef.current, Math.max(0, currentQueueRef.current.length - 1));
+    const reason = restartingPair ? 'replay two-song test' : statusRef.current === 'error' ? 'retry' : 'start';
+    void playIndexRef.current(start, reason);
   }, [setLabStatus]);
 
   const stopLab = useCallback(() => {
@@ -1126,10 +1044,12 @@ export default function PlaybackLabPage() {
     activeAudioRef.current = null;
     activeTrackRef.current = null;
     preparedRef.current = null;
+    currentIndexRef.current = 0;
+    setQueueIndex(0);
     setSnapshot(null);
     setErrorMessage(null);
     setLabStatus(currentQueueRef.current.length ? 'ready' : 'idle');
-    logRef.current('Stopped and detached all lab audio elements. The app’s saved volume and mute settings were not changed.');
+    logRef.current('Stopped and detached all lab audio elements. The next Play starts again from song 1. Saved app volume and mute settings were not changed.');
     publishSessionRef.current();
   }, [clearAudioSource, setLabStatus]);
 
@@ -1393,10 +1313,8 @@ export default function PlaybackLabPage() {
 
   const activeTrack = queue[queueIndex] ?? null;
   const nextTrack = queue[queueIndex + 1] ?? null;
-  const canUseMainQueue = appQueue.length > 0;
   const selectedPreset = PLAYBACK_PRESETS.find((preset) => preset.id === presetId) ?? null;
   const selectedPresetName = selectedPreset ? `${selectedPreset.id} · ${selectedPreset.title}` : 'Custom settings';
-  const presetLocked = queueBusy || ['loading', 'playing', 'paused'].includes(status);
   const clientIdError = Boolean(errorMessage && /client_id/i.test(errorMessage));
   const statusLabel = status === 'ready' ? 'Ready' : status.charAt(0).toUpperCase() + status.slice(1);
 
@@ -1416,6 +1334,7 @@ export default function PlaybackLabPage() {
       `App saved volume/mute: ${Math.round(savedVolume * 100)}% / ${savedMuted ? 'muted' : 'unmuted'}`,
       `Test-only volume/mute: ${Math.round(testVolumeRef.current * 100)}% / ${testMutedRef.current ? 'muted' : 'unmuted'}`,
       `Status: ${statusRef.current}`,
+      `Test order: ${currentQueueRef.current.map((track, index) => `${index + 1}. ${track.title} (id ${track.id})`).join(' | ') || 'none'}`,
       `Track: ${current ? `${current.title} (id ${current.id})` : 'none'}; index ${currentIndexRef.current + 1}/${currentQueueRef.current.length}`,
       `Document visibility: ${document.visibilityState}; online: ${navigator.onLine}; Media Session: ${'mediaSession' in navigator ? navigator.mediaSession.playbackState : 'unsupported'}`,
       `Active source: ${audio ? audioSourceLabelRef.current.get(audio) ?? 'unknown' : 'none'}`,
@@ -1446,7 +1365,7 @@ export default function PlaybackLabPage() {
       <header className="playback-lab-head">
         <div className="page-eyebrow">DEVICE TEST · ISOLATED PREVIEW</div>
         <h1>Mobile playback lab</h1>
-        <p>Load a queue, pick a preset, and tell me which one stays audible through a locked-screen track change. Tests use isolated audio elements, not the normal player.</p>
+        <p>Search for two songs, pick a preset, and test whether playback stays audible through the handoff. Each run plays song 1, then song 2, then stops.</p>
       </header>
 
       <div className="playback-lab-warning" role="note">
@@ -1456,34 +1375,91 @@ export default function PlaybackLabPage() {
 
       <section className="playback-lab-card playback-lab-load">
         <div className="playback-lab-section-heading">
-          <div><span className="playback-lab-step">01</span><h2>Choose a real test queue</h2></div>
-          <span className="playback-lab-muted">SoundCloud track/playlist, ID, or JACos playlist link</span>
+          <div><span className="playback-lab-step">01</span><h2>Find two songs</h2></div>
+          <span className="playback-lab-muted">Search SoundCloud</span>
         </div>
-        <form className="playback-lab-load-form" onSubmit={(event) => void loadFromInput(event)}>
+        <form className="playback-lab-load-form" onSubmit={(event) => void searchForTracks(event)}>
           <input
             className="text-input"
-            value={input}
-            onChange={(event) => setInput(event.target.value)}
-            placeholder="Paste SoundCloud or JACos playlist URL"
-            aria-label="SoundCloud or JACos playlist URL"
-            inputMode="url"
+            value={searchQuery}
+            onChange={(event) => {
+              setSearchQuery(event.target.value);
+              setSearchResults([]);
+              setSearchError(null);
+            }}
+            placeholder="Search by song or artist"
+            aria-label="Search SoundCloud tracks"
+            autoComplete="off"
           />
-          <button className="btn btn-orange-solid" type="submit" disabled={queueBusy || !input.trim()}>
-            {queueBusy ? 'Loading…' : 'Load test queue'}
+          <button className="btn btn-orange-solid" type="submit" disabled={searchBusy || !searchQuery.trim()}>
+            {searchBusy ? 'Searching…' : 'Search songs'}
           </button>
-          {canUseMainQueue && (
-            <button className="btn btn-outline" type="button" onClick={useMainPlayerQueue} disabled={queueBusy}>
-              Use app queue ({appQueue.length})
-            </button>
-          )}
         </form>
-        <p className="playback-lab-help">Tip: if the playlist is already loaded in JACos, copy the current player queue here. The shared player is paused while this lab runs.</p>
-        {queue.length > 0 && (
-          <div className="playback-lab-queue-summary">
-            <span><strong>{queueTitle}</strong> · {queue.length} track{queue.length === 1 ? '' : 's'}</span>
-            <span>Test starts at {queueIndex + 1} of {queue.length}</span>
+        {searchError && <div className="playback-lab-error" role="alert">{searchError}</div>}
+        {searchBusy && <p className="playback-lab-help" role="status">Searching SoundCloud tracks…</p>}
+        {searchResults.length > 0 && (
+          <div className="playback-lab-search-results">
+            <div className="playback-lab-section-heading">
+              <h3>Search results</h3>
+              <span className="playback-lab-muted">Add two different songs in the order you want</span>
+            </div>
+            <ol>
+              {searchResults.map((track, index) => {
+                const selected = queue.some((item) => item.id === track.id);
+                const cover = artwork(track.artwork_url, 't100x100');
+                return (
+                  <li key={`${track.id}-${index}`}>
+                    <div className="playback-lab-search-result">
+                      {cover
+                        ? <img src={cover} alt="" loading="lazy" />
+                        : <span className="playback-lab-search-art-fallback" aria-hidden="true">♪</span>}
+                      <span className="playback-lab-search-copy">
+                        <strong>{track.title}</strong>
+                        <small>{track.user?.username ?? 'Unknown artist'} · {fmtClock((track.duration || 0) / 1000)}</small>
+                      </span>
+                      <button
+                        className="btn btn-outline btn-sm"
+                        type="button"
+                        disabled={presetLocked || queue.length >= 2 || selected}
+                        aria-label={`Add ${track.title} to the two-song test`}
+                        onClick={() => addTrackToQueue(track)}
+                      >
+                        {selected ? 'Added' : queue.length >= 2 ? 'Full' : `Add ${queue.length + 1}/2`}
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
           </div>
         )}
+        <div className="playback-lab-selected-pair">
+          <div className="playback-lab-section-heading">
+            <h3>Play order</h3>
+            <span className="playback-lab-muted">{queue.length}/2 songs selected</span>
+          </div>
+          <ol>
+            {[0, 1].map((slot) => {
+              const track = queue[slot];
+              const cover = track ? artwork(track.artwork_url, 't100x100') : null;
+              return (
+                <li key={slot} className={track ? 'has-track' : 'is-empty'}>
+                  <span className="playback-lab-track-number">{String(slot + 1).padStart(2, '0')}</span>
+                  {track ? (
+                    <>
+                      {cover && <img src={cover} alt="" loading="lazy" />}
+                      <span className="playback-lab-track-copy"><strong>{track.title}</strong><small>{track.user?.username ?? 'Unknown artist'} · {fmtClock((track.duration || 0) / 1000)}</small></span>
+                      <button className="linkish" type="button" disabled={presetLocked} onClick={() => removeTrackFromQueue(slot)}>Remove</button>
+                    </>
+                  ) : (
+                    <span className="playback-lab-pair-placeholder">Search and add song {slot + 1}</span>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+        <p className="playback-lab-help">Play starts song 1, moves to song 2, then stops. Press Play again to restart from song 1.</p>
       </section>
 
       <div className="playback-lab-columns playback-lab-simple-columns">
@@ -1544,19 +1520,19 @@ export default function PlaybackLabPage() {
             {activeTrack ? (
               <div className="playback-lab-now-playing">
                 <strong>{activeTrack.title}</strong>
-                <span>{activeTrack.user?.username ?? 'Unknown artist'} · {queueIndex + 1}/{queue.length}</span>
+                <span>{activeTrack.user?.username ?? 'Unknown artist'} · song {queueIndex + 1}/2 · {status === 'playing' ? 'playing' : status === 'paused' ? 'paused' : status === 'loading' ? 'loading' : status === 'ended' ? 'finished' : 'ready'}</span>
                 {nextTrack && <small>Next: {nextTrack.title}</small>}
               </div>
             ) : (
-              <p className="playback-lab-empty">Load a track or playlist to begin a test.</p>
+              <p className="playback-lab-empty">Search and add two songs to begin.</p>
             )}
             <div className="playback-lab-controls-row">
-              <button className="btn btn-orange-solid" type="button" onClick={togglePlay} disabled={!queue.length || status === 'loading'}>
-                {status === 'playing' ? 'Pause test' : status === 'loading' ? 'Loading…' : status === 'paused' ? 'Resume test' : status === 'error' ? 'Retry test' : 'Start test'}
+              <button className="btn btn-orange-solid" type="button" onClick={togglePlay} disabled={queue.length !== 2 || status === 'loading'}>
+                {status === 'playing' ? 'Pause test' : status === 'loading' ? 'Loading…' : status === 'paused' ? 'Resume test' : status === 'ended' ? 'Play again' : status === 'error' ? 'Retry test' : 'Play both'}
               </button>
-              <button className="btn btn-outline" type="button" onClick={() => void playIndexRef.current(Math.min(queueIndex + 1, queue.length - 1), 'manual next')} disabled={queue.length < 2 || queueIndex >= queue.length - 1}>Next track</button>
               <button className="btn btn-ghost" type="button" onClick={stopLab} disabled={status === 'idle' || status === 'ready'}>Stop test</button>
             </div>
+            {status === 'ended' && <p className="playback-lab-help">Both songs finished. Press Play again to start from song 1.</p>}
             {snapshot && (
               <div className="playback-lab-progress">
                 <span>{fmtClock(snapshot.currentTime)}</span>
@@ -1585,23 +1561,6 @@ export default function PlaybackLabPage() {
             )}
           </section>
 
-          {queue.length > 0 && (
-            <section className="playback-lab-card playback-lab-queue-card">
-              <div className="playback-lab-section-heading"><h2>Test queue</h2><span className="playback-lab-muted">{queue.length} tracks</span></div>
-              <ol className="playback-lab-track-list">
-                {queue.slice(0, 10).map((track, index) => (
-                  <li key={`${track.id}-${index}`} className={queueIndex === index ? 'is-current' : ''}>
-                    <button type="button" onClick={() => void playIndexRef.current(index, 'queue selection')}>
-                      <span className="playback-lab-track-number">{String(index + 1).padStart(2, '0')}</span>
-                      <span className="playback-lab-track-copy"><strong>{track.title}</strong><small>{track.user?.username ?? 'Unknown artist'} · {fmtClock((track.duration || 0) / 1000)}</small></span>
-                      {queueIndex === index && <span className="playback-lab-current-tag">current</span>}
-                    </button>
-                  </li>
-                ))}
-              </ol>
-              {queue.length > 10 && <p className="playback-lab-help">Showing the first 10 of {queue.length} tracks. Automatic advance continues through the full queue.</p>}
-            </section>
-          )}
         </div>
       </div>
 
