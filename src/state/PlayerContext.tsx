@@ -360,6 +360,26 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const skipRef = useRef<Set<string>>(new Set());
   const fallbackDepthRef = useRef(0);
   const loadRef = useRef<(track: SCTrack, opts?: LoadOptions) => Promise<void>>(async () => {});
+  const mediaSessionCommandsRef = useRef<{
+    play: () => void;
+    pause: () => void;
+    stop: () => void;
+    previous: () => void;
+    next: () => void;
+    seekBackward: (seconds: number) => void;
+    seekForward: (seconds: number) => void;
+    seekTo: (seconds: number) => void;
+  }>({
+    play: () => {},
+    pause: () => {},
+    stop: () => {},
+    previous: () => {},
+    next: () => {},
+    seekBackward: () => {},
+    seekForward: () => {},
+    seekTo: () => {},
+  });
+  const syncMediaSessionPlaybackRef = useRef<() => void>(() => {});
 
   /* ---------------- track loading ---------------- */
 
@@ -581,12 +601,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       // A fresh start (no saved second handed in) abandons the old spot: the
       // last session's position belongs to the last session's song.
       if (opts.startAt === undefined && attempt === 0) clearResumeEntry();
-      releaseSource();
+      // Mark the handoff before pausing/replacing the old source. Android may
+      // tear down a background media session if it observes a real pause at
+      // every track boundary, even though the queue is meant to keep playing.
       currentTrackRef.current = track;
+      statusRef.current = 'loading';
       setCurrent(track);
       setStatus('loading');
       setErrorMessage(null);
       setDuration((track.duration || 0) / 1000);
+      releaseSource();
 
       /**
        * Is this element already pointed at the source we just attached?
@@ -1820,45 +1844,48 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(timer);
   }, [status, current, audio]);
 
-  // Native lock-screen / OS controls. Keep them in sync with the actual media
-  // element so they still work when the page is backgrounded or the screen locks.
+  // Keep native media-session commands bound to the latest queue callbacks,
+  // while registering the browser handlers only once for the provider lifetime.
+  // Replacing/clearing a Media Session for every new track makes Android drop
+  // its background playback service at exactly the song boundary.
+  mediaSessionCommandsRef.current = {
+    play: () => {
+      const track = currentTrackRef.current;
+      if (!track) return;
+      playbackIntentRef.current = true;
+      void (async () => {
+        try {
+          if (!audio.paused) return;
+          if (!audio.currentSrc || audio.readyState === 0) {
+            await loadRef.current(track, resumedFrom === null ? undefined : { startAt: resumedFrom });
+          } else {
+            if (audio.ended) audio.currentTime = 0;
+            await audio.play();
+          }
+          setBlocked(false);
+        } catch (error) {
+          if (isAutoplayBlock(error)) setBlocked(true);
+        }
+      })();
+    },
+    pause: () => pauseNow(),
+    stop: () => {
+      pauseNow();
+      seekTo(0);
+    },
+    previous: () => prev(),
+    next: () => next(),
+    seekBackward: (seconds) => seekTo(audio.currentTime - seconds),
+    seekForward: (seconds) => seekTo(audio.currentTime + seconds),
+    seekTo: (seconds) => seekTo(seconds),
+  };
+
+  // Publish metadata by replacing it directly; do not clear the active session
+  // between songs. On Android that brief "no session" gap can suspend the page
+  // while the next source is being resolved in the background.
   useEffect(() => {
     if (!('mediaSession' in navigator)) return;
     const mediaSession = navigator.mediaSession;
-    const actions: MediaSessionAction[] = [
-      'play', 'pause', 'stop', 'previoustrack', 'nexttrack',
-      'seekbackward', 'seekforward', 'seekto',
-    ];
-    const setHandler = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
-      try {
-        mediaSession.setActionHandler(action, handler);
-      } catch {
-        // Action handlers vary by browser; one unsupported action must not
-        // prevent the rest of the lock-screen controls from working.
-      }
-    };
-    const updatePosition = () => {
-      const duration = audio.duration;
-      if (!Number.isFinite(duration) || duration <= 0 || typeof mediaSession.setPositionState !== 'function') return;
-      try {
-        mediaSession.setPositionState({
-          duration,
-          playbackRate: Number.isFinite(audio.playbackRate) && audio.playbackRate > 0 ? audio.playbackRate : 1,
-          position: Math.min(duration, Math.max(0, audio.currentTime || 0)),
-        });
-      } catch {
-        // Some engines do not expose position state consistently.
-      }
-    };
-    const updatePlaybackState = () => {
-      try {
-        mediaSession.playbackState = audio.ended ? 'paused' : audio.paused ? 'paused' : 'playing';
-      } catch {
-        // Best effort; HTML media playback remains authoritative.
-      }
-      updatePosition();
-    };
-
     if (!current) {
       try {
         mediaSession.metadata = null;
@@ -1868,7 +1895,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       }
       return;
     }
-
     if (typeof MediaMetadata !== 'undefined') {
       try {
         mediaSession.metadata = new MediaMetadata({
@@ -1884,43 +1910,87 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         /* metadata is optional */
       }
     }
+  }, [current]);
 
-    setHandler('play', () => {
-      playbackIntentRef.current = true;
-      void (async () => {
-        try {
-          if (!audio.paused || !current) return;
-          if (!audio.currentSrc || audio.readyState === 0) {
-            await loadAndPlay(current, resumedFrom === null ? undefined : { startAt: resumedFrom });
-          } else {
-            if (audio.ended) audio.currentTime = 0;
-            await audio.play();
-          }
-          setBlocked(false);
-        } catch (error) {
-          if (isAutoplayBlock(error)) setBlocked(true);
-        }
-      })();
-    });
-    setHandler('pause', () => pauseNow());
-    setHandler('stop', () => {
-      pauseNow();
-      seekTo(0);
-    });
-    setHandler('previoustrack', () => prev());
-    setHandler('nexttrack', () => next());
-    setHandler('seekbackward', (details) => seekTo(audio.currentTime - (details?.seekOffset ?? 10)));
-    setHandler('seekforward', (details) => seekTo(audio.currentTime + (details?.seekOffset ?? 10)));
+  // One persistent set of OS handlers; their commands read the latest refs.
+  useEffect(() => {
+    if (!('mediaSession' in navigator)) return;
+    const mediaSession = navigator.mediaSession;
+    const actions: MediaSessionAction[] = [
+      'play', 'pause', 'stop', 'previoustrack', 'nexttrack',
+      'seekbackward', 'seekforward', 'seekto',
+    ];
+    const setHandler = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
+      try {
+        mediaSession.setActionHandler(action, handler);
+      } catch {
+        // Action handlers vary by browser; one unsupported action must not
+        // prevent the rest of the lock-screen controls from working.
+      }
+    };
+
+    setHandler('play', () => mediaSessionCommandsRef.current.play());
+    setHandler('pause', () => mediaSessionCommandsRef.current.pause());
+    setHandler('stop', () => mediaSessionCommandsRef.current.stop());
+    setHandler('previoustrack', () => mediaSessionCommandsRef.current.previous());
+    setHandler('nexttrack', () => mediaSessionCommandsRef.current.next());
+    setHandler('seekbackward', (details) => mediaSessionCommandsRef.current.seekBackward(details?.seekOffset ?? 10));
+    setHandler('seekforward', (details) => mediaSessionCommandsRef.current.seekForward(details?.seekOffset ?? 10));
     setHandler('seekto', (details) => {
-      if (typeof details?.seekTime === 'number') seekTo(details.seekTime);
+      if (typeof details?.seekTime === 'number') mediaSessionCommandsRef.current.seekTo(details.seekTime);
     });
 
+    return () => {
+      actions.forEach((action) => setHandler(action, null));
+      try {
+        mediaSession.metadata = null;
+        mediaSession.playbackState = 'none';
+      } catch {
+        /* best effort */
+      }
+    };
+  }, []);
+
+  // Track the media element without marking an automatic queue handoff as a
+  // pause. The old song is briefly paused while its source is replaced; keeping
+  // playbackState='playing' across that gap lets Android keep its audio focus.
+  useEffect(() => {
+    if (!('mediaSession' in navigator)) return;
+    const mediaSession = navigator.mediaSession;
+    const updatePosition = () => {
+      const duration = audio.duration;
+      if (!Number.isFinite(duration) || duration <= 0 || typeof mediaSession.setPositionState !== 'function') return;
+      try {
+        mediaSession.setPositionState({
+          duration,
+          playbackRate: Number.isFinite(audio.playbackRate) && audio.playbackRate > 0 ? audio.playbackRate : 1,
+          position: Math.min(duration, Math.max(0, audio.currentTime || 0)),
+        });
+      } catch {
+        // Some engines do not expose position state consistently.
+      }
+    };
+    const updatePlaybackState = () => {
+      const transitioning = playbackIntentRef.current && statusRef.current === 'loading';
+      const activelyPlaying = transitioning || (!audio.paused && !audio.ended);
+      try {
+        mediaSession.playbackState = currentTrackRef.current
+          ? activelyPlaying ? 'playing' : 'paused'
+          : 'none';
+      } catch {
+        // Best effort; HTML media playback remains authoritative.
+      }
+      updatePosition();
+    };
+
+    syncMediaSessionPlaybackRef.current = updatePlaybackState;
     audio.addEventListener('timeupdate', updatePosition);
     audio.addEventListener('durationchange', updatePosition);
     audio.addEventListener('ratechange', updatePosition);
     audio.addEventListener('play', updatePlaybackState);
     audio.addEventListener('pause', updatePlaybackState);
     audio.addEventListener('ended', updatePlaybackState);
+    audio.addEventListener('error', updatePlaybackState);
     updatePlaybackState();
 
     return () => {
@@ -1930,15 +2000,18 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       audio.removeEventListener('play', updatePlaybackState);
       audio.removeEventListener('pause', updatePlaybackState);
       audio.removeEventListener('ended', updatePlaybackState);
-      actions.forEach((action) => setHandler(action, null));
-      try {
-        mediaSession.metadata = null;
-        mediaSession.playbackState = 'none';
-      } catch {
-        /* best effort */
+      audio.removeEventListener('error', updatePlaybackState);
+      if (syncMediaSessionPlaybackRef.current === updatePlaybackState) {
+        syncMediaSessionPlaybackRef.current = () => {};
       }
     };
-  }, [current, audio, next, prev, loadAndPlay, resumedFrom, setBlocked, pauseNow, seekTo]);
+  }, [audio]);
+
+  // State changes that do not emit a media event (for example a source lookup
+  // failing while the page is hidden) still need to update the OS session.
+  useEffect(() => {
+    syncMediaSessionPlaybackRef.current();
+  }, [status, current]);
 
   // Keyboard shortcuts (space / arrows), ignored while typing
   useEffect(() => {
