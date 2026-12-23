@@ -1122,7 +1122,16 @@ export default function PlaybackLabPage() {
   }, []);
 
   useEffect(() => {
-    const record = (name: string) => () => logRef.current(`${name}: visibility=${document.visibilityState}, online=${navigator.onLine}, active=${activeAudioRef.current ? !activeAudioRef.current.paused : false}, Media Session=${'mediaSession' in navigator ? navigator.mediaSession.playbackState : 'unsupported'}.`, name === 'offline' ? 'warn' : 'info');
+    const record = (name: string) => () => {
+      const audio = activeAudioRef.current;
+      const media = audio
+        ? `paused=${audio.paused}, ended=${audio.ended}, t=${fmtClock(audio.currentTime)}, ready=${audio.readyState}, network=${audio.networkState}, source=${safeSourceLabel(audio.currentSrc || audio.src)}`
+        : 'no active audio element';
+      logRef.current(
+        `${name}: visibility=${document.visibilityState}, online=${navigator.onLine}, ${media}, Media Session=${'mediaSession' in navigator ? navigator.mediaSession.playbackState : 'unsupported'}.`,
+        name === 'offline' ? 'warn' : 'info',
+      );
+    };
     const onVisibility = record('visibilitychange');
     const onFreeze = record('freeze');
     const onResume = record('resume');
