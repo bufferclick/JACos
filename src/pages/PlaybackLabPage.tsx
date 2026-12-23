@@ -286,8 +286,8 @@ export default function PlaybackLabPage() {
   const [autoAdvance, setAutoAdvance] = useState(true);
   const [ownMediaSession, setOwnMediaSession] = useState(true);
   const [holdSessionDuringHandoff, setHoldSessionDuringHandoff] = useState(true);
-  const [testVolume, setTestVolume] = useState(savedVolume);
-  const [testMuted, setTestMuted] = useState(savedMuted);
+  const [testVolume, setTestVolume] = useState(1);
+  const [testMuted, setTestMuted] = useState(false);
   const [status, setStatus] = useState<LabStatus>('idle');
   const presetLocked = searchBusy || ['loading', 'playing', 'paused'].includes(status);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -446,8 +446,9 @@ export default function PlaybackLabPage() {
         const label = audioTrackRef.current.get(audio)?.title ?? 'unassigned element';
         const roleName = audioRoleRef.current.get(audio) ?? role;
         const failure = eventName === 'error' ? mediaErrorLabel(audio) : null;
+        const output = eventName === 'volumechange' ? ` · volume=${audio.volume}, muted=${audio.muted}` : '';
         logRef.current(
-          `${eventName}${active ? ' [active]' : ` [${roleName}]`} · ${label} · t=${fmtClock(audio.currentTime)} · ready=${audio.readyState} · paused=${audio.paused}${failure ? ` · ${failure}` : ''}`,
+          `${eventName}${active ? ' [active]' : ` [${roleName}]`} · ${label} · t=${fmtClock(audio.currentTime)} · ready=${audio.readyState} · paused=${audio.paused}${output}${failure ? ` · ${failure}` : ''}`,
           eventName === 'error' ? 'error' : eventName === 'stalled' || eventName === 'waiting' ? 'warn' : 'info',
         );
         if (active) {
@@ -483,7 +484,7 @@ export default function PlaybackLabPage() {
         return;
       }
       const index = activeAudioIndexRef.current.get(audio) ?? currentIndexRef.current;
-      logRef.current(`Active track ended at index ${index}. auto-advance=${autoAdvanceRef.current}.`);
+      logRef.current(`Active track ended at index ${index}; volume=${audio.volume}, muted=${audio.muted}, auto-advance=${autoAdvanceRef.current}.`);
       if (autoAdvanceRef.current && index + 1 < currentQueueRef.current.length) {
         void playIndexRef.current(index + 1, 'natural ended handoff');
       } else {
@@ -906,12 +907,12 @@ export default function PlaybackLabPage() {
       target.volume = testVolumeRef.current;
       target.muted = testMutedRef.current;
       publishSessionRef.current(isHandoff ? 'handoff' : undefined);
-      logRef.current('Calling HTMLMediaElement.play(). A resolved promise only confirms the browser accepted playback; it cannot confirm audible output.');
+      logRef.current(`Calling play(): volume=${target.volume}, muted=${target.muted}, paused=${target.paused}, readyState=${target.readyState}. A resolved promise cannot confirm audible output.`);
       await target.play();
       if (runId !== runIdRef.current) return;
       setLabStatus('playing');
       setErrorMessage(null);
-      logRef.current(`play() promise resolved; paused=${target.paused}, readyState=${target.readyState}, currentTime=${target.currentTime.toFixed(2)}. This still does not prove sound reached the speaker.`, 'good');
+      logRef.current(`play() resolved; paused=${target.paused}, muted=${target.muted}, volume=${target.volume}, readyState=${target.readyState}, currentTime=${target.currentTime.toFixed(2)}. This still does not prove sound reached the speaker.`, 'good');
       publishSessionRef.current();
 
       if (previousAudio && previousAudio !== target && previousAudio !== staged?.audio) {
@@ -1096,7 +1097,7 @@ export default function PlaybackLabPage() {
 
   useEffect(() => {
     stopPlayback();
-    logRef.current('Playback Lab opened. The shared app player has been paused; all experiments use separate HTMLAudioElement instances.');
+    logRef.current('Playback Lab opened. The shared app player has been paused; each test HTMLAudioElement starts at volume=1 and muted=false, independent of saved app preferences.');
     logRef.current('The page can report media events and playhead movement, but it cannot measure whether the phone speaker actually emitted sound.', 'warn');
     const audio = document.createElement('audio');
     setCapabilities({
@@ -1493,17 +1494,17 @@ export default function PlaybackLabPage() {
 
           <section className="playback-lab-card playback-lab-quick-output">
             <div className="playback-lab-section-heading">
-              <div><span className="playback-lab-step">03</span><h2>Test volume</h2></div>
+              <div><span className="playback-lab-step">03</span><h2>Test element output</h2></div>
               <span className="playback-lab-muted">Not saved</span>
             </div>
             <div className="playback-lab-level-row">
-              <label htmlFor="lab-volume">Output <strong>{Math.round(testVolume * 100)}%</strong></label>
+              <label htmlFor="lab-volume">Element volume <strong>{Math.round(testVolume * 100)}%</strong></label>
               <input id="lab-volume" type="range" min="0" max="1" step="0.01" value={testVolume} onChange={(event) => setTestLevel(Number(event.target.value), testMuted)} />
               <button className={`btn ${testMuted ? 'btn-outline' : 'btn-ghost'}`} type="button" onClick={() => setTestLevel(testVolume, !testMuted)}>
                 {testMuted ? 'Unmute test' : 'Mute test'}
               </button>
             </div>
-            <p className="playback-lab-help">Only the lab audio changes. Your saved app setting stays at {Math.round(savedVolume * 100)}% / {savedMuted ? 'muted' : 'unmuted'}.</p>
+            <p className="playback-lab-help">The test element starts at 100% and unmuted, independent of your saved app setting ({Math.round(savedVolume * 100)}% / {savedMuted ? 'muted' : 'unmuted'}). This only controls the HTML media element; it cannot inspect the phone’s system volume, audio focus, or output route.</p>
           </section>
         </div>
 
@@ -1514,8 +1515,8 @@ export default function PlaybackLabPage() {
               <span className={`playback-lab-status is-${status}`}>{statusLabel}</span>
             </div>
             <div className="playback-lab-active-preset">
-              <span>Selected preset</span>
-              <strong>{selectedPresetName}</strong>
+              <span>Preset · element output</span>
+              <strong>{selectedPresetName} · {Math.round(testVolume * 100)}% · {testMuted ? 'muted' : 'unmuted'}</strong>
             </div>
             {activeTrack ? (
               <div className="playback-lab-now-playing">
