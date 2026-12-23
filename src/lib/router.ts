@@ -49,7 +49,7 @@ export type Route =
   | { name: 'hyped' }
   /** who leads in plays, fame and hypes: /leaderboard */
   | { name: 'leaderboard' }
-  /** a local-only diagnostic page for testing mobile playback methods */
+  /** isolated diagnostic page for local builds and branch previews */
   | { name: 'playbacklab' }
   /** the upload form */
   | { name: 'upload' }

@@ -9665,3 +9665,6 @@ body.is-reordering * { cursor: grabbing !important; }
   .playback-lab-controls-row .btn:first-child { grid-column: 1 / -1; }
   .playback-lab-log-actions { width: 100%; }
 }
+.playback-lab-option:disabled { cursor: default; opacity: .62; }
+.playback-lab-option:disabled:hover { border-color: var(--border); background: var(--bg); }
+.playback-lab-option.is-selected:disabled:hover { border-color: var(--orange); background: var(--orange-tint); }

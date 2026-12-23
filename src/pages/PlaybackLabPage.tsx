@@ -28,6 +28,8 @@ interface PreparedTrack {
   index: number;
   audio: HTMLAudioElement;
   sourceLabel: string;
+  transport: TransportMode;
+  sourceChoice: string;
 }
 
 interface Capabilities {
@@ -73,7 +75,7 @@ const TRANSPORTS: { id: TransportMode; title: string; description: string }[] = 
   {
     id: 'hls-download-handoff',
     title: 'Download HLS at handoff',
-    description: 'App-like chain on the first track; on a later HLS track, downloads the full HLS audio before playing.',
+    description: 'App-like chain on the first track; on a later track that must use HLS, downloads the complete HLS audio before playing it.',
   },
 ];
 
@@ -546,8 +548,16 @@ export default function PlaybackLabPage() {
         hlsByAudioRef.current.set(audio, hls);
         const fatal = new Promise<never>((_resolve, reject) => {
           hls.on(HlsJs.Events.ERROR, (_event, data) => {
+            const detail = `hls.js fatal error: ${data?.details ?? data?.type ?? 'unknown'}`;
             logRef.current(`hls.js ERROR · fatal=${Boolean(data?.fatal)} · ${data?.details ?? data?.type ?? 'unknown detail'}`, data?.fatal ? 'error' : 'warn');
-            if (data?.fatal) reject(new Error(`hls.js fatal error: ${data.details ?? data.type ?? 'unknown'}`));
+            if (data?.fatal) {
+              reject(new Error(detail));
+              if (activeAudioRef.current === audio) {
+                statusRef.current = 'error';
+                setStatus('error');
+                setErrorMessage(detail);
+              }
+            }
           });
           hls.on(HlsJs.Events.MANIFEST_PARSED, () => logRef.current('hls.js manifest parsed.'));
           hls.on(HlsJs.Events.LEVEL_LOADED, (_event, data) => logRef.current(`hls.js level loaded${data?.details?.totalduration ? ` (${Math.round(data.details.totalduration)}s)` : ''}.`));
@@ -645,7 +655,13 @@ export default function PlaybackLabPage() {
     const nextIndex = index + 1;
     const track = currentQueueRef.current[nextIndex];
     if (!track) return;
-    if (preparedRef.current?.index === nextIndex) return;
+    const transportAtStart = transportRef.current;
+    const sourceChoiceAtStart = sourceChoiceRef.current;
+    if (
+      preparedRef.current?.index === nextIndex &&
+      preparedRef.current.transport === transportAtStart &&
+      preparedRef.current.sourceChoice === sourceChoiceAtStart
+    ) return;
     if (preparedRef.current) {
       clearAudioSource(preparedRef.current.audio, true);
       preparedRef.current = null;
@@ -655,16 +671,26 @@ export default function PlaybackLabPage() {
     audioRoleRef.current.set(spare, 'standby');
     logRef.current(`Preloading next queue item ${nextIndex + 1}/${currentQueueRef.current.length}: “${track.title}”.`);
     try {
-      if (transportRef.current === 'cache-first' && sourceChoiceRef.current === 'auto') {
+      if (transportAtStart === 'cache-first' && sourceChoiceAtStart === 'auto') {
         const cached = await getCachedAudio(track.id);
-        if (sessionRunId !== runIdRef.current || handoffRef.current !== 'preload-next') {
+        if (sessionRunId !== runIdRef.current || handoffRef.current !== 'preload-next' || transportRef.current !== transportAtStart || sourceChoiceRef.current !== sourceChoiceAtStart) {
           clearAudioSource(spare, true);
           return;
         }
         if (cached) {
           try {
             await attachCachedBlob(spare, track, cached, sessionRunId);
-            preparedRef.current = { index: nextIndex, audio: spare, sourceLabel: 'Stored browser audio cache' };
+            if (sessionRunId !== runIdRef.current || handoffRef.current !== 'preload-next' || transportRef.current !== transportAtStart || sourceChoiceRef.current !== sourceChoiceAtStart) {
+              clearAudioSource(spare, true);
+              return;
+            }
+            preparedRef.current = {
+              index: nextIndex,
+              audio: spare,
+              sourceLabel: 'Stored browser audio cache',
+              transport: transportAtStart,
+              sourceChoice: sourceChoiceAtStart,
+            };
             logRef.current(`Cached next track is staged on a second media element.`, 'good');
             return;
           } catch (error) {
@@ -677,33 +703,39 @@ export default function PlaybackLabPage() {
         }
       }
       const sources = await scanTrack(track);
-      if (sessionRunId !== runIdRef.current || handoffRef.current !== 'preload-next' || currentQueueRef.current[nextIndex]?.id !== track.id) {
+      if (sessionRunId !== runIdRef.current || handoffRef.current !== 'preload-next' || transportRef.current !== transportAtStart || sourceChoiceRef.current !== sourceChoiceAtStart || currentQueueRef.current[nextIndex]?.id !== track.id) {
         clearAudioSource(spare, true);
         return;
       }
-      const attempts = chooseAttempts(sources, transportRef.current === 'cache-first' ? 'app-chain' : transportRef.current, sourceChoiceRef.current);
+      const attempts = chooseAttempts(sources, transportAtStart === 'cache-first' ? 'app-chain' : transportAtStart, sourceChoiceAtStart);
       if (!attempts.length) throw new Error('No source matches the selected method for the next track.');
       let picked: AudioSource | null = null;
       let lastError: unknown = null;
       for (const candidate of attempts) {
         try {
-          await attachSource(spare, track, candidate, transportRef.current, sessionRunId, 'preload');
+          await attachSource(spare, track, candidate, transportAtStart, sessionRunId, 'preload');
           picked = candidate;
           break;
         } catch (error) {
-          if (sessionRunId !== runIdRef.current) throw error;
+          if (sessionRunId !== runIdRef.current || transportRef.current !== transportAtStart || sourceChoiceRef.current !== sourceChoiceAtStart) throw error;
           lastError = error;
           logRef.current(`Preload failed for ${candidate.label}: ${errorText(error)}.`, 'warn');
           clearAudioSource(spare, false);
-          if (transportRef.current !== 'cache-first' && transportRef.current !== 'app-chain' && transportRef.current !== 'hls-download-handoff') throw error;
+          if (transportAtStart !== 'cache-first' && transportAtStart !== 'app-chain' && transportAtStart !== 'hls-download-handoff') throw error;
         }
       }
       if (!picked) throw lastError instanceof Error ? lastError : new Error('All preload sources failed.');
-      if (sessionRunId !== runIdRef.current || handoffRef.current !== 'preload-next') {
+      if (sessionRunId !== runIdRef.current || handoffRef.current !== 'preload-next' || transportRef.current !== transportAtStart || sourceChoiceRef.current !== sourceChoiceAtStart) {
         clearAudioSource(spare, true);
         return;
       }
-      preparedRef.current = { index: nextIndex, audio: spare, sourceLabel: picked.label };
+      preparedRef.current = {
+        index: nextIndex,
+        audio: spare,
+        sourceLabel: picked.label,
+        transport: transportAtStart,
+        sourceChoice: sourceChoiceAtStart,
+      };
       logRef.current(`Next track is staged on a second media element: ${picked.label}.`, 'good');
     } catch (error) {
       clearAudioSource(spare, true);
@@ -722,8 +754,18 @@ export default function PlaybackLabPage() {
     const strategy = handoffRef.current;
     const previousAudio = activeAudioRef.current;
     const previousIndex = previousAudio ? activeAudioIndexRef.current.get(previousAudio) : undefined;
-    const staged = strategy === 'preload-next' && preparedRef.current?.index === index ? preparedRef.current : null;
-    if (staged) preparedRef.current = null;
+    const prepared = preparedRef.current;
+    const staged = strategy === 'preload-next' && prepared?.index === index &&
+      prepared.transport === transportRef.current && prepared.sourceChoice === sourceChoiceRef.current
+      ? prepared
+      : null;
+    if (prepared && !staged) {
+      preparedRef.current = null;
+      clearAudioSource(prepared.audio, true);
+      logRef.current('Discarded a stale preloaded element because the selected track, source, or handoff no longer matches.');
+    } else if (staged) {
+      preparedRef.current = null;
+    }
 
     let target: HTMLAudioElement;
     if (staged) {
@@ -1116,11 +1158,15 @@ export default function PlaybackLabPage() {
   const registerLabSession = useCallback(() => {
     if (!('mediaSession' in navigator)) return;
     const session = navigator.mediaSession;
+    const supportedActions: MediaSessionAction[] = [];
+    const unsupportedActions: MediaSessionAction[] = [];
     const setHandler = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
       try {
         session.setActionHandler(action, handler);
+        if (handler) supportedActions.push(action);
       } catch {
         // Android/Chrome support differs by action; keep the others available.
+        unsupportedActions.push(action);
       }
     };
     const goNext = () => {
@@ -1159,6 +1205,10 @@ export default function PlaybackLabPage() {
       const audio = activeAudioRef.current;
       if (audio && typeof details?.seekTime === 'number') audio.currentTime = Math.max(0, Math.min(audio.duration || Infinity, details.seekTime));
     });
+    logRef.current(
+      `Media Session handlers supported: ${supportedActions.join(', ') || 'none'}${unsupportedActions.length ? `; unsupported: ${unsupportedActions.join(', ')}` : ''}.`,
+      unsupportedActions.length ? 'warn' : 'info',
+    );
   }, [stopLab]);
 
   useEffect(() => {
@@ -1189,6 +1239,14 @@ export default function PlaybackLabPage() {
       logRef.current('Discarded the staged next track because the handoff method changed.');
     }
   }, [clearAudioSource, handoff]);
+
+  useEffect(() => {
+    const prepared = preparedRef.current;
+    if (!prepared || (prepared.transport === transport && prepared.sourceChoice === sourceChoice)) return;
+    preparedRef.current = null;
+    clearAudioSource(prepared.audio, true);
+    logRef.current('Discarded the staged next track because the source method or exact variant changed.');
+  }, [clearAudioSource, sourceChoice, transport]);
 
   const activeTrack = queue[queueIndex] ?? null;
   const nextTrack = queue[queueIndex + 1] ?? null;
@@ -1293,6 +1351,7 @@ export default function PlaybackLabPage() {
                   className={`playback-lab-option${transport === option.id ? ' is-selected' : ''}`}
                   type="button"
                   key={option.id}
+                  disabled={status === 'loading'}
                   aria-pressed={transport === option.id}
                   onClick={() => {
                     setTransport(option.id);
@@ -1306,7 +1365,7 @@ export default function PlaybackLabPage() {
             </div>
             <label className="playback-lab-field">
               <span>Exact stream candidate</span>
-              <select className="text-input" value={sourceChoice} onChange={(event) => {
+              <select className="text-input" value={sourceChoice} disabled={status === 'loading'} onChange={(event) => {
                 setSourceChoice(event.target.value);
                 sourceChoiceRef.current = event.target.value;
                 logRef.current(`Source selection changed to ${event.target.value === 'auto' ? 'Auto' : sourceOptions.find((source) => source.key === event.target.value)?.label ?? event.target.value}.`);
@@ -1331,6 +1390,7 @@ export default function PlaybackLabPage() {
                   className={`playback-lab-option${handoff === option.id ? ' is-selected' : ''}`}
                   type="button"
                   key={option.id}
+                  disabled={status === 'loading'}
                   aria-pressed={handoff === option.id}
                   onClick={() => {
                     setHandoff(option.id);
@@ -1436,7 +1496,7 @@ export default function PlaybackLabPage() {
                   <div><span>readyState</span><strong>{snapshot.readyState} · {READY_STATE[snapshot.readyState] ?? 'unknown'}</strong></div>
                   <div><span>networkState</span><strong>{snapshot.networkState} · {NETWORK_STATE[snapshot.networkState] ?? 'unknown'}</strong></div>
                   <div><span>Buffer ranges</span><strong>{snapshot.buffered}</strong></div>
-                  <div><span>Element</span><strong>{snapshot.paused ? 'paused' : snapshot.ended ? 'ended' : 'playing'} · vol {Math.round(testVolume * 100)}%{testMuted ? ' · muted' : ''}</strong></div>
+                  <div><span>Element</span><strong>{snapshot.ended ? 'ended' : snapshot.paused ? 'paused' : 'playing'} · vol {Math.round(testVolume * 100)}%{testMuted ? ' · muted' : ''}</strong></div>
                   <div><span>Media Session</span><strong>{snapshot.sessionState}</strong></div>
                   <div className="playback-lab-metric-wide"><span>Current source (query redacted)</span><strong>{snapshot.currentSrc}</strong></div>
                   {snapshot.error && <div className="playback-lab-metric-wide is-error"><span>Media error</span><strong>{snapshot.error}</strong></div>}
