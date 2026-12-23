@@ -2,7 +2,7 @@
 
 **Just Another Copy of Sweden's Soundcloud** — paste a public SoundCloud profile or playlist URL and stream what they publish, straight from SoundCloud's own CDN.
 
-[![version](https://img.shields.io/badge/version-1.0.3-ff5500.svg)](package.json)
+[![version](https://img.shields.io/badge/version-1.0.4-ff5500.svg)](package.json)
 [![license](https://img.shields.io/badge/license-MIT-ff5500.svg)](LICENSE)
 
 Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all audio belongs to its uploaders.
@@ -116,6 +116,14 @@ Settings, **About**: version and build timestamp of the running build, GitHub li
 The version in the footer comes from `package.json` at build time (see `src/lib/buildInfo.ts`) — if the live site shows an older number, the deploy is stale, not the code.
 
 ## Changelog
+
+### 1.0.4
+
+**Mobile playlist handoffs stay on the native path.**
+
+- Phones prefer browser-native streams when a playlist advances. If a handoff must fall back to HLS, JACos first tries to download and play the complete local track; ordinary progressive tracks still stream, and a successful copy is cached when automatic audio caching is enabled.
+- The current media resource stays attached while the next source is prepared, and the new track timeline stays at zero until its audio starts. Your saved volume and mute setting are unchanged.
+- Version 1.0.4.
 
 ### 1.0.3
 

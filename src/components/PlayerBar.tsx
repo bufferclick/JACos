@@ -100,8 +100,15 @@ export default function PlayerBar() {
   useEffect(() => {
     let raf = 0;
     const read = () => {
-      const total = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : duration;
-      const at = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+      // During a queue handoff the shared audio element can still hold the
+      // previous track while the next URL or offline HLS copy is prepared.
+      // Never show that old playhead as progress on the new track.
+      const total = status === 'loading'
+        ? duration
+        : Number.isFinite(audio.duration) && audio.duration > 0
+          ? audio.duration
+          : duration;
+      const at = status === 'loading' ? 0 : Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
       setClock((prev) => (Math.abs(prev.at - at) < 0.05 && prev.total === total ? prev : { at, total }));
     };
     const tick = () => {
@@ -118,7 +125,7 @@ export default function PlayerBar() {
       audio.removeEventListener('durationchange', read);
       audio.removeEventListener('seeked', read);
     };
-  }, [audio, duration]);
+  }, [audio, duration, status]);
 
   const seekToFraction = useCallback(
     (fraction: number) => {
@@ -157,12 +164,13 @@ export default function PlayerBar() {
         ? soundcloudTrackPath(undefined, current.permalink)
         : undefined;
   const artSrc = artwork(current.artwork_url, 't200x200');
-  const total = clock.total;
+  const total = status === 'loading' ? duration : clock.total;
   // A restored session has no audio element attached yet, so `clock.at` is 0
   // until something plays. Showing `pendingStart` means a refresh lands with
-  // the slider and the clock already at 0:43 instead of at zero.
-  const restoredAt = pendingStart !== null && clock.at < 0.5 ? pendingStart : null;
-  const shown = scrub ?? restoredAt ?? clock.at;
+  // the slider and the clock already at 0:43 instead of at zero. A track
+  // handoff is different: progress stays at zero until its new audio starts.
+  const restoredAt = status !== 'loading' && pendingStart !== null && clock.at < 0.5 ? pendingStart : null;
+  const shown = status === 'loading' ? 0 : scrub ?? restoredAt ?? clock.at;
   const fraction = total > 0 ? shown / total : 0;
 
   const secondsFromEvent = (clientX: number, el: HTMLElement): number => {

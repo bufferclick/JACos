@@ -185,6 +185,10 @@ interface LoadOptions {
   startAt?: number;
   /** give each source a longer window (fresh-URL retries after a failure) */
   patient?: boolean;
+  /** mobile queue handoff: keep the active media session and prefer a complete HLS copy */
+  mobileQueueHandoff?: boolean;
+  /** the current track ended naturally, so do not emit a redundant pause */
+  naturalEnd?: boolean;
 }
 
 /** Resolve as soon as the media element can actually play, reject on error/timeout. */
@@ -610,7 +614,25 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setStatus('loading');
       setErrorMessage(null);
       setDuration((track.duration || 0) / 1000);
-      releaseSource();
+      if (opts.mobileQueueHandoff && isMobileDevice()) {
+        // Keep the last media resource attached while a phone resolves the next
+        // queue item. Removing src here creates a long "no media" gap while the
+        // page is backgrounded, which can make mobile browsers drop the native
+        // audio session. Stop a manually skipped track, but do not emit a
+        // redundant pause when the queue advanced because playback ended.
+        try {
+          if (!opts.naturalEnd && !audio.ended && !audio.paused) audio.pause();
+        } catch {
+          /* best effort */
+        }
+        try {
+          hlsRef.current?.stopLoad();
+        } catch {
+          /* an old HLS instance may already be detached */
+        }
+      } else {
+        releaseSource();
+      }
 
       /**
        * Is this element already pointed at the source we just attached?
@@ -749,6 +771,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       };
 
       const tried: string[] = [];
+      const mobileHlsDownloadAttempts = new Set<string>();
 
       /**
        * Tracks that came out of likes, playlists or history were stored with
@@ -770,7 +793,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const retryWithFreshTrack = (): boolean => {
         if (opts.forceFresh) return false;
         forgetTrackSource(track.id);
-        void loadRef.current(track, { skip: new Set(['cache']), attempt, forceFresh: true, patient: true });
+        void loadRef.current(track, {
+          skip: new Set(['cache']),
+          attempt,
+          forceFresh: true,
+          patient: true,
+          mobileQueueHandoff: opts.mobileQueueHandoff,
+          naturalEnd: opts.naturalEnd,
+        });
         return true;
       };
 
@@ -780,6 +810,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           const cached = await getCachedAudio(track.id);
           if (superseded()) return;
           if (cached) {
+            if (opts.mobileQueueHandoff && isMobileDevice()) releaseSource();
             const url = URL.createObjectURL(cached);
             objectUrlRef.current = url;
             activeKeyRef.current = 'cache';
@@ -812,6 +843,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         if (superseded()) return;
         const chain = await buildAudioChain(full);
         if (superseded()) return;
+        // On phones, use the browser-native progressive/file path ahead of
+        // hls.js. HLS segments are fetched through JavaScript/MSE, which is a
+        // poor handoff target when a phone backgrounds or locks the page.
+        const playbackChain = isMobileDevice()
+          ? [
+              ...chain.filter((candidate) => candidate.kind === 'progressive'),
+              ...chain.filter((candidate) => candidate.kind === 'file'),
+              ...chain.filter((candidate) => candidate.kind === 'hls'),
+            ]
+          : chain;
         if (chain.length === 0) {
           // No stream at all is exactly the case an uploaded copy exists for.
           // This used to pop a card saying "add a mirror" while the same song
@@ -828,16 +869,64 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             }
           }
           if (retryWithFreshTrack()) return;
+          if (opts.mobileQueueHandoff && isMobileDevice()) releaseSource();
           reportFailure(track, noSourceReason(full, !!getMirrorUrl()));
           return;
         }
 
-        for (const source of chain) {
+        for (const source of playbackChain) {
           if (superseded()) return;
           if (skip.has(source.key)) continue;
           try {
+            if (opts.mobileQueueHandoff && isMobileDevice() && source.kind === 'hls') {
+              // hls.js fetches/feeds segments through page JavaScript. At a
+              // phone queue boundary, prefer a complete local file rather than
+              // relying on those JS-managed segment requests in the background.
+              let downloaded: Blob | null = null;
+              mobileHlsDownloadAttempts.add(source.key);
+              try {
+                downloaded = await source.download();
+              } catch {
+                /* try native HLS streaming below if a full copy is unavailable */
+              }
+              if (superseded()) return;
+              if (downloaded && downloaded.size > 0) {
+                try {
+                  releaseSource();
+                  const localUrl = URL.createObjectURL(downloaded);
+                  objectUrlRef.current = localUrl;
+                  activeKeyRef.current = source.key;
+                  audio.src = localUrl;
+                  audio.load();
+                  const probe = waitForPlayable(audio, 12_000);
+                  try {
+                    await probe.promise;
+                  } catch (err) {
+                    probe.cancel();
+                    throw err;
+                  }
+                  if (superseded()) return;
+                  rememberSourceResult(track.id, source.key, true);
+                  attemptingRef.current = false;
+                  fallbackDepthRef.current = attempt;
+                  if (await play() && await ensurePlaying()) {
+                    void putCachedAudio(track.id, downloaded, { title: track.title, source: source.key });
+                    return;
+                  }
+                  rememberSourceResult(track.id, source.key, false);
+                  tried.push(`${source.label} (download)`);
+                } catch {
+                  if (superseded()) return;
+                  rememberSourceResult(track.id, source.key, false);
+                  tried.push(`${source.label} (download)`);
+                }
+                releaseSource();
+              }
+            }
+
             const url = await source.resolveUrl();
             if (superseded()) return;
+            if (opts.mobileQueueHandoff && isMobileDevice()) releaseSource();
             activeKeyRef.current = source.key;
             await attachSource(track, url, source.kind, source.key, token, skip, attempt, opts.patient === true);
             if (superseded()) return;
@@ -877,9 +966,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         // Streaming can fail while downloading works (HLS quirks, CORS on
         // media, half-broken presets). Join the file ourselves, play the blob
         // and keep it in the cache so this track never has to be fetched again.
-        for (const source of chain) {
+        for (const source of playbackChain) {
           if (superseded()) return;
           if (skip.has(source.key)) continue;
+          if (opts.mobileQueueHandoff && isMobileDevice() && mobileHlsDownloadAttempts.has(source.key)) continue;
           try {
             const blob = await source.download();
             if (superseded()) return;
@@ -958,6 +1048,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           }
         }
         if (superseded()) return;
+        if (opts.mobileQueueHandoff && isMobileDevice()) releaseSource();
         const message = err instanceof Error ? err.message : 'Could not load this track.';
         playbackIntentRef.current = false;
         resumeAfterForegroundRef.current = false;
@@ -1029,7 +1120,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setIndex(cut);
       queueRef.current = extended;
       indexRef.current = cut;
-      void loadAndPlay(track);
+      void loadAndPlay(track, isMobileDevice() ? { mobileQueueHandoff: true } : undefined);
     },
     [loadAndPlay, setUpNext],
   );
@@ -1083,20 +1174,21 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     [audio, loadAndPlay, status],
   );
 
-  const next = useCallback(() => {
+  const next = useCallback((naturalEnd = false) => {
+    const handoff = isMobileDevice() ? { mobileQueueHandoff: true, naturalEnd } : undefined;
     const q = queueRef.current;
     if (q.length === 0) return;
     if (shuffleRef.current && q.length > 1) {
       let n = indexRef.current;
       while (n === indexRef.current) n = Math.floor(Math.random() * q.length);
       setIndex(n);
-      void loadAndPlay(q[n]);
+      void loadAndPlay(q[n], handoff);
       return;
     }
     const n = indexRef.current + 1;
     if (n < q.length) {
       setIndex(n);
-      void loadAndPlay(q[n]);
+      void loadAndPlay(q[n], handoff);
       return;
     }
     // queue finished: play the hand-queued tail before repeating anything
@@ -1108,12 +1200,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const extended = [...q, head];
       setQueue(extended);
       setIndex(extended.length - 1);
-      void loadAndPlay(head);
+      void loadAndPlay(head, handoff);
       return;
     }
     if (repeatRef.current === 'all') {
       setIndex(0);
-      void loadAndPlay(q[0]);
+      void loadAndPlay(q[0], handoff);
     } else {
       playbackIntentRef.current = false;
       resumeAfterForegroundRef.current = false;
@@ -1131,7 +1223,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const n = indexRef.current - 1;
     if (n >= 0) {
       setIndex(n);
-      void loadAndPlay(q[n]);
+      void loadAndPlay(q[n], isMobileDevice() ? { mobileQueueHandoff: true } : undefined);
     } else {
       audio.currentTime = 0;
     }
@@ -1733,7 +1825,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         void audio.play();
         return;
       }
-      next();
+      next(true);
     };
     const onError = () => {
       const t = currentTrackRef.current;
@@ -1958,13 +2050,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (!('mediaSession' in navigator)) return;
     const mediaSession = navigator.mediaSession;
     const updatePosition = () => {
-      const duration = audio.duration;
+      const transitioning = playbackIntentRef.current && statusRef.current === 'loading';
+      const nextDuration = (currentTrackRef.current?.duration ?? 0) / 1000;
+      const duration = transitioning && nextDuration > 0 ? nextDuration : audio.duration;
+      const position = transitioning ? 0 : audio.currentTime || 0;
       if (!Number.isFinite(duration) || duration <= 0 || typeof mediaSession.setPositionState !== 'function') return;
       try {
         mediaSession.setPositionState({
           duration,
           playbackRate: Number.isFinite(audio.playbackRate) && audio.playbackRate > 0 ? audio.playbackRate : 1,
-          position: Math.min(duration, Math.max(0, audio.currentTime || 0)),
+          position: Math.min(duration, Math.max(0, position)),
         });
       } catch {
         // Some engines do not expose position state consistently.

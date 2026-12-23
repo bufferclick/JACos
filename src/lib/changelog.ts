@@ -29,6 +29,17 @@ export interface ReleaseNote {
 
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '1.0.4',
+    month: '2026-12',
+    headline: 'Mobile playlist handoffs stay on the native path',
+    items: [
+      'Phones now prefer browser-native streams when a playlist advances. If a handoff must fall back to HLS, JACos first tries to download and play the complete local track; ordinary progressive tracks still stream, and a successful copy is cached when automatic audio caching is enabled.',
+    ],
+    fixes: [
+      'The current media resource stays attached while a mobile queue handoff is prepared. The new track timeline stays at zero until its audio starts, and your saved volume and mute setting are left untouched.',
+    ],
+  },
+  {
     version: '1.0.3',
     month: '2026-12',
     headline: 'Every JACos profile has one clear address',

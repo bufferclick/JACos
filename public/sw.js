@@ -11,13 +11,13 @@
  *
  * Never cache /api/sc: an api-v2 answer is short-lived by design.
  *
- * The shell cache name carries a version (`jacos-v5-shell`). Bumping it on a
+ * The shell cache name carries a version (`jacos-v6-shell`). Bumping it on a
  * release is what actually evicts the previous app on activation: without the
  * bump, a browser that already had the app kept serving the HTML it cached the
  * first time and a deploy looked like it had not happened at all.
  */
 
-const VERSION = 'jacos-v5';
+const VERSION = 'jacos-v6';
 const SHELL = `${VERSION}-shell`;
 const SHELL_ASSETS = [
   '/',
