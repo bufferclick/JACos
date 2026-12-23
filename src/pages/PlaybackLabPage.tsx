@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type Hls from 'hls.js';
 import { getCachedAudio } from '../lib/audioCache';
+import { currentUsername } from '../lib/account';
 import { buildAudioChain, type AudioSource } from '../lib/mediaSources';
-import { getPlaylist, resolveUrl, type SCTrack } from '../lib/soundcloud';
+import { getLocalPlaylist } from '../lib/localLibrary';
+import { getPlaylist, getTracksByIds, resolveUrl, type SCTrack } from '../lib/soundcloud';
+import { getProfilePlaylist, type ProfilePlaylistTrack } from '../lib/supabase';
 import { useDocumentTitle } from '../lib/router';
 import { usePlayer } from '../state/PlayerContext';
 
@@ -102,6 +105,46 @@ const HANDOFFS: { id: HandoffMode; title: string; description: string }[] = [
   },
 ];
 
+interface PlaybackPreset {
+  id: 'A' | 'B' | 'C' | 'D';
+  title: string;
+  description: string;
+  transport: TransportMode;
+  handoff: HandoffMode;
+}
+
+/** Keep the source chain fixed so the presets compare only handoff behavior. */
+const PLAYBACK_PRESETS: PlaybackPreset[] = [
+  {
+    id: 'A',
+    title: 'Standard',
+    description: 'One audio player handles the whole queue; closest to a normal app session.',
+    transport: 'app-chain',
+    handoff: 'reuse',
+  },
+  {
+    id: 'B',
+    title: 'Preload next',
+    description: 'Prepare the next track on a second player before the current one ends.',
+    transport: 'app-chain',
+    handoff: 'preload-next',
+  },
+  {
+    id: 'C',
+    title: 'Wait, then switch',
+    description: 'Keep the current audio attached until the next track is ready.',
+    transport: 'app-chain',
+    handoff: 'keep-until-ready',
+  },
+  {
+    id: 'D',
+    title: 'Release, then load',
+    description: 'Detach the current track before resolving the next one; tests a clean session reset.',
+    transport: 'app-chain',
+    handoff: 'release-first',
+  },
+];
+
 const READY_STATE = ['nothing', 'metadata', 'current data', 'future data', 'enough data'];
 const NETWORK_STATE = ['empty', 'idle', 'loading', 'no source'];
 
@@ -113,6 +156,27 @@ function fmtClock(seconds: number): string {
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function profilePlaylistSnapshot(track: ProfilePlaylistTrack): SCTrack {
+  const user = track.username
+    ? {
+        id: 0,
+        permalink: track.user_permalink ?? '',
+        permalink_url: track.user_permalink ? `https://soundcloud.com/${track.user_permalink}` : '',
+        username: track.username,
+        avatar_url: null,
+      }
+    : undefined;
+  return {
+    id: track.id,
+    title: track.title,
+    duration: track.duration,
+    artwork_url: track.artwork_url,
+    permalink_url: track.permalink_url ?? undefined,
+    permalink: track.permalink ?? undefined,
+    ...(user ? { user } : {}),
+  };
 }
 
 function isAutoplayError(error: unknown): boolean {
@@ -238,6 +302,7 @@ export default function PlaybackLabPage() {
   const [queueIndex, setQueueIndex] = useState(0);
   const [queueTitle, setQueueTitle] = useState('No test queue loaded');
   const [queueBusy, setQueueBusy] = useState(false);
+  const [presetId, setPresetId] = useState<PlaybackPreset['id'] | 'custom'>('A');
   const [transport, setTransport] = useState<TransportMode>('app-chain');
   const [handoff, setHandoff] = useState<HandoffMode>('reuse');
   const [sourceChoice, setSourceChoice] = useState('auto');
@@ -281,6 +346,7 @@ export default function PlaybackLabPage() {
   const sourcePromiseRef = useRef(new Map<number, Promise<AudioSource[]>>());
   const currentQueueRef = useRef<SCTrack[]>([]);
   const currentIndexRef = useRef(0);
+  const presetRef = useRef('A · Standard');
   const transportRef = useRef(transport);
   const handoffRef = useRef(handoff);
   const sourceChoiceRef = useRef(sourceChoice);
@@ -800,7 +866,7 @@ export default function PlaybackLabPage() {
     setErrorMessage(null);
     setLabStatus('loading');
     const isHandoff = reason !== 'initial' && reason !== 'start';
-    logRef.current(`Test ${index + 1}/${tracks.length}: “${track.title}” · transport=${transportRef.current} · handoff=${strategy} · reason=${reason}.`);
+    logRef.current(`Test ${index + 1}/${tracks.length}: “${track.title}” · preset=${presetRef.current} · transport=${transportRef.current} · handoff=${strategy} · reason=${reason}.`);
     publishSessionRef.current(isHandoff ? 'handoff' : undefined);
 
     try {
@@ -940,13 +1006,25 @@ export default function PlaybackLabPage() {
     logRef.current(`Resolving test input: ${safeInput}.`);
     try {
       let playlistId: number | null = null;
+      let profilePlaylistRef: { username: string; id: string } | null = null;
       if (/^\d{5,}$/.test(value)) playlistId = Number(value);
       else {
         try {
           const parsed = new URL(value, window.location.href);
-          if (parsed.origin === window.location.origin) {
-            const match = parsed.pathname.match(/^\/playlist\/(\d{5,})(?:\/|$)/i);
-            if (match) playlistId = Number(match[1]);
+          const isJacosHost = parsed.origin === window.location.origin
+            || parsed.hostname === 'jac-os.pages.dev'
+            || parsed.hostname.endsWith('.jac-os.pages.dev');
+          if (isJacosHost) {
+            const profileMatch = parsed.pathname.match(/^\/playlist\/@([^/]+)\/([^/]+)\/?$/i);
+            if (profileMatch) {
+              profilePlaylistRef = {
+                username: decodeURIComponent(profileMatch[1]),
+                id: decodeURIComponent(profileMatch[2]),
+              };
+            } else {
+              const match = parsed.pathname.match(/^\/playlist\/(\d{5,})(?:\/|$)/i);
+              if (match) playlistId = Number(match[1]);
+            }
           }
         } catch {
           // Let SoundCloud's resolver provide the useful URL error below.
@@ -955,7 +1033,34 @@ export default function PlaybackLabPage() {
 
       let tracks: SCTrack[] = [];
       let title = 'SoundCloud track';
-      if (playlistId !== null) {
+      if (profilePlaylistRef) {
+        const { username, id } = profilePlaylistRef;
+        const local = currentUsername()?.toLowerCase() === username.toLowerCase() ? getLocalPlaylist(id) : null;
+        if (local) {
+          tracks = local.tracks;
+          title = local.name;
+        } else {
+          const playlist = await getProfilePlaylist(username, id);
+          if (!playlist) throw new Error(`Could not load @${username}’s JACos playlist “${id}”. It may be private or unavailable; try “Use app queue” instead.`);
+          const ids = playlist.tracks.map((track) => track.id).filter((trackId) => Number.isFinite(trackId));
+          const hydrated = await getTracksByIds(ids).catch(() => [] as SCTrack[]);
+          const byId = new Map(hydrated.map((track) => [track.id, track]));
+          tracks = playlist.tracks.map((snapshot) => {
+            const fallback = profilePlaylistSnapshot(snapshot);
+            const full = byId.get(snapshot.id);
+            if (!full) return fallback;
+            return {
+              ...full,
+              title: full.title || snapshot.title,
+              duration: full.duration || snapshot.duration,
+              artwork_url: full.artwork_url ?? snapshot.artwork_url,
+              permalink_url: full.permalink_url ?? snapshot.permalink_url ?? undefined,
+              permalink: full.permalink ?? snapshot.permalink ?? undefined,
+            };
+          }).filter((track) => typeof track.duration === 'number');
+          title = playlist.name;
+        }
+      } else if (playlistId !== null) {
         const playlist = await getPlaylist(playlistId);
         tracks = (playlist.tracks ?? []).filter((track): track is SCTrack => typeof track?.duration === 'number');
         title = playlist.title;
@@ -969,7 +1074,7 @@ export default function PlaybackLabPage() {
           tracks = (playlist.tracks ?? []).filter((track): track is SCTrack => typeof track?.duration === 'number');
           title = playlist.title;
         } else {
-          throw new Error('That link resolves to a profile, not a track or playlist. Paste a SoundCloud track/playlist link or playlist ID.');
+          throw new Error('That link resolves to a profile, not a track or playlist. Paste a SoundCloud or JACos playlist link, a SoundCloud track link, or playlist ID.');
         }
       }
       if (!tracks.length) throw new Error('No playable track entries were found in that playlist.');
@@ -1039,6 +1144,35 @@ export default function PlaybackLabPage() {
     }
     logRef.current(`Test-only output changed: ${Math.round(volume * 100)}%${muted ? ', muted' : ', unmuted'}. Saved player preferences remain ${Math.round(savedVolume * 100)}%${savedMuted ? ', muted' : ', unmuted'}.`);
   }, [savedMuted, savedVolume]);
+
+  const applyPreset = (preset: PlaybackPreset) => {
+    if (['loading', 'playing', 'paused'].includes(statusRef.current)) return;
+    setPresetId(preset.id);
+    presetRef.current = `${preset.id} · ${preset.title}`;
+    setTransport(preset.transport);
+    transportRef.current = preset.transport;
+    setHandoff(preset.handoff);
+    handoffRef.current = preset.handoff;
+    setSourceChoice('auto');
+    sourceChoiceRef.current = 'auto';
+    setAutoAdvance(true);
+    autoAdvanceRef.current = true;
+    setOwnMediaSession(true);
+    sessionEnabledRef.current = true;
+    setHoldSessionDuringHandoff(true);
+    holdSessionRef.current = true;
+    if (statusRef.current === 'error') {
+      setErrorMessage(null);
+      setLabStatus(currentQueueRef.current.length ? 'ready' : 'idle');
+    }
+    logRef.current(`Preset ${preset.id} selected: ${preset.title}. Automatic track advance and lab lock-screen controls are enabled.`);
+  };
+
+  const markCustomSettings = (description: string) => {
+    setPresetId('custom');
+    presetRef.current = 'Custom settings';
+    logRef.current(`${description} Custom settings are now active.`);
+  };
 
   useEffect(() => {
     stopPlayback();
@@ -1260,6 +1394,9 @@ export default function PlaybackLabPage() {
   const activeTrack = queue[queueIndex] ?? null;
   const nextTrack = queue[queueIndex + 1] ?? null;
   const canUseMainQueue = appQueue.length > 0;
+  const selectedPreset = PLAYBACK_PRESETS.find((preset) => preset.id === presetId) ?? null;
+  const selectedPresetName = selectedPreset ? `${selectedPreset.id} · ${selectedPreset.title}` : 'Custom settings';
+  const presetLocked = queueBusy || ['loading', 'playing', 'paused'].includes(status);
   const statusLabel = status === 'ready' ? 'Ready' : status.charAt(0).toUpperCase() + status.slice(1);
 
   const copyDiagnostics = useCallback(async () => {
@@ -1269,6 +1406,7 @@ export default function PlaybackLabPage() {
       'JACos Playback Lab report',
       `Time: ${new Date().toISOString()}`,
       `Page path: ${window.location.pathname}`,
+      `Preset: ${presetRef.current}`,
       `Transport: ${transportRef.current}`,
       `Handoff: ${handoffRef.current}`,
       `Exact source: ${sourceChoiceRef.current}`,
@@ -1307,7 +1445,7 @@ export default function PlaybackLabPage() {
       <header className="playback-lab-head">
         <div className="page-eyebrow">DEVICE TEST · ISOLATED PREVIEW</div>
         <h1>Mobile playback lab</h1>
-        <p>Compare source and queue-handoff strategies on the affected phone. These experiments use separate audio elements and do not change the production player code path.</p>
+        <p>Load a queue, pick a preset, and tell me which one stays audible through a locked-screen track change. Tests use isolated audio elements, not the normal player.</p>
       </header>
 
       <div className="playback-lab-warning" role="note">
@@ -1318,15 +1456,15 @@ export default function PlaybackLabPage() {
       <section className="playback-lab-card playback-lab-load">
         <div className="playback-lab-section-heading">
           <div><span className="playback-lab-step">01</span><h2>Choose a real test queue</h2></div>
-          <span className="playback-lab-muted">SoundCloud track URL, playlist URL, or numeric playlist ID</span>
+          <span className="playback-lab-muted">SoundCloud track/playlist, ID, or JACos playlist link</span>
         </div>
         <form className="playback-lab-load-form" onSubmit={(event) => void loadFromInput(event)}>
           <input
             className="text-input"
             value={input}
             onChange={(event) => setInput(event.target.value)}
-            placeholder="https://soundcloud.com/artist/sets/playlist"
-            aria-label="SoundCloud track or playlist URL"
+            placeholder="Paste SoundCloud or JACos playlist URL"
+            aria-label="SoundCloud or JACos playlist URL"
             inputMode="url"
           />
           <button className="btn btn-orange-solid" type="submit" disabled={queueBusy || !input.trim()}>
@@ -1347,124 +1485,60 @@ export default function PlaybackLabPage() {
         )}
       </section>
 
-      <div className="playback-lab-columns">
+      <div className="playback-lab-columns playback-lab-simple-columns">
         <div className="playback-lab-controls">
-          <section className="playback-lab-card">
+          <section className="playback-lab-card playback-lab-presets-card">
             <div className="playback-lab-section-heading">
-              <div><span className="playback-lab-step">02</span><h2>Playback method</h2></div>
-              <span className="playback-lab-muted">7 selectable transports</span>
+              <div><span className="playback-lab-step">02</span><h2>Choose a test preset</h2></div>
+              <span className="playback-lab-muted">4 quick tests</span>
             </div>
-            <div className="playback-lab-methods">
-              {TRANSPORTS.map((option) => (
+            <p className="playback-lab-preset-intro">All four use the same app-like stream path; each changes only how tracks switch, so the results are easy to compare.</p>
+            <div className="playback-lab-presets">
+              {PLAYBACK_PRESETS.map((preset) => (
                 <button
-                  className={`playback-lab-option${transport === option.id ? ' is-selected' : ''}`}
+                  className={`playback-lab-option playback-lab-preset${presetId === preset.id ? ' is-selected' : ''}`}
                   type="button"
-                  key={option.id}
-                  disabled={status === 'loading'}
-                  aria-pressed={transport === option.id}
-                  onClick={() => {
-                    setTransport(option.id);
-                    logRef.current(`Transport selected: ${option.title}.`);
-                  }}
+                  key={preset.id}
+                  disabled={presetLocked}
+                  aria-pressed={presetId === preset.id}
+                  onClick={() => applyPreset(preset)}
                 >
-                  <span className="playback-lab-radio" aria-hidden="true" />
-                  <span className="playback-lab-option-copy"><strong>{option.title}</strong><small>{option.description}</small></span>
+                  <span className="playback-lab-preset-letter">{preset.id}</span>
+                  <span className="playback-lab-option-copy"><strong>{preset.title}</strong><small>{preset.description}</small></span>
                 </button>
               ))}
             </div>
-            <label className="playback-lab-field">
-              <span>Exact stream candidate</span>
-              <select className="text-input" value={sourceChoice} disabled={status === 'loading'} onChange={(event) => {
-                setSourceChoice(event.target.value);
-                sourceChoiceRef.current = event.target.value;
-                logRef.current(`Source selection changed to ${event.target.value === 'auto' ? 'Auto' : sourceOptions.find((source) => source.key === event.target.value)?.label ?? event.target.value}.`);
-              }}>
-                <option value="auto">Auto · choose candidate for the selected method</option>
-                {sourceOptions.map((source) => (
-                  <option key={source.key} value={source.key}>{source.label} · {source.kind}</option>
-                ))}
-              </select>
-              <small>Source variants are resolved for the currently selected queue track. Signed CDN URLs are never shown in this list or copied to the log.</small>
-            </label>
+            <p className="playback-lab-help">
+              Try a preset, start in the foreground, then lock the phone through a track change. Tell me the letter and whether the next track stayed audible.
+              {presetLocked ? ' Stop the current test before switching presets.' : ''}
+            </p>
           </section>
 
-          <section className="playback-lab-card">
+          <section className="playback-lab-card playback-lab-quick-output">
             <div className="playback-lab-section-heading">
-              <div><span className="playback-lab-step">03</span><h2>Queue handoff</h2></div>
-              <span className="playback-lab-muted">4 switchable strategies</span>
-            </div>
-            <div className="playback-lab-methods">
-              {HANDOFFS.map((option) => (
-                <button
-                  className={`playback-lab-option${handoff === option.id ? ' is-selected' : ''}`}
-                  type="button"
-                  key={option.id}
-                  disabled={status === 'loading'}
-                  aria-pressed={handoff === option.id}
-                  onClick={() => {
-                    setHandoff(option.id);
-                    logRef.current(`Queue handoff selected: ${option.title}.`);
-                  }}
-                >
-                  <span className="playback-lab-radio" aria-hidden="true" />
-                  <span className="playback-lab-option-copy"><strong>{option.title}</strong><small>{option.description}</small></span>
-                </button>
-              ))}
-            </div>
-            <label className="playback-lab-check">
-              <input type="checkbox" checked={autoAdvance} onChange={(event) => {
-                setAutoAdvance(event.target.checked);
-                autoAdvanceRef.current = event.target.checked;
-                logRef.current(`Automatic queue advance ${event.target.checked ? 'enabled' : 'disabled'}.`);
-              }} />
-              <span><strong>Automatically start the next track</strong><small>Turn this on before locking the phone to test a real unattended handoff.</small></span>
-            </label>
-          </section>
-
-          <section className="playback-lab-card">
-            <div className="playback-lab-section-heading">
-              <div><span className="playback-lab-step">04</span><h2>Lock-screen session</h2></div>
-              <span className="playback-lab-muted">Android Media Session</span>
-            </div>
-            <label className="playback-lab-check">
-              <input type="checkbox" checked={ownMediaSession} onChange={(event) => {
-                setOwnMediaSession(event.target.checked);
-                sessionEnabledRef.current = event.target.checked;
-              }} />
-              <span><strong>Let the lab own lock-screen metadata and buttons</strong><small>When off, the app’s paused player session is left in place. When on, lock-screen play/next/pause target this test queue.</small></span>
-            </label>
-            <label className={`playback-lab-check${!ownMediaSession ? ' is-disabled' : ''}`}>
-              <input type="checkbox" checked={holdSessionDuringHandoff} disabled={!ownMediaSession} onChange={(event) => {
-                setHoldSessionDuringHandoff(event.target.checked);
-                holdSessionRef.current = event.target.checked;
-                logRef.current(`Lock-screen playbackState will ${event.target.checked ? 'remain playing' : 'follow the active element'} during source handoffs.`);
-              }} />
-              <span><strong>Keep reported session “playing” while next loads</strong><small>Only changes Media Session state; it does not manufacture audio or prevent browser pauses.</small></span>
-            </label>
-          </section>
-
-          <section className="playback-lab-card">
-            <div className="playback-lab-section-heading">
-              <div><span className="playback-lab-step">05</span><h2>Test-only output level</h2></div>
+              <div><span className="playback-lab-step">03</span><h2>Test volume</h2></div>
               <span className="playback-lab-muted">Not saved</span>
             </div>
             <div className="playback-lab-level-row">
-              <label htmlFor="lab-volume">Test volume <strong>{Math.round(testVolume * 100)}%</strong></label>
+              <label htmlFor="lab-volume">Output <strong>{Math.round(testVolume * 100)}%</strong></label>
               <input id="lab-volume" type="range" min="0" max="1" step="0.01" value={testVolume} onChange={(event) => setTestLevel(Number(event.target.value), testMuted)} />
               <button className={`btn ${testMuted ? 'btn-outline' : 'btn-ghost'}`} type="button" onClick={() => setTestLevel(testVolume, !testMuted)}>
-                {testMuted ? 'Unmute this test only' : 'Mute this test only'}
+                {testMuted ? 'Unmute test' : 'Mute test'}
               </button>
             </div>
-            <p className="playback-lab-help">App preference now: {Math.round(savedVolume * 100)}%, {savedMuted ? 'muted' : 'unmuted'}. Lab starts with that value, then changes here affect only the lab elements. Use this local button if the saved app mute is on; nothing is written to settings.</p>
-            <button className="linkish" type="button" onClick={() => setTestLevel(savedVolume, savedMuted)}>Reset test controls to current app settings</button>
+            <p className="playback-lab-help">Only the lab audio changes. Your saved app setting stays at {Math.round(savedVolume * 100)}% / {savedMuted ? 'muted' : 'unmuted'}.</p>
           </section>
         </div>
 
         <div className="playback-lab-monitor">
           <section className="playback-lab-card playback-lab-player-card">
             <div className="playback-lab-section-heading">
-              <div><span className="playback-lab-step">06</span><h2>Test monitor</h2></div>
+              <div><span className="playback-lab-step">04</span><h2>Test monitor</h2></div>
               <span className={`playback-lab-status is-${status}`}>{statusLabel}</span>
+            </div>
+            <div className="playback-lab-active-preset">
+              <span>Selected preset</span>
+              <strong>{selectedPresetName}</strong>
             </div>
             {activeTrack ? (
               <div className="playback-lab-now-playing">
@@ -1483,34 +1557,23 @@ export default function PlaybackLabPage() {
               <button className="btn btn-ghost" type="button" onClick={stopLab} disabled={status === 'idle' || status === 'ready'}>Stop test</button>
             </div>
             {snapshot && (
-              <>
-                <div className="playback-lab-progress">
-                  <span>{fmtClock(snapshot.currentTime)}</span>
-                  <input
-                    type="range"
-                    min="0"
-                    max={Math.max(snapshot.duration, 0.1)}
-                    step="0.1"
-                    value={Math.min(snapshot.currentTime, snapshot.duration || 0)}
-                    aria-label="Seek test audio"
-                    disabled={!snapshot.duration}
-                    onChange={(event) => {
-                      const audio = activeAudioRef.current;
-                      if (audio) audio.currentTime = Number(event.target.value);
-                    }}
-                  />
-                  <span>{fmtClock(snapshot.duration)}</span>
-                </div>
-                <div className="playback-lab-metrics">
-                  <div><span>readyState</span><strong>{snapshot.readyState} · {READY_STATE[snapshot.readyState] ?? 'unknown'}</strong></div>
-                  <div><span>networkState</span><strong>{snapshot.networkState} · {NETWORK_STATE[snapshot.networkState] ?? 'unknown'}</strong></div>
-                  <div><span>Buffer ranges</span><strong>{snapshot.buffered}</strong></div>
-                  <div><span>Element</span><strong>{snapshot.ended ? 'ended' : snapshot.paused ? 'paused' : 'playing'} · vol {Math.round(testVolume * 100)}%{testMuted ? ' · muted' : ''}</strong></div>
-                  <div><span>Media Session</span><strong>{snapshot.sessionState}</strong></div>
-                  <div className="playback-lab-metric-wide"><span>Current source (query redacted)</span><strong>{snapshot.currentSrc}</strong></div>
-                  {snapshot.error && <div className="playback-lab-metric-wide is-error"><span>Media error</span><strong>{snapshot.error}</strong></div>}
-                </div>
-              </>
+              <div className="playback-lab-progress">
+                <span>{fmtClock(snapshot.currentTime)}</span>
+                <input
+                  type="range"
+                  min="0"
+                  max={Math.max(snapshot.duration, 0.1)}
+                  step="0.1"
+                  value={Math.min(snapshot.currentTime, snapshot.duration || 0)}
+                  aria-label="Seek test audio"
+                  disabled={!snapshot.duration}
+                  onChange={(event) => {
+                    const audio = activeAudioRef.current;
+                    if (audio) audio.currentTime = Number(event.target.value);
+                  }}
+                />
+                <span>{fmtClock(snapshot.duration)}</span>
+              </div>
             )}
             {errorMessage && <div className="playback-lab-error" role="alert">{errorMessage}</div>}
           </section>
@@ -1532,49 +1595,157 @@ export default function PlaybackLabPage() {
               {queue.length > 10 && <p className="playback-lab-help">Showing the first 10 of {queue.length} tracks. Automatic advance continues through the full queue.</p>}
             </section>
           )}
-
-          <details className="playback-lab-card playback-lab-details">
-            <summary>Device capabilities and test steps</summary>
-            <div className="playback-lab-details-body">
-              {capabilities ? (
-                <dl className="playback-lab-capabilities">
-                  <div><dt>Native HLS</dt><dd>{capabilities.nativeHls}</dd></div>
-                  <div><dt>MP3</dt><dd>{capabilities.mp3}</dd></div>
-                  <div><dt>MediaSource audio/mp4</dt><dd>{capabilities.mediaSource ? 'supported' : 'not supported'}</dd></div>
-                  <div><dt>hls.js</dt><dd>{capabilities.hlsJs}</dd></div>
-                  <div><dt>Media Session API</dt><dd>{capabilities.mediaSession ? 'available' : 'not available'}</dd></div>
-                  <div className="playback-lab-capability-wide"><dt>User agent</dt><dd>{capabilities.userAgent}</dd></div>
-                </dl>
-              ) : <p className="playback-lab-help">Checking browser capabilities…</p>}
-              <ol className="playback-lab-instructions">
-                <li>Load the affected playlist or use the app’s current queue.</li>
-                <li>Keep volume audible, choose one transport and one handoff, and start in the foreground.</li>
-                <li>Lock the Android screen and let the current track reach the next one.</li>
-                <li>After unlocking, note whether you heard the next track and copy the event log.</li>
-              </ol>
-            </div>
-          </details>
         </div>
       </div>
 
-      <section className="playback-lab-card playback-lab-log-card">
-        <div className="playback-lab-section-heading">
-          <div><span className="playback-lab-step">07</span><h2>Event log</h2></div>
-          <div className="playback-lab-log-actions">
-            <span className="playback-lab-muted">{entries.length} entries · local to this tab</span>
-            <button className="btn btn-outline btn-sm" type="button" onClick={() => void copyDiagnostics()}>Copy report</button>
-            <button className="btn btn-ghost btn-sm" type="button" onClick={clearLog}>Clear</button>
+      <details className="playback-lab-card playback-lab-advanced">
+        <summary>
+          <span>Advanced options &amp; diagnostics</span>
+          <small>Custom playback methods, browser details, and the report to send me</small>
+        </summary>
+        <div className="playback-lab-advanced-body">
+          <p className="playback-lab-help">You can ignore this for the four presets. If none of them works, these controls let us test a different source path or inspect what Android reported.</p>
+          <div className="playback-lab-advanced-grid">
+            <section className="playback-lab-card">
+              <div className="playback-lab-section-heading">
+                <div><span className="playback-lab-step">A1</span><h2>Playback method</h2></div>
+                <span className="playback-lab-muted">7 source paths</span>
+              </div>
+              <div className="playback-lab-methods">
+                {TRANSPORTS.map((option) => (
+                  <button
+                    className={`playback-lab-option${transport === option.id ? ' is-selected' : ''}`}
+                    type="button"
+                    key={option.id}
+                    disabled={presetLocked}
+                    aria-pressed={transport === option.id}
+                    onClick={() => {
+                      setTransport(option.id);
+                      transportRef.current = option.id;
+                      markCustomSettings(`Transport changed to ${option.title}.`);
+                    }}
+                  >
+                    <span className="playback-lab-radio" aria-hidden="true" />
+                    <span className="playback-lab-option-copy"><strong>{option.title}</strong><small>{option.description}</small></span>
+                  </button>
+                ))}
+              </div>
+              <label className="playback-lab-field">
+                <span>Exact stream candidate</span>
+                <select className="text-input" value={sourceChoice} disabled={presetLocked} onChange={(event) => {
+                  setSourceChoice(event.target.value);
+                  sourceChoiceRef.current = event.target.value;
+                  markCustomSettings(`Source selection changed to ${event.target.value === 'auto' ? 'Auto' : sourceOptions.find((source) => source.key === event.target.value)?.label ?? event.target.value}.`);
+                }}>
+                  <option value="auto">Auto · choose candidate for the selected method</option>
+                  {sourceOptions.map((source) => (
+                    <option key={source.key} value={source.key}>{source.label} · {source.kind}</option>
+                  ))}
+                </select>
+                <small>Variants are resolved for the current track. Signed CDN URLs are never shown or copied.</small>
+              </label>
+            </section>
+
+            <section className="playback-lab-card">
+              <div className="playback-lab-section-heading">
+                <div><span className="playback-lab-step">A2</span><h2>Queue handoff</h2></div>
+                <span className="playback-lab-muted">4 strategies</span>
+              </div>
+              <div className="playback-lab-methods">
+                {HANDOFFS.map((option) => (
+                  <button
+                    className={`playback-lab-option${handoff === option.id ? ' is-selected' : ''}`}
+                    type="button"
+                    key={option.id}
+                    disabled={presetLocked}
+                    aria-pressed={handoff === option.id}
+                    onClick={() => {
+                      setHandoff(option.id);
+                      handoffRef.current = option.id;
+                      markCustomSettings(`Queue handoff changed to ${option.title}.`);
+                    }}
+                  >
+                    <span className="playback-lab-radio" aria-hidden="true" />
+                    <span className="playback-lab-option-copy"><strong>{option.title}</strong><small>{option.description}</small></span>
+                  </button>
+                ))}
+              </div>
+              <label className="playback-lab-check">
+                <input type="checkbox" checked={autoAdvance} disabled={presetLocked} onChange={(event) => {
+                  setAutoAdvance(event.target.checked);
+                  autoAdvanceRef.current = event.target.checked;
+                  markCustomSettings(`Automatic queue advance ${event.target.checked ? 'enabled' : 'disabled'}.`);
+                }} />
+                <span><strong>Automatically start the next track</strong><small>Required for a natural locked-screen transition.</small></span>
+              </label>
+            </section>
+
+            <section className="playback-lab-card">
+              <div className="playback-lab-section-heading">
+                <div><span className="playback-lab-step">A3</span><h2>Lock-screen session</h2></div>
+                <span className="playback-lab-muted">Android Media Session</span>
+              </div>
+              <label className="playback-lab-check">
+                <input type="checkbox" checked={ownMediaSession} disabled={presetLocked} onChange={(event) => {
+                  setOwnMediaSession(event.target.checked);
+                  sessionEnabledRef.current = event.target.checked;
+                  markCustomSettings(`Lab Media Session ownership ${event.target.checked ? 'enabled' : 'disabled'}.`);
+                }} />
+                <span><strong>Let the lab own lock-screen metadata and buttons</strong><small>When on, lock-screen play/next/pause target the test queue.</small></span>
+              </label>
+              <label className={`playback-lab-check${!ownMediaSession ? ' is-disabled' : ''}`}>
+                <input type="checkbox" checked={holdSessionDuringHandoff} disabled={!ownMediaSession || presetLocked} onChange={(event) => {
+                  setHoldSessionDuringHandoff(event.target.checked);
+                  holdSessionRef.current = event.target.checked;
+                  markCustomSettings(`Lock-screen playback state will ${event.target.checked ? 'remain playing' : 'follow the active element'} during handoffs.`);
+                }} />
+                <span><strong>Keep reported session “playing” while next loads</strong><small>Changes Media Session state only; it does not create audio.</small></span>
+              </label>
+            </section>
+
+            <details className="playback-lab-card playback-lab-details">
+              <summary>Device capabilities &amp; test steps</summary>
+              <div className="playback-lab-details-body">
+                {capabilities ? (
+                  <dl className="playback-lab-capabilities">
+                    <div><dt>Native HLS</dt><dd>{capabilities.nativeHls}</dd></div>
+                    <div><dt>MP3</dt><dd>{capabilities.mp3}</dd></div>
+                    <div><dt>MediaSource audio/mp4</dt><dd>{capabilities.mediaSource ? 'supported' : 'not supported'}</dd></div>
+                    <div><dt>hls.js</dt><dd>{capabilities.hlsJs}</dd></div>
+                    <div><dt>Media Session API</dt><dd>{capabilities.mediaSession ? 'available' : 'not available'}</dd></div>
+                    <div className="playback-lab-capability-wide"><dt>User agent</dt><dd>{capabilities.userAgent}</dd></div>
+                  </dl>
+                ) : <p className="playback-lab-help">Checking browser capabilities…</p>}
+                <ol className="playback-lab-instructions">
+                  <li>Start with preset A, or choose any preset before playback begins.</li>
+                  <li>Keep phone media volume audible; start the test while the page is foregrounded.</li>
+                  <li>Lock the Android screen and let the current track reach the next one.</li>
+                  <li>Tell me the preset letter and whether you heard the next track. If all fail, copy the report below.</li>
+                </ol>
+              </div>
+            </details>
           </div>
-        </div>
-        <div className="playback-lab-log" role="log" aria-live="polite" aria-relevant="additions">
-          {entries.length ? entries.slice(-120).map((entry) => (
-            <div className={`playback-lab-log-entry is-${entry.level}`} key={entry.id}>
-              <time>{entry.time}</time><span>{entry.message}</span>
+
+          <section className="playback-lab-card playback-lab-log-card">
+            <div className="playback-lab-section-heading">
+              <div><span className="playback-lab-step">A4</span><h2>Event log</h2></div>
+              <div className="playback-lab-log-actions">
+                <span className="playback-lab-muted">{entries.length} entries · local to this tab</span>
+                <button className="btn btn-outline btn-sm" type="button" onClick={() => void copyDiagnostics()}>Copy report</button>
+                <button className="btn btn-ghost btn-sm" type="button" onClick={clearLog}>Clear</button>
+              </div>
             </div>
-          )) : <p className="playback-lab-empty">Events will appear here when you load and play a test.</p>}
+            <div className="playback-lab-log" role="log" aria-live="polite" aria-relevant="additions">
+              {entries.length ? entries.slice(-120).map((entry) => (
+                <div className={`playback-lab-log-entry is-${entry.level}`} key={entry.id}>
+                  <time>{entry.time}</time><span>{entry.message}</span>
+                </div>
+              )) : <p className="playback-lab-empty">Events will appear here when you load and play a test.</p>}
+            </div>
+            <p className="playback-lab-help">Copy is manual. Signed stream URL query parameters are removed; nothing is uploaded automatically.</p>
+          </section>
         </div>
-        <p className="playback-lab-help">The report is copied only when you tap Copy report. Signed stream URL query parameters are removed; nothing is uploaded automatically.</p>
-      </section>
+      </details>
 
       <div ref={audioHostRef} className="playback-lab-audio-host" aria-hidden="true" />
     </div>
