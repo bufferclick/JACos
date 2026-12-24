@@ -12,9 +12,14 @@
     "typecheck": "tsc --noEmit",
     "desktop:dev": "tauri dev",
     "desktop:build": "tauri build --bundles nsis",
-    "desktop:build:release": "tauri build --bundles nsis --config src-tauri/tauri.release.conf.json"
+    "desktop:build:release": "tauri build --bundles nsis --config src-tauri/tauri.release.conf.json",
+    "android:sync": "npm run build && npm exec --yes --package=node@24 -- node node_modules/@capacitor/cli/bin/capacitor sync android",
+    "android:apk:debug": "npm run build && npm exec --yes --package=node@24 -- node node_modules/@capacitor/cli/bin/capacitor sync android && cd android && ./gradlew --no-daemon assembleDebug",
+    "android:apk:release": "npm run build && npm exec --yes --package=node@24 -- node node_modules/@capacitor/cli/bin/capacitor sync android && cd android && ./gradlew --no-daemon assembleRelease"
   },
   "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
     "@fontsource-variable/inter": "^5.3.0",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-updater": "^2.14.1",
@@ -23,6 +28,7 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
     "@tauri-apps/cli": "^2.13.1",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

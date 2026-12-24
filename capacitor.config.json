@@ -1,0 +1,8 @@
+{
+  "appId": "com.bufferclick.jacos",
+  "appName": "JACos",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}

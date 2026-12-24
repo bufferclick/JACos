@@ -9,7 +9,7 @@ Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all
 
 ## Features
 
-- **Get App** — Windows downloads the Rust/Tauri `jacossetup.exe` installer; Chromebooks and supported browsers can install JACo's as a standalone shortcut app, with browser-specific instructions when the install prompt is unavailable. The Windows app bundles its interface locally for fast startup and reuses the system WebView2 engine instead of bundling Electron/Chromium. Music, SoundCloud API calls, and account services still need an internet connection. The total memory footprint includes WebView2 and the web app, so 10–25 MB cannot be promised.
+- **Get App** — Windows downloads the Rust/Tauri `jacossetup.exe` installer; Android links to the signed APK on the latest GitHub Release; Chromebooks and supported browsers can install JACo's as a standalone shortcut app. The Windows app bundles its interface locally for fast startup and reuses the system WebView2 engine instead of bundling Electron/Chromium. Music, SoundCloud API calls, and account services still need an internet connection. The total memory footprint includes WebView2 and the web app, so 10–25 MB cannot be promised.
 - **Basically SoundCloud, open source** — search the entire catalog, paste a profile (`soundcloud.com/bfrend`), a playlist (`soundcloud.com/bfrend/sets/mix`), a full URL, or a bare `@handle`. Link-style URLs work on the hosted site too (`jac-os.pages.dev/bfrend`). Plain-word searches always open results — never someone's profile.
 - **Search like SoundCloud** — the top search box finds **tracks**, **playlists** and **people** across all of SoundCloud, with SoundCloud-style result sections and pagination.
 - **Likes & playlists — private or public** — like any track and it lands in **Likes**; create local playlists with the ＋ button on any row or in the player. **Reorder any playlist** with one-tap up/down controls on phones, or drag/keyboard controls on desktop. Private playlists stay private; signed-in libraries sync only to your account. Make a playlist **public** for a shareable link (`jac-os.pages.dev/<your-slug>`) that anyone can open — no account needed; edits, including the track order, update that shared snapshot, and it can be made private again any time.
@@ -72,6 +72,18 @@ npx wrangler pages dev dist
 ```
 
 (The bridge needs outbound network access to soundcloud.com; you can also set `SOUNDCLOUD_CLIENT_ID` to skip scraping.)
+
+## Android APK
+
+The Android app is a Capacitor shell around the same React/Vite site; the built `dist/` assets are packaged into the APK, so it does not require Electron or a separately maintained mobile UI. Building locally requires Node.js 24, Java 21, Android SDK platform 37, and Android build-tools 37.0.0.
+
+```bash
+npm ci
+npm run android:apk:debug
+# android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+The debug APK is installable as-is. `npm run android:apk:release` creates an unsigned release APK. The Android APK workflow builds a debug artifact on pushes and pull requests. For a version tag such as `v1.0.4`, configure the repository Actions secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` with a persistent release keystore; the workflow signs and verifies `JACos-android.apk` and attaches it to the published GitHub Release. Keep the same keystore for future releases so Android can upgrade existing installs.
 
 ## Deploy (Cloudflare Pages)
 

@@ -14,11 +14,12 @@
  */
 
 import { isTauri } from '@tauri-apps/api/core';
+import { isCapacitorNative } from './platform';
 import { readJSON, writeJSON, readString, writeString, removeKey } from './storage';
 
 const API = 'https://api-v2.soundcloud.com';
 const PAGES_ORIGIN = 'https://jac-os.pages.dev';
-const BRIDGE_ORIGIN = isTauri() ? PAGES_ORIGIN : '';
+const BRIDGE_ORIGIN = isTauri() || isCapacitorNative() ? PAGES_ORIGIN : '';
 const bridgeURL = (path: string): string => `${BRIDGE_ORIGIN}${path}`;
 const MIN = 60_000;
 
