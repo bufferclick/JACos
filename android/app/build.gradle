@@ -27,6 +27,7 @@ def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 android {
     namespace = "com.bufferclick.jacos"
     compileSdk = rootProject.ext.compileSdkVersion
+    buildToolsVersion = rootProject.ext.buildToolsVersion
     defaultConfig {
         applicationId "com.bufferclick.jacos"
         minSdkVersion rootProject.ext.minSdkVersion

@@ -32,7 +32,7 @@ jobs:
 
       - uses: android-actions/setup-android@v4
         with:
-          packages: "platform-tools platforms;android-37 build-tools;37.0.0"
+          packages: "platform-tools platforms;android-36 build-tools;36.0.0"
 
       - name: Check release tag matches app version
         if: startsWith(github.ref, 'refs/tags/v')
@@ -134,7 +134,7 @@ jobs:
 
       - uses: android-actions/setup-android@v4
         with:
-          packages: "build-tools;37.0.0"
+          packages: "build-tools;36.0.0"
 
       - name: Sign APK with the persistent release key
         shell: bash
@@ -153,7 +153,7 @@ jobs:
           done
 
           sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/.android/sdk}}"
-          build_tools="$sdk_root/build-tools/37.0.0"
+          build_tools="$sdk_root/build-tools/36.0.0"
           if [[ ! -x "$build_tools/apksigner" || ! -x "$build_tools/zipalign" ]]; then
             echo '::error::APK signing tools were not installed.'
             exit 1
