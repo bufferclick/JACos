@@ -15,6 +15,7 @@ jobs:
   build-apk:
     name: Build Android WebView APK
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     permissions:
       contents: read
     steps:
@@ -49,6 +50,8 @@ jobs:
         run: npm ci
 
       - name: Build website assets
+        env:
+          VITE_ANDROID_MEDIA_SMOKE: ${{ startsWith(github.ref, 'refs/tags/v') && '0' || '1' }}
         run: npm run build
 
       - name: Sync website into the Android project
@@ -77,6 +80,32 @@ jobs:
             echo "::error title=Gradle Android build failed::$summary"
             exit "$status"
           fi
+
+      - name: Verify packaged Android media permissions and service
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk='android/app/build/outputs/apk/debug/app-debug.apk'
+          aapt="${ANDROID_HOME}/build-tools/36.0.0/aapt"
+          permissions=$("$aapt" dump permissions "$apk")
+          for permission in \
+            android.permission.MODIFY_AUDIO_SETTINGS \
+            android.permission.POST_NOTIFICATIONS \
+            android.permission.FOREGROUND_SERVICE \
+            android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK \
+            android.permission.WAKE_LOCK; do
+            if ! grep -Fq "$permission" <<<"$permissions"; then
+              echo "::error::APK is missing required media permission: $permission"
+              exit 1
+            fi
+          done
+          manifest=$("$aapt" dump xmltree "$apk" AndroidManifest.xml)
+          if ! grep -Fq 'ee.forgr.audio.AudioPlaybackService' <<<"$manifest"; then
+            echo '::error::APK manifest does not register AudioPlaybackService.'
+            exit 1
+          fi
+          echo 'APK media permissions and foreground service are present.'
 
       - name: Collect release APK for signing
         if: startsWith(github.ref, 'refs/tags/v')
@@ -125,6 +154,64 @@ jobs:
           path: dist/android/*
           if-no-files-found: error
           retention-days: 30
+
+      - name: Download debug APK artifact for emulator testing
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/download-artifact@v8
+        with:
+          name: JACos-android-debug
+          path: test-apk
+
+      - name: Prepare media fixture and instrumentation APK
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import math
+          import pathlib
+          import struct
+          import wave
+
+          rate = 16_000
+          seconds = 120
+          path = pathlib.Path('android/app/src/androidTest/assets/android-media-smoke.wav')
+          path.parent.mkdir(parents=True, exist_ok=True)
+          with wave.open(str(path), 'wb') as out:
+              out.setnchannels(1)
+              out.setsampwidth(2)
+              out.setframerate(rate)
+              out.writeframes(b''.join(
+                  struct.pack('<h', int(0.06 * 32767 * math.sin(2 * math.pi * 440 * i / rate)))
+                  for i in range(rate * seconds)
+              ))
+          print(f'Created test-only fixture {path} ({path.stat().st_size} bytes)')
+          PY
+          cd android
+          ./gradlew --no-daemon assembleDebugAndroidTest
+
+      - name: Test the uploaded debug APK media session and background service in Android emulator
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none -camera-front none
+          script: |
+            set -euo pipefail
+            expected=$(awk '{print $1}' dist/android/JACos-android-debug.sha256)
+            actual=$(sha256sum test-apk/JACos-android-debug.apk | awk '{print $1}')
+            if [[ "$expected" != "$actual" ]]; then
+              echo 'Downloaded APK artifact SHA-256 does not match the build output.' >&2
+              exit 1
+            fi
+            adb install -r test-apk/JACos-android-debug.apk
+            adb install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            output=$(adb shell am instrument -w com.bufferclick.jacos.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee /dev/stderr)
+            grep -Eq 'OK \([1-9][0-9]* tests?\)' <<<"$output"
 
   sign-and-publish-apk:
     name: Sign and publish release APK

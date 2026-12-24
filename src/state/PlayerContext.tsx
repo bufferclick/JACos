@@ -133,6 +133,11 @@ function mediaArtist(track: SCTrack): string {
   return track.user?.username?.trim() || track.jacos_username?.trim() || (track.jacos ? 'JACos' : 'Unknown artist');
 }
 
+function isNativeQueueUrl(url: string): boolean {
+  return /^https?:\/\//i.test(url) ||
+    (import.meta.env.VITE_ANDROID_MEDIA_SMOKE === '1' && /^file:\/\//i.test(url));
+}
+
 /**
  * The best uploaded copy standing in for a track that will not play — by
  * SoundCloud id first, then by title/artist, since a blocked page is often only
@@ -498,7 +503,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     for (const candidate of ordered) {
       try {
         const url = await candidate.resolveUrl();
-        if (/^https?:\/\//i.test(url)) return { track: full, source: candidate, url };
+        if (isNativeQueueUrl(url)) return { track: full, source: candidate, url };
       } catch {
         /* Keep walking JACos's existing SoundCloud/mirror/fallback chain. */
       }
@@ -964,7 +969,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             tried.push(sourceCandidate.label);
             continue;
           }
-          if (!/^https?:\/\//i.test(currentUrl)) {
+          if (!isNativeQueueUrl(currentUrl)) {
             rememberSourceResult(full.id, sourceCandidate.key, false);
             tried.push(sourceCandidate.label);
             continue;
@@ -999,16 +1004,20 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             }
           }));
           if (superseded()) return true;
-          // A partially resolved native queue would silently skip tracks (and
-          // lose the browser player's full fallback chain). Use the established
-          // HTML path for this session unless every item can be prepared.
-          if (resolvedTargets.some((record) => record === null)) return false;
+          // Do not let an unrelated unavailable item in a long SoundCloud list
+          // demote the selected song to WebView audio. That fallback has no
+          // Android foreground MediaSession. Keep the selected track and every
+          // natively playable list item in the native queue; hand-queued tail
+          // items stay all-or-nothing so Up Next is never silently discarded.
+          const unresolvedTail = targets.some((target, i) => target.section === 'tail' && resolvedTargets[i] === null);
+          if (unresolvedTail) return false;
+          const skippedListItems = targets.filter((target, i) => target.section === 'list' && resolvedTargets[i] === null).length;
+          const nativeTargets = resolvedTargets.filter((record): record is NonNullable<typeof record> => record !== null);
 
           nativeQueueGenerationRef.current += 1;
           const entries: NativeQueueEntry[] = [];
           let selectedIndex = -1;
-          for (const record of resolvedTargets) {
-            if (!record) continue;
+          for (const record of nativeTargets) {
             const entry = makeNativeEntry(record.track, record.url, record.sourceKey, record.section, record.listIndex);
             if (entry.section === 'list' && entry.listIndex === listIndex) selectedIndex = entries.length;
             entries.push(entry);
@@ -1094,6 +1103,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
                 statusRef.current = 'playing';
                 playbackIntentRef.current = true;
                 if (tried.length > 0) toast(`That stream failed — playing from a backup source (${sourceCandidate.label}).`);
+                if (skippedListItems > 0) toast('Unavailable tracks will be skipped by Android media controls.');
                 return true;
               }
               await new Promise((resolve) => window.setTimeout(resolve, 160));
@@ -3360,6 +3370,61 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
     return () => window.clearInterval(tick);
   }, [resumeLastSession]);
+
+  // In GitHub's Android emulator build, drive the real PlayerContext native
+  // route with a test-owned local file. No hook is installed in release builds.
+  const playQueueForSmokeRef = useRef(playQueue);
+  playQueueForSmokeRef.current = playQueue;
+  useEffect(() => {
+    if (!isAndroidNative || import.meta.env.VITE_ANDROID_MEDIA_SMOKE !== '1') return;
+    const smokeWindow = window as Window & {
+      __jacosAndroidMediaSmoke?: (audioUrl: string) => Promise<string>;
+      __jacosAndroidMediaSmokeResult?: string;
+    };
+    const smoke = async (audioUrl: string) => {
+      if (!audioUrl.startsWith('file://')) throw new Error('The emulator did not provide a local test audio file.');
+      const trackId = 9_999_999_991;
+      const track: SCTrack = {
+        id: trackId,
+        title: 'JACos Android media smoke test',
+        duration: 120_000,
+        artwork_url: null,
+        streamable: false,
+        jacos: true,
+        jacos_audio: audioUrl,
+        jacos_username: 'JACos CI',
+      };
+      playQueueForSmokeRef.current([track], 0, { type: 'single', title: 'Android media smoke test' });
+
+      const deadline = Date.now() + 25_000;
+      while (Date.now() < deadline) {
+        const native = nativePlaybackRef.current;
+        if (currentTrackRef.current?.id === trackId && native.active && native.assetId) {
+          try {
+            const state = await NativeAudio.isPlaying({ assetId: native.assetId });
+            if (state.isPlaying) {
+              smokeWindow.__jacosAndroidMediaSmokeResult = 'playing';
+              return 'playing';
+            }
+          } catch {
+            /* The source loader is still preparing the local test asset. */
+          }
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 200));
+      }
+      const message = `PlayerContext did not start native audio (status: ${statusRef.current}).`;
+      smokeWindow.__jacosAndroidMediaSmokeResult = `error: ${message}`;
+      throw new Error(message);
+    };
+    smokeWindow.__jacosAndroidMediaSmokeResult = 'ready';
+    smokeWindow.__jacosAndroidMediaSmoke = smoke;
+    return () => {
+      if (smokeWindow.__jacosAndroidMediaSmoke === smoke) {
+        delete smokeWindow.__jacosAndroidMediaSmoke;
+        delete smokeWindow.__jacosAndroidMediaSmokeResult;
+      }
+    };
+  }, [isAndroidNative]);
 
   const value: PlayerContextValue = {
     audio,
