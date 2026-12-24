@@ -9778,3 +9778,11 @@ body.is-reordering * { cursor: grabbing !important; }
     padding-bottom: max(20px, env(safe-area-inset-bottom, 0px));
   }
 }
+
+/* Android edge-to-edge exposes the status-bar area above the WebView. Keep the
+   sticky phone header's background underneath it, but start the controls below
+   the status icons rather than drawing the brand and account button behind them. */
+@media (max-width: 760px) {
+  :root { --nav-h: calc(84px + env(safe-area-inset-top, 0px)); }
+  .topnav { padding-top: env(safe-area-inset-top, 0px); }
+}
