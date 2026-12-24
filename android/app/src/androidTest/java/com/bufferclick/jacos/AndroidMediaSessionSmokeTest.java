@@ -63,7 +63,8 @@ public final class AndroidMediaSessionSmokeTest {
 
         String mediaSession = waitForJacosMediaSessionPlaying(20_000);
         String jacosSession = findJacosMediaSession(mediaSession);
-        assertTrue("MediaSession did not report playing state:\n" + mediaSession, mediaSessionIsPlaying(jacosSession));
+        assertTrue("MediaSession did not report active playback speed:\n" + mediaSession,
+            mediaSessionIsPlaying(jacosSession) && mediaSessionHasPositiveSpeed(jacosSession));
         assertTrue("MediaSession did not publish JACos track metadata:\n" + jacosSession,
             jacosSession.contains("JACos Android media smoke test") && jacosSession.contains("JACos CI"));
         String foregroundService = waitForShellContains(
@@ -81,8 +82,8 @@ public final class AndroidMediaSessionSmokeTest {
         SystemClock.sleep(2_000);
         String backgroundSession = waitForJacosMediaSessionPlaying(15_000);
         String backgroundJacosSession = findJacosMediaSession(backgroundSession);
-        assertTrue("MediaSession stopped after the app was backgrounded:\n" + backgroundSession,
-            mediaSessionIsPlaying(backgroundJacosSession));
+        assertTrue("MediaSession stopped or lost its active playback speed after backgrounding:\n" + backgroundSession,
+            mediaSessionIsPlaying(backgroundJacosSession) && mediaSessionHasPositiveSpeed(backgroundJacosSession));
         String backgroundService = waitForShellContains(
             "dumpsys activity services com.bufferclick.jacos",
             "ee.forgr.audio.AudioPlaybackService",
@@ -140,7 +141,8 @@ public final class AndroidMediaSessionSmokeTest {
             if (
                 session.contains("JACos Android media smoke test") &&
                 session.contains("JACos CI") &&
-                mediaSessionIsPlaying(session)
+                mediaSessionIsPlaying(session) &&
+                mediaSessionHasPositiveSpeed(session)
             ) {
                 return output;
             }
@@ -167,6 +169,23 @@ public final class AndroidMediaSessionSmokeTest {
 
     private static boolean mediaSessionIsPlaying(String session) {
         return session.contains("state=PLAYING(3)") || session.contains("state=3");
+    }
+
+    private static boolean mediaSessionHasPositiveSpeed(String session) {
+        int marker = session.indexOf("speed=");
+        if (marker < 0) return false;
+        int start = marker + "speed=".length();
+        int end = start;
+        while (end < session.length()) {
+            char value = session.charAt(end);
+            if (!Character.isDigit(value) && value != '.' && value != '-' && value != '+') break;
+            end++;
+        }
+        try {
+            return Double.parseDouble(session.substring(start, end)) > 0.0;
+        } catch (NumberFormatException ignored) {
+            return false;
+        }
     }
 
     private static boolean notificationHasMediaControls(String notification) {
