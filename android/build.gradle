@@ -22,6 +22,14 @@ allprojects {
         google()
         mavenCentral()
     }
+
+    // Pin both artifacts together; newer core-ktx transitive versions may require a newer compileSdk.
+    configurations.configureEach {
+        resolutionStrategy.force(
+            "androidx.core:core:${rootProject.ext.androidxCoreVersion}",
+            "androidx.core:core-ktx:${rootProject.ext.androidxCoreVersion}"
+        )
+    }
 }
 
 task clean(type: Delete) {
