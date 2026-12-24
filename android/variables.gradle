@@ -1,13 +1,14 @@
 ext {
     minSdkVersion = 26
     compileSdkVersion = 36
+    compileSdkExtensionVersion = 1
     targetSdkVersion = 36
     buildToolsVersion = '36.0.0'
     androidxActivityVersion = '1.13.0'
     androidxAppCompatVersion = '1.8.0'
     androidxCoordinatorLayoutVersion = '1.3.0'
-    // Core 1.19.x requires compileSdk 37; keep the native shell buildable on stable SDK 36.
-    androidxCoreVersion = '1.16.0'
+    // Core 1.19.x requires API 37; 1.18.0 is the 36.1-compatible version AppCompat 1.8 needs.
+    androidxCoreVersion = '1.18.0'
     androidxFragmentVersion = '1.9.1'
     coreSplashScreenVersion = '1.2.0'
     androidxWebkitVersion = '1.17.1'

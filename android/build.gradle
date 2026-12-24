@@ -30,6 +30,14 @@ allprojects {
             "androidx.core:core-ktx:${rootProject.ext.androidxCoreVersion}"
         )
     }
+
+    // AndroidX Core 1.18 uses API 36 extension level 1, so apply it to the app and Capacitor library.
+    plugins.withId('com.android.application') {
+        android.compileSdkExtension = rootProject.ext.compileSdkExtensionVersion
+    }
+    plugins.withId('com.android.library') {
+        android.compileSdkExtension = rootProject.ext.compileSdkExtensionVersion
+    }
 }
 
 task clean(type: Delete) {

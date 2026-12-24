@@ -75,7 +75,7 @@ npx wrangler pages dev dist
 
 ## Android APK
 
-The Android app is a Capacitor shell around the same React/Vite site; the built `dist/` assets are packaged into the APK, so it does not require Electron or a separately maintained mobile UI. Building locally requires Node.js 24, Java 21, Android SDK platform 36, and Android build-tools 36.0.0.
+The Android app is a Capacitor shell around the same React/Vite site; the built `dist/` assets are packaged into the APK, so it does not require Electron or a separately maintained mobile UI. Building locally requires Node.js 24, Java 21, Android SDK platform 36.1 (API 36 extension level 1), and Android build-tools 36.0.0.
 
 ```bash
 npm ci
