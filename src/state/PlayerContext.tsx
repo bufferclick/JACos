@@ -129,6 +129,10 @@ function isAutoplayBlock(err: unknown): boolean {
   return !!e && (e.name === 'NotAllowedError' || /not allowed|user gesture|gesture/i.test(e.message ?? ''));
 }
 
+function mediaArtist(track: SCTrack): string {
+  return track.user?.username?.trim() || track.jacos_username?.trim() || (track.jacos ? 'JACos' : 'Unknown artist');
+}
+
 /**
  * The best uploaded copy standing in for a track that will not play — by
  * SoundCloud id first, then by title/artist, since a blocked page is often only
@@ -1053,7 +1057,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
               volume: nativeOptionsRef.current.muted ? 0 : nativeOptionsRef.current.volume,
               notificationMetadata: {
                 title: entry.track.title,
-                artist: entry.track.user?.username ?? 'SoundCloud',
+                artist: mediaArtist(entry.track),
                 album: 'JACos',
                 ...(entry.track.artwork_url ? { artworkUrl: entry.track.artwork_url } : {}),
               },
@@ -1758,7 +1762,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           volume,
           notificationMetadata: {
             title: entry.track.title,
-            artist: entry.track.user?.username ?? 'SoundCloud',
+            artist: mediaArtist(entry.track),
             album: 'JACos',
             ...(entry.track.artwork_url ? { artworkUrl: entry.track.artwork_url } : {}),
           },
@@ -2625,7 +2629,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           volume: nativeOptionsRef.current.muted ? 0 : nativeOptionsRef.current.volume,
           notificationMetadata: {
             title: entry.track.title,
-            artist: entry.track.user?.username ?? 'SoundCloud',
+            artist: mediaArtist(entry.track),
             album: 'JACos',
             ...(entry.track.artwork_url ? { artworkUrl: entry.track.artwork_url } : {}),
           },
@@ -3149,7 +3153,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         try {
           mediaSession.metadata = new MediaMetadata({
             title: track.title,
-            artist: track.user?.username ?? 'SoundCloud',
+            artist: mediaArtist(track),
             artwork: track.artwork_url
               ? [
                   { src: track.artwork_url.replace(/-(large|original|t\d+x\d+)(?=\.)/i, '-t300x300'), sizes: '300x300', type: 'image/jpeg' },
