@@ -78,15 +78,19 @@ function ensureTap(): Tap | null {
 export default function Visualizer({
   audio,
   playing,
+  currentTime,
   width = 104,
   height = 30,
 }: {
   audio: HTMLAudioElement;
   playing: boolean;
+  currentTime: number;
   width?: number;
   height?: number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const playheadRef = useRef(currentTime);
+  playheadRef.current = currentTime;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -197,14 +201,14 @@ export default function Visualizer({
       // element's own clock is advancing). Synthesise a beat-locked level from
       // the playhead so the strip still moves with the song.
       const untouchedAudio =
-        playing && (!t || silentFrames > 45) && Number.isFinite(audio.currentTime) && audio.currentTime > 0;
+        playing && (!t || silentFrames > 45) && Number.isFinite(playheadRef.current) && playheadRef.current > 0;
       const beatLevel = untouchedAudio
         ? Math.max(
             0.18,
             0.55 +
               0.45 *
-                Math.sin(audio.currentTime * Math.PI * 1.9) *
-                Math.sin(audio.currentTime * Math.PI * 0.31 + 1.2),
+                Math.sin(playheadRef.current * Math.PI * 1.9) *
+                Math.sin(playheadRef.current * Math.PI * 0.31 + 1.2),
           )
         : 0;
 
@@ -234,7 +238,7 @@ export default function Visualizer({
         } else if (untouchedAudio) {
           // the effects graph is not delivering: keep the strip alive on the
           // song's own clock instead of freezing at nothing
-          const wobble = 0.85 + 0.15 * Math.sin(audio.currentTime * 3 + ratio * 7 + (isLeft ? 0 : 2.2));
+          const wobble = 0.85 + 0.15 * Math.sin(playheadRef.current * 3 + ratio * 7 + (isLeft ? 0 : 2.2));
           v = Math.min(1, beatLevel * wobble * (0.9 - ratio * 0.4));
         } else {
           // silent or unsupported: a quiet idle breath so the bar never looks dead

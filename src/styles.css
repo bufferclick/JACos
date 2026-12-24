@@ -9726,3 +9726,55 @@ body.is-reordering * { cursor: grabbing !important; }
   .playback-lab-advanced > summary > small { text-align: left; }
   .playback-lab-advanced-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ============================================================
+   Compact account dialogs on phones
+   Generic modals intentionally become full-screen sheets at mobile sizes. The
+   sign-in and first-visit prompts are short account dialogs, so keep those
+   cards content-sized and centred instead of inheriting the full-height sheet.
+   The card itself scrolls when a small viewport or expanded form needs it.
+   ============================================================ */
+@media (max-width: 760px) {
+  .signin-overlay,
+  .guest-overlay {
+    align-items: center;
+    justify-content: center;
+    padding: max(16px, env(safe-area-inset-top, 0px)) 12px max(16px, env(safe-area-inset-bottom, 0px));
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .signin-overlay > .signin-modal,
+  .guest-overlay > .guest-prompt {
+    max-width: calc(100vw - 24px);
+    height: auto;
+    min-height: 0;
+    max-height: calc(100dvh - 32px);
+    margin: auto;
+    border-radius: var(--radius-lg);
+  }
+
+  .signin-overlay > .signin-modal { width: min(440px, calc(100vw - 24px)); }
+  .guest-overlay > .guest-prompt { width: min(420px, calc(100vw - 24px)); }
+
+  .signin-overlay > .signin-modal {
+    display: block;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .signin-overlay > .signin-modal > .signin-hero {
+    padding-top: max(22px, env(safe-area-inset-top, 0px));
+  }
+
+  .signin-overlay > .signin-modal > .signin-body {
+    padding-bottom: max(20px, env(safe-area-inset-bottom, 0px));
+  }
+
+  .guest-overlay > .guest-prompt {
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding-bottom: max(20px, env(safe-area-inset-bottom, 0px));
+  }
+}

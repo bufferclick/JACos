@@ -37,6 +37,7 @@ export default function PlayerBar() {
     status,
     errorMessage,
     duration,
+    currentTime,
     volume,
     muted,
     shuffle,
@@ -76,6 +77,8 @@ export default function PlayerBar() {
   /** the phone "⋯" sheet: everything that does not fit in a phone bar */
   const [moreOpen, setMoreOpen] = useState(false);
   const [clock, setClock] = useState({ at: 0, total: 0 });
+  const currentTimeRef = useRef(currentTime);
+  currentTimeRef.current = currentTime;
   /** null = not scrubbing; otherwise the second under the finger */
   const [scrub, setScrub] = useState<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
@@ -103,12 +106,8 @@ export default function PlayerBar() {
       // During a queue handoff the shared audio element can still hold the
       // previous track while the next URL or offline HLS copy is prepared.
       // Never show that old playhead as progress on the new track.
-      const total = status === 'loading'
-        ? duration
-        : Number.isFinite(audio.duration) && audio.duration > 0
-          ? audio.duration
-          : duration;
-      const at = status === 'loading' ? 0 : Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+      const total = duration;
+      const at = status === 'loading' ? 0 : Number.isFinite(currentTimeRef.current) ? currentTimeRef.current : 0;
       setClock((prev) => (Math.abs(prev.at - at) < 0.05 && prev.total === total ? prev : { at, total }));
     };
     const tick = () => {
@@ -129,7 +128,7 @@ export default function PlayerBar() {
 
   const seekToFraction = useCallback(
     (fraction: number) => {
-      const total = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : duration;
+      const total = duration;
       if (!(total > 0)) return;
       const target = Math.min(total, Math.max(0, fraction * total));
       seekTo(target);
@@ -333,7 +332,7 @@ export default function PlayerBar() {
         </button>
         </span>
 
-          <Visualizer audio={audio} playing={playing} />
+          <Visualizer audio={audio} playing={playing} currentTime={currentTime} />
           <button
             className={`pb-icon pb-queue${upNext.length > 0 ? ' is-on' : ''}`}
             onClick={() => setQueueOpen(true)}

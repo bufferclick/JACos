@@ -205,7 +205,7 @@ export default function SignInSheet() {
   };
 
   return createPortal(
-    <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}>
+    <div className="modal-overlay signin-overlay" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}>
       <div className="modal signin-modal" role="dialog" aria-modal="true" aria-labelledby="signin-title">
         <div className="signin-hero">
           <div className="signin-brand">
