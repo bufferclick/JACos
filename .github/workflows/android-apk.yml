@@ -65,8 +65,10 @@ jobs:
             task=assembleDebug
           fi
           log="$RUNNER_TEMP/gradle-build.log"
+          set +e
           ./gradlew --no-daemon "$task" 2>&1 | tee "$log"
           status=${PIPESTATUS[0]}
+          set -e
           if [[ "$status" -ne 0 ]]; then
             summary=$(sed -n '/FAILURE: Build failed with an exception/,/BUILD FAILED/p' "$log" | tail -n 50 | tr '\n' ' ')
             if [[ -z "$summary" ]]; then
