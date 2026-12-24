@@ -73,13 +73,9 @@ public final class AndroidMediaSessionSmokeTest {
         );
         assertTrue("Media playback service did not enter the foreground:\n" + foregroundService,
             foregroundService.contains("isForeground=true") || foregroundService.contains("foregroundId="));
-        String notification = waitForShellContains(
-            "dumpsys notification",
-            "JACos Android media smoke test",
-            20_000
-        );
-        assertTrue("Android did not publish the JACos media notification and artist metadata:\n" + notification,
-            notification.contains("JACos Android media smoke test") && notification.contains("JACos CI"));
+        String notification = waitForShellContains("dumpsys notification", "id=1001", 20_000);
+        assertTrue("Android did not publish JACos media controls:\n" + notification,
+            notificationHasMediaControls(notification));
 
         runShell("input keyevent KEYCODE_HOME");
         SystemClock.sleep(2_000);
@@ -94,13 +90,9 @@ public final class AndroidMediaSessionSmokeTest {
         );
         assertTrue("Foreground media service stopped after the app was backgrounded:\n" + backgroundService,
             backgroundService.contains("isForeground=true") || backgroundService.contains("foregroundId="));
-        String backgroundNotification = waitForShellContains(
-            "dumpsys notification",
-            "JACos Android media smoke test",
-            15_000
-        );
-        assertTrue("JACos media notification or artist metadata disappeared after backgrounding:\n" + backgroundNotification,
-            backgroundNotification.contains("JACos Android media smoke test") && backgroundNotification.contains("JACos CI"));
+        String backgroundNotification = waitForShellContains("dumpsys notification", "id=1001", 15_000);
+        assertTrue("JACos media controls disappeared after backgrounding:\n" + backgroundNotification,
+            notificationHasMediaControls(backgroundNotification));
     }
 
     private static String waitForJsValue(WebView webView, String expression, long timeoutMs) throws Exception {
@@ -175,6 +167,16 @@ public final class AndroidMediaSessionSmokeTest {
 
     private static boolean mediaSessionIsPlaying(String session) {
         return session.contains("state=PLAYING(3)") || session.contains("state=3");
+    }
+
+    private static boolean notificationHasMediaControls(String notification) {
+        return notification.contains("pkg=com.bufferclick.jacos") &&
+            notification.contains("native_audio_channel") &&
+            notification.contains("android.app.Notification$MediaStyle") &&
+            notification.contains("android.mediaSession=Token") &&
+            notification.contains("\"Pause\"") &&
+            notification.contains("\"Rewind 15 seconds\"") &&
+            notification.contains("\"Fast forward 30 seconds\"");
     }
 
     private static String waitForShellContains(String command, String expected, long timeoutMs) throws Exception {
