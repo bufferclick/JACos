@@ -1,3 +1,115 @@
+diff --git a/node_modules/@capgo/capacitor-native-audio/android/src/main/java/ee/forgr/audio/AudioAsset.java b/node_modules/@capgo/capacitor-native-audio/android/src/main/java/ee/forgr/audio/AudioAsset.java
+index 222fbad..9d2544e 100644
+--- a/node_modules/@capgo/capacitor-native-audio/android/src/main/java/ee/forgr/audio/AudioAsset.java
++++ b/node_modules/@capgo/capacitor-native-audio/android/src/main/java/ee/forgr/audio/AudioAsset.java
+@@ -342,6 +342,11 @@ public class AudioAsset implements AutoCloseable {
+                         logger.verbose("Play timer update: currentTime = " + currentTime);
+                         if (owner != null) owner.notifyCurrentTime(assetId, currentTime);
+                         currentTimeHandler.postDelayed(this, 100);
++                    } else if (audio != null && audio.isPlaybackPending()) {
++                        // A seek-to-start is asynchronous. Do not turn its short pending window into a false
++                        // completion event, which would clear the Android MediaSession before audio starts.
++                        logger.debug("Audio is waiting for MediaPlayer to begin playback");
++                        currentTimeHandler.postDelayed(this, 100);
+                     } else {
+                         logger.debug("Audio is not not playing");
+                         stopCurrentTimeUpdates();
+diff --git a/node_modules/@capgo/capacitor-native-audio/android/src/main/java/ee/forgr/audio/AudioDispatcher.java b/node_modules/@capgo/capacitor-native-audio/android/src/main/java/ee/forgr/audio/AudioDispatcher.java
+index 71a28f0..a195c27 100644
+--- a/node_modules/@capgo/capacitor-native-audio/android/src/main/java/ee/forgr/audio/AudioDispatcher.java
++++ b/node_modules/@capgo/capacitor-native-audio/android/src/main/java/ee/forgr/audio/AudioDispatcher.java
+@@ -12,6 +12,7 @@ import android.content.res.AssetFileDescriptor;
+ import android.media.AudioAttributes;
+ import android.media.MediaPlayer;
+ import android.os.Build;
++import android.os.SystemClock;
+ import android.util.Log;
+ import androidx.media3.common.util.UnstableApi;
+ 
+@@ -20,10 +21,13 @@ public class AudioDispatcher
+     implements MediaPlayer.OnPreparedListener, MediaPlayer.OnCompletionListener, MediaPlayer.OnSeekCompleteListener
+ {
+ 
++    private static final long PENDING_PLAY_TIMEOUT_MS = 15_000;
++
+     private final String TAG = "AudioDispatcher";
+     private final MediaPlayer mediaPlayer;
+     // Written by play/stop callers and read by MediaPlayer callbacks.
+     private volatile int mediaState;
++    private volatile long pendingPlaybackSinceMs;
+     private AudioAsset owner;
+ 
+     private float currentVolume = 1.0f;
+@@ -91,15 +95,18 @@ public class AudioDispatcher
+     public void stop() throws Exception {
+         if (mediaState == PENDING_PLAY || mediaState == PENDING_LOOP) {
+             mediaState = INVALID;
++            pendingPlaybackSinceMs = 0;
+         }
+         if (mediaPlayer.isPlaying()) {
+             mediaState = INVALID;
++            pendingPlaybackSinceMs = 0;
+             mediaPlayer.pause();
+             mediaPlayer.seekTo(0);
+         } else if (mediaState == PENDING_PLAY || mediaState == PENDING_LOOP) {
+             // play() is waiting for its seek to finish: cancel it so onSeekComplete() does not start playback
+             // after stop/teardown. A later play() takes the normal seek-to-start path again.
+             mediaState = INVALID;
++            pendingPlaybackSinceMs = 0;
+         }
+     }
+ 
+@@ -131,6 +138,7 @@ public class AudioDispatcher
+         try {
+             if (mediaState != LOOPING) {
+                 this.mediaState = INVALID;
++                this.pendingPlaybackSinceMs = 0;
+ 
+                 this.stop();
+ 
+@@ -173,15 +181,15 @@ public class AudioDispatcher
+             if (playing) {
+                 mediaPlayer.pause();
+                 mediaPlayer.setLooping(false);
+-                mediaState = PENDING_PLAY;
++                markPending(PENDING_PLAY);
+                 seek(time);
+             } else {
+                 if (mediaState == PREPARED) {
+-                    mediaState = (PENDING_PLAY);
++                    markPending(PENDING_PLAY);
+                     onPrepared(mediaPlayer);
+                     seek(time);
+                 } else {
+-                    mediaState = (PENDING_PLAY);
++                    markPending(PENDING_PLAY);
+                     mediaPlayer.setLooping(false);
+                     seek(time);
+                 }
+@@ -197,7 +205,23 @@ public class AudioDispatcher
+             Log.w("AudioDispatcher", "play " + mediaState);
+             mediaPlayer.start();
+             mediaState = PLAYING;
++            pendingPlaybackSinceMs = 0;
++        }
++    }
++
++    private void markPending(int state) {
++        pendingPlaybackSinceMs = Math.max(1L, SystemClock.elapsedRealtime());
++        mediaState = state;
++    }
++
++    /** True while a requested play is waiting for MediaPlayer's seek callback to start. */
++    public boolean isPlaybackPending() {
++        int state = mediaState;
++        if (state != PENDING_PLAY && state != PENDING_LOOP) {
++            return false;
+         }
++        long pendingSince = pendingPlaybackSinceMs;
++        return pendingSince > 0 && SystemClock.elapsedRealtime() - pendingSince < PENDING_PLAY_TIMEOUT_MS;
+     }
+ 
+     public boolean isPlaying() {
 diff --git a/node_modules/@capgo/capacitor-native-audio/android/src/main/java/ee/forgr/audio/NativeAudio.java b/node_modules/@capgo/capacitor-native-audio/android/src/main/java/ee/forgr/audio/NativeAudio.java
 index 47367c2..91fb29b 100644
 --- a/node_modules/@capgo/capacitor-native-audio/android/src/main/java/ee/forgr/audio/NativeAudio.java

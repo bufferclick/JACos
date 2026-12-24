@@ -61,14 +61,11 @@ public final class AndroidMediaSessionSmokeTest {
         String smokeResult = waitForJsValue(webView, "window.__jacosAndroidMediaSmokeResult || ''", 30_000);
         assertEquals("NativeAudio failed to start local media: " + smokeResult, "playing", smokeResult);
 
-        String mediaSession = waitForShellContains(
-            "dumpsys media_session",
-            "JACos Android media smoke test",
-            20_000
-        );
-        assertTrue("MediaSession did not report playing state:\n" + mediaSession, mediaSession.contains("state=3"));
-        assertTrue("MediaSession did not publish JACos track metadata:\n" + mediaSession,
-            mediaSession.contains("JACos Android media smoke test") && mediaSession.contains("JACos CI"));
+        String mediaSession = waitForJacosMediaSessionPlaying(20_000);
+        String jacosSession = findJacosMediaSession(mediaSession);
+        assertTrue("MediaSession did not report playing state:\n" + mediaSession, mediaSessionIsPlaying(jacosSession));
+        assertTrue("MediaSession did not publish JACos track metadata:\n" + jacosSession,
+            jacosSession.contains("JACos Android media smoke test") && jacosSession.contains("JACos CI"));
         String foregroundService = waitForShellContains(
             "dumpsys activity services com.bufferclick.jacos",
             "ee.forgr.audio.AudioPlaybackService",
@@ -86,13 +83,10 @@ public final class AndroidMediaSessionSmokeTest {
 
         runShell("input keyevent KEYCODE_HOME");
         SystemClock.sleep(2_000);
-        String backgroundSession = waitForShellContains(
-            "dumpsys media_session",
-            "JACos Android media smoke test",
-            15_000
-        );
+        String backgroundSession = waitForJacosMediaSessionPlaying(15_000);
+        String backgroundJacosSession = findJacosMediaSession(backgroundSession);
         assertTrue("MediaSession stopped after the app was backgrounded:\n" + backgroundSession,
-            backgroundSession.contains("state=3"));
+            mediaSessionIsPlaying(backgroundJacosSession));
         String backgroundService = waitForShellContains(
             "dumpsys activity services com.bufferclick.jacos",
             "ee.forgr.audio.AudioPlaybackService",
@@ -143,6 +137,44 @@ public final class AndroidMediaSessionSmokeTest {
         } catch (Exception ignored) {
             return value;
         }
+    }
+
+    private static String waitForJacosMediaSessionPlaying(long timeoutMs) throws Exception {
+        long deadline = SystemClock.elapsedRealtime() + timeoutMs;
+        String output = "";
+        while (SystemClock.elapsedRealtime() < deadline) {
+            output = runShell("dumpsys media_session");
+            String session = findJacosMediaSession(output);
+            if (
+                session.contains("JACos Android media smoke test") &&
+                session.contains("JACos CI") &&
+                mediaSessionIsPlaying(session)
+            ) {
+                return output;
+            }
+            SystemClock.sleep(500);
+        }
+        return output;
+    }
+
+    private static String findJacosMediaSession(String dump) {
+        String marker = "NativeAudio com.bufferclick.jacos/NativeAudio/";
+        int start = dump.indexOf(marker);
+        if (start < 0) return "";
+
+        int lineEnd = dump.indexOf('\n', start);
+        while (lineEnd >= 0) {
+            int nextLine = lineEnd + 1;
+            if (dump.startsWith("    ", nextLine) && (nextLine + 4 >= dump.length() || dump.charAt(nextLine + 4) != ' ')) {
+                return dump.substring(start, lineEnd);
+            }
+            lineEnd = dump.indexOf('\n', lineEnd + 1);
+        }
+        return dump.substring(start);
+    }
+
+    private static boolean mediaSessionIsPlaying(String session) {
+        return session.contains("state=PLAYING(3)") || session.contains("state=3");
     }
 
     private static String waitForShellContains(String command, String expected, long timeoutMs) throws Exception {
