@@ -22,13 +22,15 @@ export default function Waveform({
 }) {
   const clipId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const bars = useMemo(() => waveformBars(trackId, barCount), [trackId, barCount]);
-  const { audio, seekTo, duration } = usePlayer();
+  const { seekTo, duration, currentTime } = usePlayer();
   const [progress, setProgress] = useState(0);
   // seconds under the cursor, so the row's timeline answers "where am I?"
   const [hover, setHover] = useState<{ x: number; t: number } | null>(null);
   const rafRef = useRef<number>(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const draggingRef = useRef(false);
+  const currentTimeRef = useRef(currentTime);
+  currentTimeRef.current = currentTime;
 
   // Track playback position with rAF at 60fps on the active row
   useEffect(() => {
@@ -37,13 +39,13 @@ export default function Waveform({
       return;
     }
     const tick = () => {
-      const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : duration;
-      setProgress(dur > 0 ? Math.min(1, audio.currentTime / dur) : 0);
+      const dur = duration;
+      setProgress(dur > 0 ? Math.min(1, currentTimeRef.current / dur) : 0);
       rafRef.current = requestAnimationFrame(tick);
     };
     rafRef.current = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafRef.current);
-  }, [live, audio, duration]);
+  }, [live, duration]);
 
   const W = barCount * 3.4;
   const H = 100;
@@ -60,18 +62,18 @@ export default function Waveform({
     if (!live) return;
     draggingRef.current = true;
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
-    const d = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : duration;
+    const d = duration;
     if (d > 0) seekTo(fractionFromEvent(e) * d);
   };
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!live || !draggingRef.current) return;
-    const d = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : duration;
+    const d = duration;
     if (d > 0) seekTo(fractionFromEvent(e) * d);
   };
   const onPointerUp = () => {
     draggingRef.current = false;
   };
-  const durationForHover = (): number => (Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : duration);
+  const durationForHover = (): number => duration;
   const onHover = (e: React.PointerEvent<HTMLDivElement>) => {
     const d = durationForHover();
     const rect = rootRef.current?.getBoundingClientRect();

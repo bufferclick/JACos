@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { openSignIn, useDocumentTitle } from '../lib/router';
+import { jacosProfilePath, openSignIn, useDocumentTitle } from '../lib/router';
 import { isSignedIn, currentUsername } from '../lib/account';
 import Logo from '../components/Logo';
 
@@ -16,7 +16,7 @@ export default function SignInPage() {
       {isSignedIn() ? (
         <p className="resolve-text">
           You are signed in as <strong>{currentUsername()}</strong>.{' '}
-          <a className="linkish" href={`/${currentUsername()}`}>Open your profile</a>
+          <a className="linkish" href={jacosProfilePath(currentUsername() ?? '')}>Open your profile</a>
         </p>
       ) : (
         <p className="resolve-text">

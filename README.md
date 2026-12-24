@@ -2,14 +2,14 @@
 
 **Just Another Copy of Sweden's Soundcloud** — paste a public SoundCloud profile or playlist URL and stream what they publish, straight from SoundCloud's own CDN.
 
-[![version](https://img.shields.io/badge/version-1.0.2-ff5500.svg)](package.json)
+[![version](https://img.shields.io/badge/version-1.0.4-ff5500.svg)](package.json)
 [![license](https://img.shields.io/badge/license-MIT-ff5500.svg)](LICENSE)
 
 Open source (MIT), made by **Buffer**. Not affiliated with SoundCloud AB — all audio belongs to its uploaders.
 
 ## Features
 
-- **Get App** — Windows downloads the Rust/Tauri `jacossetup.exe` installer; Chromebooks and supported browsers can install JACo's as a standalone shortcut app, with browser-specific instructions when the install prompt is unavailable. The Windows app bundles its interface locally for fast startup and reuses the system WebView2 engine instead of bundling Electron/Chromium. Music, SoundCloud API calls, and account services still need an internet connection. The total memory footprint includes WebView2 and the web app, so 10–25 MB cannot be promised.
+- **Get App** — Windows downloads the Rust/Tauri `jacossetup.exe` installer; Android links to the signed APK on the latest GitHub Release; Chromebooks and supported browsers can install JACo's as a standalone shortcut app. The Windows app bundles its interface locally for fast startup and reuses the system WebView2 engine instead of bundling Electron/Chromium. Music, SoundCloud API calls, and account services still need an internet connection. The total memory footprint includes WebView2 and the web app, so 10–25 MB cannot be promised.
 - **Basically SoundCloud, open source** — search the entire catalog, paste a profile (`soundcloud.com/bfrend`), a playlist (`soundcloud.com/bfrend/sets/mix`), a full URL, or a bare `@handle`. Link-style URLs work on the hosted site too (`jac-os.pages.dev/bfrend`). Plain-word searches always open results — never someone's profile.
 - **Search like SoundCloud** — the top search box finds **tracks**, **playlists** and **people** across all of SoundCloud, with SoundCloud-style result sections and pagination.
 - **Likes & playlists — private or public** — like any track and it lands in **Likes**; create local playlists with the ＋ button on any row or in the player. **Reorder any playlist** with one-tap up/down controls on phones, or drag/keyboard controls on desktop. Private playlists stay private; signed-in libraries sync only to your account. Make a playlist **public** for a shareable link (`jac-os.pages.dev/<your-slug>`) that anyone can open — no account needed; edits, including the track order, update that shared snapshot, and it can be made private again any time.
@@ -73,6 +73,18 @@ npx wrangler pages dev dist
 
 (The bridge needs outbound network access to soundcloud.com; you can also set `SOUNDCLOUD_CLIENT_ID` to skip scraping.)
 
+## Android APK
+
+The Android app is a Capacitor shell around the same React/Vite site; the built `dist/` assets are packaged into the APK, so it does not require Electron or a separately maintained mobile UI. Building locally requires Node.js 24, Java 21, Android SDK platform 36.1 (API 36 extension level 1), and Android build-tools 36.0.0.
+
+```bash
+npm ci
+npm run android:apk:debug
+# android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+The debug APK is installable as-is. `npm run android:apk:release` creates an unsigned release APK. The Android APK workflow builds a debug artifact on pushes and pull requests. For a version tag such as `v1.0.4`, configure the repository Actions secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` with a persistent release keystore; the workflow signs and verifies `JACos-android.apk` and attaches it to the published GitHub Release. Keep the same keystore for future releases so Android can upgrade existing installs.
+
 ## Deploy (Cloudflare Pages)
 
 1. Fork this repo.
@@ -90,19 +102,20 @@ Real paths, no `#`:
 | `/` | Home |
 | `/search/<query>` | Search results |
 | `/library`, `/likes`, `/recent`, `/playlists` | Your library |
-| **`/<username>`** | A JACo's profile — always a profile, never a redirect |
-| `/<username>/most-played` | Every track you've played, with its play count |
+| **`/u/<username>`** | A JACo's profile — always a profile, never a redirect |
+| `/u/<username>/most-played` | Every track you've played, with its play count |
+| `/u/<username>/preview`, `/u/<username>/mod`, `/u/<username>/songs`, `/u/<username>/notifications` | Profile preview, moderation, uploads and notifications |
 | **`/playlist/<slug>`** | A private playlist from your signed-in account or current guest session, otherwise a shared playlist |
 | `/playlist/<slug>/raw` | That playlist as plain text you can copy and paste back |
 | `/playlist/<soundcloud-id>` | A SoundCloud playlist |
 | `/soundcloud/<artist>`, `/soundcloud/<artist>/<track>` | SoundCloud content |
 | `/signin` | Sign up / sign in |
 
-`/most-played` and `/public/<slug>` still work — they redirect to the canonical `/…/most-played` and `/playlist/<slug>` — and old `#/…` links are migrated on first load. Old `/playlists/<id>` links resolve too.
+`/most-played` and `/public/<slug>` still work — they redirect to the signed-in user's `/u/<username>/most-played` and `/playlist/<slug>` — and old `#/…` links are migrated on first load. Old bare profile links (`/<username>`, plus their profile-specific pages) rewrite to `/u/<username>`. Existing JACo's song links (`/<username>/<song>`) and SoundCloud routes (`/soundcloud/...`) stay unchanged. Old `/playlists/<id>` links resolve too.
 
 ## Accounts
 
-`supabase/accounts.sql` is the full schema for `jacos_profiles` / `jacos_libraries` and the RPCs behind `/<username>` (top-four most-played grid, counters and library sync). Existing deployments should apply the ordered files in `supabase/migrations/`; the current account-library migrations are `20261216192235_server_authoritative_account_library.sql` and `20261216192533_account_library_count_import.sql`. Sign-up is username + 6-character password; Supabase Auth sees `<username>@users.jacos.local`, so **email autoconfirm must stay on** for sign-ups to work without a mail server.
+`supabase/accounts.sql` is the full schema for `jacos_profiles` / `jacos_libraries` and the RPCs behind `/u/<username>` (top-four most-played grid, counters and library sync). Existing deployments should apply the ordered files in `supabase/migrations/`; the current account-library migrations are `20261216192235_server_authoritative_account_library.sql` and `20261216192533_account_library_count_import.sql`. Sign-up is username + 6-character password; Supabase Auth sees `<username>@users.jacos.local`, so **email autoconfirm must stay on** for sign-ups to work without a mail server.
 
 ## Settings
 
@@ -115,6 +128,22 @@ Settings, **About**: version and build timestamp of the running build, GitHub li
 The version in the footer comes from `package.json` at build time (see `src/lib/buildInfo.ts`) — if the live site shows an older number, the deploy is stale, not the code.
 
 ## Changelog
+
+### 1.0.4
+
+**Mobile playlist handoffs stay on the native path.**
+
+- Phones prefer browser-native streams when a playlist advances. If a handoff must fall back to HLS, JACos first tries to download and play the complete local track; ordinary progressive tracks still stream, and a successful copy is cached when automatic audio caching is enabled.
+- The current media resource stays attached while the next source is prepared, and the new track timeline stays at zero until its audio starts. Your saved volume and mute setting are unchanged.
+- Version 1.0.4.
+
+### 1.0.3
+
+**Every JACos profile has one clear address.**
+
+- Profiles and profile-specific pages now use `/u/<username>`, including Most played, preview, moderation, uploaded songs and notifications.
+- Old bare profile links rewrite to `/u/<username>`. Existing JACo's song links (`/<username>/<song>`) and SoundCloud routes (`/soundcloud/...`) are unchanged.
+- Version 1.0.3.
 
 ### 1.0.2
 

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useDocumentTitle, navigate } from '../lib/router';
+import { jacosProfilePath, useDocumentTitle, navigate } from '../lib/router';
 import { getLikedTracks } from '../lib/localLibrary';
 import { artwork, getTrackById, searchTracks, type SCTrack } from '../lib/soundcloud';
 import { getUnblockRequest } from '../lib/jacosSongs';
@@ -301,7 +301,7 @@ export default function UploadPage() {
                 Open its page
               </a>
             )}
-            <a className="btn btn-orange-solid" href={`/${encodeURIComponent(session.user.username ?? '')}/songs`}>
+            <a className="btn btn-orange-solid" href={jacosProfilePath(session.user.username ?? '', 'songs')}>
               See my songs
             </a>
             <a className="btn btn-outline" href="/">

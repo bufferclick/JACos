@@ -1,0 +1,45 @@
+// Top-level build file where you can add configuration options common to all sub-projects/modules.
+
+buildscript {
+    
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:9.4.1'
+        classpath 'com.google.gms:google-services:4.5.0'
+
+        // NOTE: Do not place your application dependencies here; they belong
+        // in the individual module build.gradle files
+    }
+}
+
+apply from: "variables.gradle"
+
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+
+    // Pin both artifacts together; newer core-ktx transitive versions may require a newer compileSdk.
+    configurations.configureEach {
+        resolutionStrategy.force(
+            "androidx.core:core:${rootProject.ext.androidxCoreVersion}",
+            "androidx.core:core-ktx:${rootProject.ext.androidxCoreVersion}"
+        )
+    }
+
+    // AndroidX Core 1.18 uses API 36 extension level 1, so apply it to the app and Capacitor library.
+    plugins.withId('com.android.application') {
+        android.compileSdkExtension = rootProject.ext.compileSdkExtensionVersion
+    }
+    plugins.withId('com.android.library') {
+        android.compileSdkExtension = rootProject.ext.compileSdkExtensionVersion
+    }
+}
+
+task clean(type: Delete) {
+    delete rootProject.buildDir
+}

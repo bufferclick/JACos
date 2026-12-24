@@ -5,7 +5,7 @@ import { getFollowedArtists, getLikedTracks, getRecentlyPlayed,
   getMostPlayed, getUpNext, onLocalLibraryChange } from '../lib/localLibrary';
 import { usePlayer } from '../state/PlayerContext';
 import { fmtDuration } from '../lib/format';
-import { navigate, openSettings } from '../lib/router';
+import { jacosProfilePath, navigate, openSettings } from '../lib/router';
 import { currentUsername } from '../lib/account';
 import { toast } from '../lib/toast';
 import { getRecentProfiles, type RecentProfile } from '../lib/recentProfiles';
@@ -77,8 +77,8 @@ export default function Home() {
     if (mention) {
       navigate(
         mention.kind === 'jacos'
-          ? `/${encodeURIComponent(mention.name.toLowerCase())}`
-          : `/soundcloud/${encodeURIComponent(mention.name)}`,
+        ? jacosProfilePath(mention.name)
+        : `/soundcloud/${encodeURIComponent(mention.name)}`,
       );
       return;
     }
@@ -248,7 +248,7 @@ export default function Home() {
               </a>
             )}
             {mostPlayed.length > 0 && (
-              <a className="shelf-card" href={me ? `/${encodeURIComponent(me)}/most-played` : '/most-played'}>
+              <a className="shelf-card" href={me ? jacosProfilePath(me, 'most-played') : '/most-played'}>
                 <span className="shelf-art">
                   {artwork(mostPlayed[0].track.artwork_url, 't200x200') ? (
                     <img src={artwork(mostPlayed[0].track.artwork_url, 't200x200') ?? ''} alt="" loading="lazy" />

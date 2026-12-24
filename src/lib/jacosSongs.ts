@@ -10,7 +10,7 @@
  *
  * Paths:
  *   /<username>/<song>              one JACo's song   (SoundCloud is /soundcloud/...)
- *   /<username>/songs               someone's uploads
+ *   /u/<username>/songs             someone's uploads
  *   /upload                         the upload form
  *   /notifications                  the inbox, and the owner's review queue
  */
@@ -105,7 +105,7 @@ export function songToTrack(song: JacosSong): SCTrack {
       id: -(hash % 900_000_000),
       username: song.username,
       permalink: song.username,
-      permalink_url: `/${song.username}`,
+      permalink_url: `/u/${encodeURIComponent(song.username)}`,
       avatar_url: null,
     },
     // the fields that make the player and downloader do the right thing

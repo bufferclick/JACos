@@ -1,20 +1,27 @@
 {
   "name": "jacos",
   "private": true,
-  "version": "1.0.2",
+  "version": "1.0.4",
   "type": "module",
   "description": "JACo's Soundcloud — Just Another Copy of Sweden's Soundcloud",
   "license": "MIT",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "postinstall": "patch-package",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "desktop:dev": "tauri dev",
     "desktop:build": "tauri build --bundles nsis",
-    "desktop:build:release": "tauri build --bundles nsis --config src-tauri/tauri.release.conf.json"
+    "desktop:build:release": "tauri build --bundles nsis --config src-tauri/tauri.release.conf.json",
+    "android:sync": "npm run build && npm exec --yes --package=node@24 -- node node_modules/@capacitor/cli/bin/capacitor sync android",
+    "android:apk:debug": "npm run build && npm exec --yes --package=node@24 -- node node_modules/@capacitor/cli/bin/capacitor sync android && cd android && ./gradlew --no-daemon assembleDebug",
+    "android:apk:release": "npm run build && npm exec --yes --package=node@24 -- node node_modules/@capacitor/cli/bin/capacitor sync android && cd android && ./gradlew --no-daemon assembleRelease"
   },
   "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
+    "@capgo/capacitor-native-audio": "^9.0.1",
     "@fontsource-variable/inter": "^5.3.0",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-updater": "^2.14.1",
@@ -23,10 +30,12 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
     "@tauri-apps/cli": "^2.13.1",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "patch-package": "^8.0.1",
     "typescript": "^5.9.3",
     "vite": "^8.3.7"
   }

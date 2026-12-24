@@ -5,7 +5,7 @@
  *  - shareable links got mangled by chat apps and by the `/#` join, and a
  *    reload was sometimes the only thing that put the app back on the right
  *    route;
- *  - a profile at `jacos/<username>` is a *link*, not a fragment.
+ *  - a profile at `/u/<username>` is a *link*, not a fragment.
  *
  * So: real paths only. `history.pushState` for in-app navigation, `popstate`
  * for back/forward, and a tiny interceptor so plain `<a href="/likes">` links
@@ -35,11 +35,11 @@ export type Route =
   | { name: 'profileplaylist'; username: string; id: string }
   | { name: 'publicplaylist'; slug: string }
   | { name: 'account'; username: string; preview?: boolean }
-  /** a single track page: /<user>/<track> */
+  /** a SoundCloud track page: /soundcloud/<artist>/<track> */
   | { name: 'track'; permalink: string; track: string }
-  /** one JACo's song: /<username>/<song> (SoundCloud lives under /soundcloud) */
+  /** one JACo's song: /<username>/<song> (kept separate from /u profiles) */
   | { name: 'jacosSong'; username: string; slug: string }
-  /** someone's uploads: /<username>/songs */
+  /** someone's uploads: /u/<username>/songs */
   | { name: 'jacosSongs'; username: string }
   /** every song uploaded to JACo's: /songs */
   | { name: 'allsongs' }
@@ -49,28 +49,64 @@ export type Route =
   | { name: 'hyped' }
   /** who leads in plays, fame and hypes: /leaderboard */
   | { name: 'leaderboard' }
+  /** isolated diagnostic page for local builds and branch previews */
+  | { name: 'playbacklab' }
   /** the upload form */
   | { name: 'upload' }
   /** one unblock request, as its own page with the whole story on it */
   | { name: 'unblockrequest'; id: string }
   /** the owner's review queue / anyone's inbox */
   | { name: 'notifications'; username?: string; tab?: 'inbox' | 'unblock'; requestId?: string }
-  /** the moderation panel: /<username>/mod */
+  /** the moderation panel: /u/<username>/mod */
   | { name: 'mod'; username: string }
   | { name: 'signin' }
   | { name: 'notfound' };
 
-/** First path segments the app owns; anything else is a `/<username>` profile. */
+/** First path segments the app owns; bare usernames remain legacy profile URLs. */
 export const RESERVED_FIRST = new Set([
   'soundcloud', 'user', 'u', 'playlist', 'playlists', 'resolve', 'search', 'likes', 'library',
   'recent', 'recently-played', 'most-played', 'mostplayed', 'account', 'signin', 'public', 'api', 'assets', 'static', 'settings', 'raw',
   'download', 'offline', 'sitemap', 'robots', 'favicon', 'og', 'manifest',
   'index', 'help', 'about', '_redirects', 'sw', 'workers', 'upload', 'notifications', 'mod', 'songs',
-  'changelog', 'whats-new', 'request', 'hyped', 'leaderboard',
+  'changelog', 'whats-new', 'request', 'hyped', 'leaderboard', 'playback-lab', 'playbacklab',
 ]);
 
 /** Username rules: no spaces, lowercase letters, digits and `_` only. */
 export const USERNAME_PATH_RE = /^[A-Za-z0-9][A-Za-z0-9_]{1,23}$/;
+
+/** Build a canonical JACos profile URL, encoding each child path segment. */
+export function jacosProfilePath(username: string, ...segments: string[]): string {
+  const owner = encodeURIComponent(username.trim().toLowerCase());
+  return `/u/${owner}${segments.map((segment) => `/${encodeURIComponent(segment)}`).join('')}`;
+}
+
+/** Parse a profile URL or one of its profile-scoped pages. */
+function parseProfilePath(username: string, rest: string[]): Route | null {
+  if (!USERNAME_PATH_RE.test(username)) return null;
+  const owner = username.toLowerCase();
+  if (rest.length === 0) return { name: 'account', username: owner };
+
+  const child = rest[0].toLowerCase();
+  if (child === 'mod' && rest.length === 1) return { name: 'mod', username: owner };
+  if (child === 'songs' && rest.length === 1) return { name: 'jacosSongs', username: owner };
+  if (child === 'preview' && rest.length === 1) return { name: 'account', username: owner, preview: true };
+  if ((child === 'most-played' || child === 'mostplayed') && rest.length === 1) {
+    return { name: 'mostplayed', username: owner };
+  }
+  if (child === 'notifications') {
+    const tab = rest[1]?.toLowerCase();
+    return {
+      name: 'notifications',
+      username: owner,
+      tab: tab === 'inbox' || tab === 'unblock' ? tab : undefined,
+      requestId: rest[2] === undefined ? undefined : decodeSafe(rest[2]),
+    };
+  }
+  if (rest.length === 2 && rest[1].toLowerCase() === 'raw') {
+    return { name: 'playlistraw', slug: rest[0].toLowerCase(), owner };
+  }
+  return null;
+}
 
 export function parsePath(pathname: string): Route {
   // A trailing slash is a normal thing to type and used to fall through the
@@ -83,6 +119,11 @@ export function parsePath(pathname: string): Route {
   const [head, ...rest] = segs;
   const lower = head.toLowerCase();
 
+  // Canonical JACos profiles live below /u; /user remains SoundCloud-compatible.
+  if (lower === 'u') {
+    const profile = rest[0] ? parseProfilePath(rest[0], rest.slice(1)) : null;
+    return profile ?? { name: 'notfound' };
+  }
   if (lower === 'user' && rest[0]) return { name: 'user', permalink: rest[0] };
   if (lower === 'playlist' && rest[0] && /^\d+$/.test(rest[0])) return { name: 'playlist', id: Number(rest[0]) };
   if (lower === 'resolve' && rest.length > 0) return { name: 'resolve', scPath: rest.join('/') };
@@ -94,7 +135,7 @@ export function parsePath(pathname: string): Route {
   if (lower === 'songs' && !rest[0]) return { name: 'allsongs' };
   if (lower === 'likes') return { name: 'likes' };
   if (lower === 'recent' || lower === 'recently-played') return { name: 'recent' };
-  // /most-played is shorthand; the canonical URL is /<username>/most-played,
+  // /most-played is shorthand; the canonical URL is /u/<username>/most-played,
   // so this route carries whoever is signed in.
   if ((lower === 'most-played' || lower === 'mostplayed') && !rest[0]) return { name: 'mostplayed' };
   if ((lower === 'most-played' || lower === 'mostplayed') && rest[0]) {
@@ -104,6 +145,7 @@ export function parsePath(pathname: string): Route {
   if ((lower === 'changelog' || lower === 'whats-new') && !rest[0]) return { name: 'changelog' };
   if (lower === 'hyped' && !rest[0]) return { name: 'hyped' };
   if (lower === 'leaderboard' && !rest[0]) return { name: 'leaderboard' };
+  if ((lower === 'playback-lab' || lower === 'playbacklab') && !rest[0]) return { name: 'playbacklab' };
   if (lower === 'upload') return { name: 'upload' };
   // /request/<id> — the page an "unblock request" notification opens
   if (lower === 'request' && rest[0]) return { name: 'unblockrequest', id: rest[0] };
@@ -152,57 +194,15 @@ export function parsePath(pathname: string): Route {
     return { name: 'user', permalink };
   }
 
-  // /<username>/mod — the moderation panel (owner only, the page enforces it)
-  if (segs.length === 2 && rest[0] === 'mod' && USERNAME_PATH_RE.test(head)) {
-    return { name: 'mod', username: lower };
-  }
-  // /<username>/songs — everything they uploaded to JACo's
-  if (segs.length === 2 && rest[0] === 'songs' && USERNAME_PATH_RE.test(head)) {
-    return { name: 'jacosSongs', username: lower };
-  }
-  // /<username>/notifications — the inbox / review queue
-  if (segs.length === 2 && rest[0] === 'notifications' && USERNAME_PATH_RE.test(head)) {
-    return { name: 'notifications', username: lower };
-  }
-  // /<username>/notifications/(inbox|unblock) — the same lists, under your name
-  if (segs.length >= 3 && rest[0] === 'notifications' && USERNAME_PATH_RE.test(head)) {
-    const tab = rest[1] === 'inbox' || rest[1] === 'unblock' ? (rest[1] as 'inbox' | 'unblock') : undefined;
-    return { name: 'notifications', username: lower, tab, requestId: rest[2] ? decodeSafe(rest[2]) : undefined };
-  }
+  // Legacy profile URLs still resolve, then canonicalize to /u/<username>.
+  // Only reserved profile suffixes are treated as pages here; /<user>/<song>
+  // remains the permanent JACo's song URL.
+  const legacyProfile = parseProfilePath(head, rest);
+  if (legacyProfile) return legacyProfile;
 
-  /*
-   * /<username>/preview — your own profile as a visitor sees it.
-   *
-   * The privacy switches are invisible from the inside: they zero stats for
-   * everybody *except* you, so a profile with Likes off looks exactly the same
-   * to the person who owns it. This is the same page, fetched the way a
-   * stranger's request is fetched.
-   */
-  if (segs.length === 2 && rest[0] === 'preview' && USERNAME_PATH_RE.test(head)) {
-    return { name: 'account', username: lower, preview: true };
-  }
-
-  // /<username>/most-played — someone's most played list
-  if (segs.length === 2 && rest[0] === 'most-played' && USERNAME_PATH_RE.test(head)) {
-    return { name: 'mostplayed', username: lower };
-  }
-
-  // /<username>/<playlist-slug>/raw — the copyable snapshot
-  if (segs.length === 3 && rest[1] === 'raw' && USERNAME_PATH_RE.test(head)) {
-    return { name: 'playlistraw', slug: rest[0].toLowerCase(), owner: lower };
-  }
-
-  // /<username>/<song> — a JACo's song, and ONLY that. `/soundcloud/<artist>/<track>`
-  // is the SoundCloud form; a bare two-segment path used to be read as a
-  // SoundCloud track, which is why an uploaded song never had a page of its own.
+  // /<username>/<song> — JACo's songs keep their original public URLs.
   if (segs.length === 2 && !RESERVED_FIRST.has(lower) && USERNAME_PATH_RE.test(head)) {
     return { name: 'jacosSong', username: lower, slug: rest[0] };
-  }
-
-  // /<username> — a JACos account (public playlist slugs share this space and
-  // the page falls back from account → public playlist → SoundCloud profile).
-  if (segs.length === 1 && !RESERVED_FIRST.has(lower) && USERNAME_PATH_RE.test(head)) {
-    return { name: 'account', username: lower };
   }
   return { name: 'notfound' };
 }
@@ -262,8 +262,26 @@ function canonicalPath(route: Route, pathname: string): string | null {
   if (/^\/(public)\/.+/.test(cleaned)) {
     return cleaned.replace(/^\/public\//, '/playlist/');
   }
-  // `/most-played` → `/<you>/most-played` is handled by the page, which knows
-  // who is signed in (the router must not import the account store).
+  if (route.name === 'account') {
+    return jacosProfilePath(route.username, ...(route.preview ? ['preview'] : []));
+  }
+  if (route.name === 'mostplayed' && route.username) {
+    return jacosProfilePath(route.username, 'most-played');
+  }
+  if (route.name === 'mod' || route.name === 'jacosSongs') {
+    return jacosProfilePath(route.username, route.name === 'mod' ? 'mod' : 'songs');
+  }
+  if (route.name === 'notifications' && route.username) {
+    const segments = ['notifications'];
+    if (route.tab) segments.push(route.tab);
+    if (route.tab && route.requestId) segments.push(route.requestId);
+    return jacosProfilePath(route.username, ...segments);
+  }
+  if (route.name === 'playlistraw' && route.owner) {
+    return jacosProfilePath(route.owner, route.slug, 'raw');
+  }
+  // `/most-played` → `/u/<you>/most-played` is handled by the page, which
+  // knows who is signed in (the router must not import the account store).
   return null;
 }
 
@@ -277,7 +295,7 @@ export function useRoute(): Route {
   useEffect(() => {
     const next = canonicalPath(route, window.location.pathname);
     if (next && next !== window.location.pathname) {
-      window.history.replaceState(null, '', next + window.location.search);
+      window.history.replaceState(null, '', next + window.location.search + window.location.hash);
       setRoute(safeParse(next));
     }
   }, [route]);

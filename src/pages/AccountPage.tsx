@@ -11,7 +11,7 @@ import {
 import { currentUsername, isSignedIn } from '../lib/account';
 import { getPublicPlaylist } from '../lib/publicPlaylists';
 import { getLocalPlaylist } from '../lib/localLibrary';
-import { useDocumentTitle, navigate, openProfileSettings, soundcloudArtistPath, soundcloudTrackPath } from '../lib/router';
+import { jacosProfilePath, useDocumentTitle, navigate, openProfileSettings, soundcloudArtistPath, soundcloudTrackPath } from '../lib/router';
 import { toast } from '../lib/toast';
 import { fmtFullCount } from '../lib/format';
 import { artwork, type SCTrack } from '../lib/soundcloud';
@@ -46,13 +46,13 @@ import { fmtDuration } from '../lib/format';
 import { publicUrl } from '../lib/urls';
 
 /**
- * `/username` — someone's JACo's profile.
+ * `/u/username` — someone's JACo's profile.
  *
  * Public by default: their top four most-played tracks as the artwork grid
  * (a half grid when they've played fewer than four), likes, playlists and a
  * play counter. The owner additionally gets profile settings inline.
  *
- * A playlist no longer hijacks this path: `/<name>` is always an account, and
+ * A playlist no longer hijacks this path: `/u/<name>` is always an account, and
  * `/playlist/<name>` is always a playlist. When no account matches, the page
  * says so and *offers* the playlist with the same name instead of silently
  * replacing the profile.
@@ -322,7 +322,7 @@ export default function AccountPage({ username, preview = false }: { username: s
    * Wear this profile's colours — and only on this page.
    *
    * A theme belongs to the account, not the visitor: while you are on
-   * `/<someone>` the app is painted in their accent, and the moment you go
+   * `/u/<someone>` the app is painted in their accent, and the moment you go
    * anywhere else it is torn back off to your own theme. There is no state
    * stored for a visitor beyond the profile row itself.
    */
@@ -529,7 +529,7 @@ export default function AccountPage({ username, preview = false }: { username: s
         <div className="preview-banner" role="status">
           <strong>Preview</strong>
           <span>This is @{username} as a visitor sees it.</span>
-          <a className="btn btn-sm btn-outline" href={`/${encodeURIComponent(username)}`}>
+          <a className="btn btn-sm btn-outline" href={jacosProfilePath(username)}>
             Back to my profile
           </a>
         </div>
@@ -593,7 +593,7 @@ export default function AccountPage({ username, preview = false }: { username: s
                 {profile.hide_plays ? (
                   <span className="stat-hidden" title="This profile keeps its listening private">—</span>
                 ) : isMe ? (
-                  <a className="stat-link" href={`/${encodeURIComponent(profile.username)}/most-played`} title="See every track and its play count">
+                  <a className="stat-link" href={jacosProfilePath(profile.username, 'most-played')} title="See every track and its play count">
                     {fmtFullCount(plays)}
                   </a>
                 ) : (
@@ -625,7 +625,7 @@ export default function AccountPage({ username, preview = false }: { username: s
                 ) : (
                   <a
                     className="stat-link"
-                    href={`/${encodeURIComponent(profile.username)}#likes`}
+                    href={`${jacosProfilePath(profile.username)}#likes`}
                     onClick={(event) => { event.preventDefault(); openLibraryTab('likes'); }}
                     title={`See ${isMe ? 'your' : `${title}’s`} liked tracks`}
                   >
@@ -642,7 +642,7 @@ export default function AccountPage({ username, preview = false }: { username: s
                 ) : (
                   <a
                     className="stat-link"
-                    href={`/${encodeURIComponent(profile.username)}#playlists`}
+                    href={`${jacosProfilePath(profile.username)}#playlists`}
                     onClick={(event) => { event.preventDefault(); openLibraryTab('playlists'); }}
                     title={`See ${isMe ? 'your' : `${title}’s`} public playlists`}
                   >
@@ -717,7 +717,7 @@ export default function AccountPage({ username, preview = false }: { username: s
                 </button>
                 <button className="btn btn-ghost btn-sm" onClick={() => void copyLink()}>Copy profile link</button>
                 {/* your profile, from the outside: the switches are invisible from in here */}
-                <a className="btn btn-outline btn-sm" href={`/${encodeURIComponent(profile.username)}/preview`}>
+                <a className="btn btn-outline btn-sm" href={jacosProfilePath(profile.username, 'preview')}>
                   Preview profile
                 </a>
                 <a className="btn btn-orange-solid btn-sm" href="/upload">+ Upload a song</a>
@@ -878,7 +878,7 @@ export default function AccountPage({ username, preview = false }: { username: s
           {/* You can only look at your own list: a profile shows the top four,
               which is what the page is for. */}
           {isMe && (
-            <a className="section-link" href={`/${encodeURIComponent(profile.username)}/most-played`}>
+            <a className="section-link" href={jacosProfilePath(profile.username, 'most-played')}>
               See every song and its play count
             </a>
           )}
@@ -1120,7 +1120,7 @@ export default function AccountPage({ username, preview = false }: { username: s
                 <ul className="hype-people">
                   {hypePeople.map((h) => (
                     <li key={`${h.username}-${h.at}`}>
-                      <a href={`/${encodeURIComponent(h.username)}`} onClick={() => setHypesOpen(false)}>
+                      <a href={jacosProfilePath(h.username)} onClick={() => setHypesOpen(false)}>
                         {h.avatar_url ? (
                           <img src={h.avatar_url} alt="" width={32} height={32} loading="lazy" />
                         ) : (
@@ -1167,7 +1167,7 @@ export default function AccountPage({ username, preview = false }: { username: s
                 <ul className="hype-people">
                   {hypedPeople.map((h) => (
                     <li key={`${h.username}-${h.at}`}>
-                      <a href={`/${encodeURIComponent(h.username)}`} onClick={() => setHypedOpen(false)}>
+                      <a href={jacosProfilePath(h.username)} onClick={() => setHypedOpen(false)}>
                         {h.avatar_url ? (
                           <img src={h.avatar_url} alt="" width={32} height={32} loading="lazy" />
                         ) : (
@@ -1263,10 +1263,10 @@ export default function AccountPage({ username, preview = false }: { username: s
 
   async function copyLink(): Promise<void> {
     try {
-      await navigator.clipboard.writeText(publicUrl(`/${encodeURIComponent(profile?.username ?? '')}`));
+      await navigator.clipboard.writeText(publicUrl(jacosProfilePath(profile?.username ?? '')));
       toast('Profile link copied.');
     } catch {
-      toast(`/${profile?.username}`);
+      toast(jacosProfilePath(profile?.username ?? ''));
     }
   }
 }

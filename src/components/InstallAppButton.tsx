@@ -8,8 +8,10 @@ import {
   promptInstall,
 } from '../lib/pwa';
 import { toast } from '../lib/toast';
+import { isAndroidDevice, isCapacitorNative } from '../lib/platform';
 
 const WINDOWS_SETUP_URL = 'https://github.com/bufferclick/JACos/releases/latest/download/jacossetup.exe';
+const ANDROID_APK_URL = 'https://github.com/bufferclick/JACos/releases/latest/download/JACos-android.apk';
 
 function isWindowsDevice(): boolean {
   const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
@@ -48,7 +50,8 @@ export default function InstallAppButton({ compact = false }: { compact?: boolea
     return off;
   }, []);
 
-  if (isTauri() || installed) return null;
+  const runningInNativeApp = isCapacitorNative();
+  if (isTauri() || runningInNativeApp || installed) return null;
   const windows = isWindowsDevice();
   const className = `get-app-button${compact ? ' get-app-button--compact' : ''}`;
 
@@ -62,6 +65,20 @@ export default function InstallAppButton({ compact = false }: { compact?: boolea
       >
         <DownloadIcon />
         <span>Get App</span>
+      </a>
+    );
+  }
+
+  if (isAndroidDevice()) {
+    return (
+      <a
+        className={className}
+        href={ANDROID_APK_URL}
+        title="Download the JACos Android APK"
+        aria-label="Install App: download the JACos Android APK"
+      >
+        <DownloadIcon />
+        <span>Install App</span>
       </a>
     );
   }

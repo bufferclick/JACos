@@ -1,0 +1,306 @@
+name: Android APK
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    name: Build Android WebView APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: "platform-tools platforms;android-36 build-tools;36.0.0"
+
+      - name: Check release tag matches app version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          version=$(node -p "require('./package.json').version")
+          expected="v${version}"
+          if [[ "$GITHUB_REF_NAME" != "$expected" ]]; then
+            echo "Expected release tag $expected, got $GITHUB_REF_NAME." >&2
+            exit 1
+          fi
+
+      - name: Install JavaScript dependencies
+        run: npm ci
+
+      - name: Build website assets
+        env:
+          VITE_ANDROID_MEDIA_SMOKE: ${{ startsWith(github.ref, 'refs/tags/v') && '0' || '1' }}
+        run: npm run build
+
+      - name: Sync website into the Android project
+        run: npx cap sync android
+
+      - name: Build installable debug APK or unsigned release APK
+        shell: bash
+        run: |
+          set -uo pipefail
+          cd android
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            task=assembleRelease
+          else
+            task=assembleDebug
+          fi
+          log="$RUNNER_TEMP/gradle-build.log"
+          set +e
+          ./gradlew --no-daemon "$task" 2>&1 | tee "$log"
+          status=${PIPESTATUS[0]}
+          set -e
+          if [[ "$status" -ne 0 ]]; then
+            summary=$(sed -n '/FAILURE: Build failed with an exception/,/BUILD FAILED/p' "$log" | tail -n 50 | tr '\n' ' ')
+            if [[ -z "$summary" ]]; then
+              summary=$(tail -n 20 "$log" | tr '\n' ' ')
+            fi
+            echo "::error title=Gradle Android build failed::$summary"
+            exit "$status"
+          fi
+
+      - name: Verify packaged Android media permissions and service
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk='android/app/build/outputs/apk/debug/app-debug.apk'
+          aapt="${ANDROID_HOME}/build-tools/36.0.0/aapt"
+          permissions=$("$aapt" dump permissions "$apk")
+          for permission in \
+            android.permission.MODIFY_AUDIO_SETTINGS \
+            android.permission.POST_NOTIFICATIONS \
+            android.permission.FOREGROUND_SERVICE \
+            android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK \
+            android.permission.WAKE_LOCK; do
+            if ! grep -Fq "$permission" <<<"$permissions"; then
+              echo "::error::APK is missing required media permission: $permission"
+              exit 1
+            fi
+          done
+          manifest=$("$aapt" dump xmltree "$apk" AndroidManifest.xml)
+          if ! grep -Fq 'ee.forgr.audio.AudioPlaybackService' <<<"$manifest"; then
+            echo '::error::APK manifest does not register AudioPlaybackService.'
+            exit 1
+          fi
+          echo 'APK media permissions and foreground service are present.'
+
+      - name: Collect release APK for signing
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find android/app/build/outputs/apk/release -type f -name '*-unsigned.apk' -print)
+          if [[ "${#apks[@]}" -ne 1 ]]; then
+            echo "Expected one unsigned release APK, found ${#apks[@]}." >&2
+            find android/app/build/outputs/apk -type f -print >&2
+            exit 1
+          fi
+          mkdir -p dist/android
+          cp "${apks[0]}" dist/android/JACos-android-unsigned.apk
+          sha256sum dist/android/JACos-android-unsigned.apk > dist/android/JACos-android-unsigned.sha256
+
+      - name: Upload unsigned APK for signing
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v7
+        with:
+          name: JACos-android-unsigned
+          path: dist/android/*
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Collect installable debug APK
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk='android/app/build/outputs/apk/debug/app-debug.apk'
+          if [[ ! -s "$apk" ]]; then
+            echo 'Gradle did not produce the installable debug APK.' >&2
+            find android/app/build/outputs/apk -type f -print >&2
+            exit 1
+          fi
+          mkdir -p dist/android
+          cp "$apk" dist/android/JACos-android-debug.apk
+          sha256sum dist/android/JACos-android-debug.apk > dist/android/JACos-android-debug.sha256
+
+      - name: Upload installable debug APK artifact
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: JACos-android-debug
+          path: dist/android/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Download debug APK artifact for emulator testing
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/download-artifact@v8
+        with:
+          name: JACos-android-debug
+          path: test-apk
+
+      - name: Prepare media fixture and instrumentation APK
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import math
+          import pathlib
+          import struct
+          import wave
+
+          rate = 16_000
+          seconds = 120
+          path = pathlib.Path('android/app/src/androidTest/assets/android-media-smoke.wav')
+          path.parent.mkdir(parents=True, exist_ok=True)
+          with wave.open(str(path), 'wb') as out:
+              out.setnchannels(1)
+              out.setsampwidth(2)
+              out.setframerate(rate)
+              out.writeframes(b''.join(
+                  struct.pack('<h', int(0.06 * 32767 * math.sin(2 * math.pi * 440 * i / rate)))
+                  for i in range(rate * seconds)
+              ))
+          print(f'Created test-only fixture {path} ({path.stat().st_size} bytes)')
+          PY
+          cd android
+          ./gradlew --no-daemon assembleDebugAndroidTest
+
+      - name: Enable KVM for the Android emulator
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - name: Test the uploaded debug APK media session and background service in Android emulator
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          ram-size: 2048M
+          heap-size: 512M
+          emulator-boot-timeout: 900
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: sh .github/scripts/android-media-smoke.sh
+
+  sign-and-publish-apk:
+    name: Sign and publish release APK
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    needs: build-apk
+    permissions:
+      contents: write
+    steps:
+      - name: Download unsigned release APK
+        uses: actions/download-artifact@v8
+        with:
+          name: JACos-android-unsigned
+          path: staging/android
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: "build-tools;36.0.0"
+
+      - name: Sign APK with the persistent release key
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing required GitHub Actions secret: $name"
+              exit 1
+            fi
+          done
+
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/.android/sdk}}"
+          build_tools="$sdk_root/build-tools/36.0.0"
+          if [[ ! -x "$build_tools/apksigner" || ! -x "$build_tools/zipalign" ]]; then
+            echo '::error::APK signing tools were not installed.'
+            exit 1
+          fi
+
+          unsigned='staging/android/JACos-android-unsigned.apk'
+          aligned="$RUNNER_TEMP/JACos-android-aligned.apk"
+          keystore="$RUNNER_TEMP/jacos-release-keystore.jks"
+          signed='dist/android/JACos-android.apk'
+          mkdir -p dist/android
+          umask 077
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          if [[ ! -s "$keystore" ]]; then
+            echo '::error::The Android signing keystore secret decoded to an empty file.'
+            exit 1
+          fi
+
+          "$build_tools/zipalign" -f -P 16 4 "$unsigned" "$aligned"
+          "$build_tools/apksigner" sign \
+            --ks "$keystore" \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+            --key-pass env:ANDROID_KEY_PASSWORD \
+            --out "$signed" \
+            "$aligned"
+          "$build_tools/apksigner" verify --verbose --print-certs "$signed"
+          sha256sum "$signed" > dist/android/JACos-android.sha256
+
+      - name: Remove temporary signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/jacos-release-keystore.jks"
+
+      - name: Upload signed APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: JACos-android-release
+          path: |
+            dist/android/JACos-android.apk
+            dist/android/JACos-android.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach signed APK to the GitHub release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: gh release upload "$TAG_NAME" dist/android/JACos-android.apk dist/android/JACos-android.sha256 --clobber --repo "$GITHUB_REPOSITORY"

@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { useDocumentTitle, navigate } from '../lib/router';
+import { jacosProfilePath, useDocumentTitle, navigate } from '../lib/router';
 import { getSession, getPublicProfile } from '../lib/supabase';
 import { toast } from '../lib/toast';
 import { modBan, modUnban } from '../lib/jacosSongs';
 import { isSiteOwner } from '../lib/owner';
 
 /**
- * `/…/mod` — the moderation panel.
+ * `/u/<username>/mod` — the moderation panel.
  *
  * Owner-only (`@buffer`); the server enforces it too, so the page is a
  * convenience, not the lock. Account bans keep the name out of circulation, IP
@@ -45,7 +45,7 @@ export default function ModPanelPage({ username }: { username: string }) {
         <div className="empty-state">
           <h2>Not your panel</h2>
           <p>Moderation belongs to the site owner.</p>
-          <button className="btn btn-outline" onClick={() => navigate(`/${encodeURIComponent(username)}`)}>
+          <button className="btn btn-outline" onClick={() => navigate(jacosProfilePath(username))}>
             Back to profile
           </button>
         </div>
@@ -74,7 +74,7 @@ export default function ModPanelPage({ username }: { username: string }) {
       <header className="mod-head">
         <h1>Moderation</h1>
         <p>
-          Target: <a href={`/${encodeURIComponent(username)}`}>@{username}</a>
+          Target: <a href={jacosProfilePath(username)}>@{username}</a>
           {target?.is_banned && <span className="mod-banned"> · banned</span>}
         </p>
       </header>

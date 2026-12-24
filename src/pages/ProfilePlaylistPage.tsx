@@ -12,6 +12,7 @@ import ForkButton from '../components/ForkButton';
 import LocalPlaylistPage from './LocalPlaylistPage';
 import { toast } from '../lib/toast';
 import { publicUrl } from '../lib/urls';
+import { jacosProfilePath } from '../lib/router';
 
 type LoadState =
   | { status: 'loading' }
@@ -135,7 +136,7 @@ export default function ProfilePlaylistPage({ username, id }: { username: string
           <p>The owner may have hidden their playlists, the playlist may have been removed, or the connection may have failed.</p>
           <div className="playlist-cta">
             <button className="btn btn-outline btn-sm" onClick={() => setRetryTick((tick) => tick + 1)}>Try again</button>
-            <a className="btn btn-ghost btn-sm" href={`/${encodeURIComponent(username)}`}>Back to @{username}’s profile</a>
+            <a className="btn btn-ghost btn-sm" href={jacosProfilePath(username)}>Back to @{username}’s profile</a>
           </div>
         </div>
       </div>
@@ -172,7 +173,7 @@ export default function ProfilePlaylistPage({ username, id }: { username: string
           </div>
           <h1 className="playlist-title">{playlist.name}</h1>
           <div className="playlist-stats">
-            <span>From <a href={`/${encodeURIComponent(username)}`}>@{username}</a></span>
+            <span>From <a href={jacosProfilePath(username)}>@{username}</a></span>
             <span className="dot-sep" aria-hidden="true" />
             <span>{tracks.length} track{tracks.length === 1 ? '' : 's'}</span>
             <span className="dot-sep" aria-hidden="true" />

@@ -7,9 +7,9 @@ pub struct MemoryUsage {
     bytes: u64,
     /// Number of the JACos shell and its descendants successfully sampled.
     process_count: usize,
-    /// Descendants that could not be sampled for a non-transient reason.
+    /// Processes that could not be sampled for a non-transient reason.
     omitted_process_count: usize,
-    /// False when the process tree could not be enumerated; only JACos itself is sampled.
+    /// False when the full process tree or JACos shell could not be sampled.
     process_tree_available: bool,
 }
 
@@ -153,7 +153,7 @@ mod windows_memory {
         // A process-tree snapshot can fail temporarily while WebView2 is
         // starting up. Still report the JACos shell's own working set instead
         // of turning the whole indicator into "Unavailable".
-        let (process_ids, process_tree_available) = match process_tree(root_pid) {
+        let (process_ids, mut process_tree_available) = match process_tree(root_pid) {
             Ok(process_ids) => (process_ids, true),
             Err(_) => (HashSet::from([root_pid]), false),
         };
@@ -182,14 +182,16 @@ mod windows_memory {
                 // read. Ignore that race, but don't let one inaccessible child
                 // hide the memory that Windows did let us measure.
                 if error == ERROR_INVALID_HANDLE || error == ERROR_INVALID_PARAMETER {
-                    continue;
-                }
-                if process_id == root_pid {
-                    return Err(format!(
-                        "Windows could not measure the JACos process (error {error})."
-                    ));
+                    // A descendant may have exited since the process snapshot.
+                    // The root cannot disappear while this command is running.
+                    if process_id != root_pid {
+                        continue;
+                    }
                 }
                 omitted_process_count += 1;
+                if process_id == root_pid {
+                    process_tree_available = false;
+                }
                 continue;
             }
             // GetCurrentProcess returns a pseudo-handle and must not be closed.
@@ -200,20 +202,16 @@ mod windows_memory {
             counters.cb = counters_size;
             if unsafe { GetProcessMemoryInfo(handle, &mut counters, counters_size) } == 0 {
                 let error = unsafe { GetLastError() };
-                if error == ERROR_INVALID_HANDLE || error == ERROR_INVALID_PARAMETER {
-                    if process_id == root_pid {
-                        return Err(format!(
-                            "Windows could not read the JACos process memory (error {error})."
-                        ));
-                    }
+                if (error == ERROR_INVALID_HANDLE || error == ERROR_INVALID_PARAMETER)
+                    && process_id != root_pid
+                {
+                    // Ignore the normal race where a WebView2 child exits.
                     continue;
                 }
-                if process_id == root_pid {
-                    return Err(format!(
-                        "Windows could not read the JACos process memory (error {error})."
-                    ));
-                }
                 omitted_process_count += 1;
+                if process_id == root_pid {
+                    process_tree_available = false;
+                }
                 continue;
             }
 

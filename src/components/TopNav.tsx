@@ -4,7 +4,7 @@ import GitHubMark from './GitHubMark';
 import SettingsModal from './SettingsModal';
 import { parseQuery, looksLikeSoundCloudInput, mentionTarget } from '../lib/query';
 import { resolveUrl, ClientIdUnavailableError, ApiError } from '../lib/soundcloud';
-import { navigate } from '../lib/router';
+import { jacosProfilePath, navigate } from '../lib/router';
 import { toast } from '../lib/toast';
 import { getThemePref, setThemePref, type ThemePref } from '../lib/theme';
 import { openSignIn } from '../lib/router';
@@ -54,7 +54,7 @@ export default function TopNav() {
       setQuery('');
       navigate(
         mention.kind === 'jacos'
-          ? `/${encodeURIComponent(mention.name.toLowerCase())}`
+          ? jacosProfilePath(mention.name)
           : `/soundcloud/${encodeURIComponent(mention.name)}`,
       );
       return;

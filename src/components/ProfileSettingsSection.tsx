@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { currentUsername } from '../lib/account';
+import { jacosProfilePath } from '../lib/router';
 import { getPublicProfile, notifyProfileChange, setProfileTheme, updateProfile } from '../lib/supabase';
 import { toast } from '../lib/toast';
 import { getLikedTracks } from '../lib/localLibrary';
@@ -200,7 +201,7 @@ export default function ProfileSettingsSection() {
 
       {/*
         ---- profile theme ----
-        Saves to the account and paints `/<you>` only: a visitor sees your
+        Saves to the account and paints `/u/<you>` only: a visitor sees your
         colours on your page and their own everywhere else.
       */}
       <span className="field-label">Profile theme</span>
@@ -445,7 +446,7 @@ export default function ProfileSettingsSection() {
         <button className="btn btn-orange-solid btn-sm" onClick={() => void save()} disabled={saving || loading}>
           {saving ? 'Saving…' : 'Save profile'}
         </button>
-        <a className="btn btn-ghost btn-sm" href={`/${encodeURIComponent(username)}`}>View profile</a>
+        <a className="btn btn-ghost btn-sm" href={jacosProfilePath(username)}>View profile</a>
       </div>
 
       <DangerZone username={username} />

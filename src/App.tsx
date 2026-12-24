@@ -1,6 +1,7 @@
 import { PlayerProvider, usePlayer } from './state/PlayerContext';
 import { useRoute } from './lib/router';
 import TopNav, { GITHUB_URL } from './components/TopNav';
+import DesktopWindowBar from './components/DesktopWindowBar';
 import PlayerBar from './components/PlayerBar';
 import BlockedPrompt from './components/BlockedPrompt';
 import Toasts from './components/Toasts';
@@ -8,9 +9,11 @@ import Logo from './components/Logo';
 import GitHubMark from './components/GitHubMark';
 import { appVersion, buildTitle } from './lib/buildInfo';
 import { mentionTarget } from './lib/query';
-import { navigate } from './lib/router';
-import { useEffect, useState } from 'react';
+import { jacosProfilePath, navigate } from './lib/router';
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import { checkForUpdate } from './lib/updateWatch';
+import { startDesktopUpdater } from './lib/desktopUpdater';
 import Home from './pages/Home';
 import UserPage from './pages/UserPage';
 import PlaylistPage from './pages/PlaylistPage';
@@ -46,11 +49,13 @@ import NavRail from './components/NavRail';
 import TabBar from './components/TabBar';
 import { migrateLegacyLikes } from './lib/localLibrary';
 import AppErrorBoundary from './components/AppErrorBoundary';
-import { holdCachedPaint, isProfileTheme, paintOwnTheme, setOwnTheme, themeOwner } from './lib/theme';
+import { holdCachedPaint, isProfileTheme, paintOwnTheme, revealApp, setOwnTheme, themeOwner } from './lib/theme';
 import { getPublicProfile } from './lib/supabase';
 import { currentUsername, onAccountChange } from './lib/account';
 import { onLiveChange } from './lib/live';
 import { announceRelease } from './lib/jacosSongs';
+
+const PlaybackLabPage = lazy(() => import('./pages/PlaybackLabPage'));
 
 /**
  * Announce the running version once per release.
@@ -70,7 +75,7 @@ function useReleaseAnnouncement(): void {
  *
  * Your own theme is the app's theme: once you pick one, every page is painted
  * in it — Home, Search, the player, everywhere. A profile is the one exception:
- * on `/<someone>` you wear *their* colour for as long as you are there, and the
+ * on `/u/<someone>` you wear *their* colour for as long as you are there, and the
  * moment you leave it your own comes back. Nothing is remembered about the visit.
  */
 function loadMine(): void {
@@ -146,7 +151,7 @@ function SearchTarget({ q }: { q: string }) {
   const mention = mentionTarget(trimmed);
   const href = mention
     ? mention.kind === 'jacos'
-      ? `/${encodeURIComponent(mention.name.toLowerCase())}`
+      ? jacosProfilePath(mention.name)
       : `/soundcloud/${encodeURIComponent(mention.name)}`
     : null;
 
@@ -201,6 +206,10 @@ function RouteSwitch({ route }: { route: ReturnType<typeof useRoute> }) {
       return <HypedPage />;
     case 'leaderboard':
       return <LeaderboardPage />;
+    case 'playbacklab':
+      return playbackLabPreviewEnabled()
+        ? <Suspense fallback={<div className="page container"><p>Opening the playback diagnostic…</p></div>}><PlaybackLabPage /></Suspense>
+        : <NotFound />;
     case 'search':
       // `@name` and `@@name` typed into a search box are a place, not a query
       return <SearchTarget key={route.q} q={route.q} />;
@@ -226,11 +235,8 @@ function RouteSwitch({ route }: { route: ReturnType<typeof useRoute> }) {
       return <NotificationsPage key={route.username ?? 'me'} tab={route.tab} requestId={route.requestId} />;
     case 'mod':
       return <ModPanelPage key={route.username} username={route.username} />;
-    case 'jacosSongs': {
-      // the songs live on the profile; send people there
-      window.location.replace(`/${encodeURIComponent(route.username)}`);
-      return null;
-    }
+    case 'jacosSongs':
+      return <ProfileSongsRedirect username={route.username} />;
     case 'signin':
       return <SignInPage />;
     case 'playlists':
@@ -248,6 +254,13 @@ function RouteSwitch({ route }: { route: ReturnType<typeof useRoute> }) {
     default:
       return <NotFound />;
   }
+}
+
+function ProfileSongsRedirect({ username }: { username: string }) {
+  useEffect(() => {
+    window.location.replace(jacosProfilePath(username));
+  }, [username]);
+  return null;
 }
 
 function Footer() {
@@ -296,9 +309,35 @@ function BlockedWatcher() {
   return <BlockedPrompt track={failedTrack} onClose={() => setDismissed(failedTrack.id)} />;
 }
 
+/** Keep the experiment on local builds and Cloudflare PR previews, never the production host. */
+function playbackLabPreviewEnabled(): boolean {
+  const host = window.location.hostname.toLowerCase();
+  return host === 'localhost' || host === '127.0.0.1' || host.endsWith('.e2b.app') ||
+    (host.endsWith('.jac-os.pages.dev') && host !== 'jac-os.pages.dev');
+}
+
+function RoutedPlayerBar() {
+  const route = useRoute();
+  // The lab owns a separate HTMLMediaElement. Hiding the shared bar prevents an
+  // accidental second player from competing for audio focus during a device test.
+  if (route.name === 'playbacklab' && playbackLabPreviewEnabled()) return null;
+  return <PlayerBar />;
+}
+
 export default function App() {
   useEffect(() => {
     void migrateLegacyLikes();
+  }, []);
+
+  // Tauri keeps the main window hidden until React has committed its first UI.
+  // Reveal the themed shell first, then let Rust show the window and dismiss the
+  // dark splash screen in the same startup handoff.
+  useLayoutEffect(() => {
+    if (!isTauri()) return;
+    revealApp();
+    void invoke('app_ready')
+      .then(() => startDesktopUpdater())
+      .catch((error) => console.error('Could not finish opening the JACos window:', error));
   }, []);
 
   /*
@@ -315,6 +354,7 @@ export default function App() {
   return (
     <AppErrorBoundary resetKey="app" scope="app">
       <PlayerProvider>
+        <DesktopWindowBar />
         <TopNav />
         <div className="app-shell">
           <NavRail />
@@ -324,7 +364,7 @@ export default function App() {
         </div>
         <Footer />
         <TabBar />
-        <PlayerBar />
+        <RoutedPlayerBar />
         <Toasts />
         <SignInSheet />
         <ProfileSheet />

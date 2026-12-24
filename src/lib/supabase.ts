@@ -553,7 +553,7 @@ async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
 /**
  * Create (or repair) this account's profile row.
  *
- * Deliberately *not* best-effort: the profile row is what `/<username>` reads
+ * Deliberately *not* best-effort: the profile row is what `/u/<username>` reads
  * and what the username-availability check looks at, so a silently skipped
  * insert produces exactly the bug where a signed-in account "does not exist"
  * and its own name is offered as free. Errors propagate.

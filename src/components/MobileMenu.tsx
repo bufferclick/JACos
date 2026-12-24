@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { navigate, useRoute } from '../lib/router';
+import { jacosProfilePath, navigate, useRoute } from '../lib/router';
 import {
   getLikedTracks,
   getLocalPlaylists,
@@ -132,7 +132,7 @@ export default function MobileMenu({
             <span>Recently played</span>
             <span className="mobile-menu-count">{recent.length}</span>
           </button>
-          <button className="mobile-menu-row" onClick={go(me ? `/${encodeURIComponent(me)}/most-played` : '/most-played')}>
+          <button className="mobile-menu-row" onClick={go(me ? jacosProfilePath(me, 'most-played') : '/most-played')}>
             <svg width={20} height={20} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M3 14.5V9.2M7.6 14.5V5.4M12.2 14.5v-3.6M16.8 14.5V7" />
             </svg>
@@ -160,7 +160,7 @@ export default function MobileMenu({
         <div className="mobile-menu-group">
           <p className="mobile-menu-label">JACo&rsquo;s</p>
           {signedIn && me ? (
-            <button className="mobile-menu-row" onClick={go(`/${encodeURIComponent(me)}`)}>
+            <button className="mobile-menu-row" onClick={go(jacosProfilePath(me))}>
               <span className="mobile-menu-mark" aria-hidden="true">{me.slice(0, 1).toUpperCase()}</span>
               <span>@{me}</span>
               <span className="mobile-menu-count">you</span>

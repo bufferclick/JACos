@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useDocumentTitle, navigate } from '../lib/router';
+import { jacosProfilePath, useDocumentTitle, navigate } from '../lib/router';
 import { getSession } from '../lib/supabase';
 import { fmtDuration } from '../lib/format';
 import { artwork } from '../lib/soundcloud';
@@ -268,10 +268,10 @@ export default function NotificationsPage({
                         <strong>{upload.title}</strong>
                         <small>
                           by{' '}
-                          <a className="review-author" href={`/${encodeURIComponent(upload.username)}`}>
+                          <a className="review-author" href={jacosProfilePath(upload.username)}>
                             {upload.username}
                           </a>{' '}
-                          — <a href={`/${encodeURIComponent(upload.username)}`}>view profile</a>
+                          — <a href={jacosProfilePath(upload.username)}>view profile</a>
                           {upload.duration_ms ? ` · ${fmtDuration(upload.duration_ms)}` : ''}
                         </small>
                         {upload.description && <p>{upload.description}</p>}
@@ -306,7 +306,7 @@ export default function NotificationsPage({
                       <button className="btn btn-sm btn-orange-solid" onClick={() => void decide(upload, true)}>Accept</button>
                       <a className="btn btn-sm btn-outline" href={`/${encodeURIComponent(upload.username)}/${encodeURIComponent(upload.slug)}`} target="_blank" rel="noreferrer">Preview page</a>
                       <button className="btn btn-sm btn-outline" onClick={() => void decide(upload, false)}>Deny</button>
-                      <a className="btn btn-sm btn-ghost" href={`/${encodeURIComponent(upload.username)}/mod`}>Mod panel</a>
+                      <a className="btn btn-sm btn-ghost" href={jacosProfilePath(upload.username, 'mod')}>Mod panel</a>
                     </div>
                   </article>
                 ))
@@ -501,7 +501,7 @@ function NotificationRow({
  * used to land.
  */
 function hrefFor(n: JacosNotification): string | null {
-  if (n.kind === 'hype' && n.actor) return `/${encodeURIComponent(n.actor)}`;
+  if (n.kind === 'hype' && n.actor) return jacosProfilePath(n.actor);
   const requestId = n.link ? /^\/?request\/([0-9a-f-]{36})/i.exec(n.link)?.[1] : null;
   if (requestId) return `/notifications/unblock?id=${requestId}`;
   if (HUNT_KINDS.has(n.kind)) return n.link && n.link.startsWith('/') ? n.link : '/notifications/unblock';

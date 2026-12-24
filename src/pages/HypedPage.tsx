@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useDocumentTitle } from '../lib/router';
+import { jacosProfilePath, useDocumentTitle } from '../lib/router';
 import { isSignedIn } from '../lib/account';
 import { getMyHypedPeople, type HypedProfile } from '../lib/jacosSongs';
 
@@ -58,7 +58,7 @@ export default function HypedPage() {
         <ul className="hype-people hype-people-page">
           {rows.map((h) => (
             <li key={`${h.username}-${h.at}`}>
-              <a href={`/${encodeURIComponent(h.username)}`}>
+              <a href={jacosProfilePath(h.username)}>
                 {h.avatar_url ? (
                   <img src={h.avatar_url} alt="" width={44} height={44} loading="lazy" />
                 ) : (

@@ -49,7 +49,7 @@ export default function LocalPlaylistPage({ id }: { id: string }) {
   const dragRef = useRef<{ id: number; from: number; to: number } | null>(null);
   const draftRef = useRef<SCTrack[] | null>(null);
   const publicSyncRequest = useRef(0);
-  const publicSyncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const publicSyncTimer = useRef<number | null>(null);
   /** the scrolling page, so a drag near an edge can pull it along */
   const autoScroll = useRef<{ raf: number; dy: number } | null>(null);
 

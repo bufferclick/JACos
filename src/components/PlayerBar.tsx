@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { usePlayer } from '../state/PlayerContext';
 import { artwork, type SCTrack } from '../lib/soundcloud';
-import { navigate, soundcloudArtistPath, soundcloudTrackPath } from '../lib/router';
+import { jacosProfilePath, navigate, soundcloudArtistPath, soundcloudTrackPath } from '../lib/router';
 import { TrackArtwork } from './TrackRow';
 import AddToPlaylistButton from './AddToPlaylistButton';
 import QueuePanel from './QueuePanel';
@@ -37,6 +37,7 @@ export default function PlayerBar() {
     status,
     errorMessage,
     duration,
+    currentTime,
     volume,
     muted,
     shuffle,
@@ -76,6 +77,8 @@ export default function PlayerBar() {
   /** the phone "⋯" sheet: everything that does not fit in a phone bar */
   const [moreOpen, setMoreOpen] = useState(false);
   const [clock, setClock] = useState({ at: 0, total: 0 });
+  const currentTimeRef = useRef(currentTime);
+  currentTimeRef.current = currentTime;
   /** null = not scrubbing; otherwise the second under the finger */
   const [scrub, setScrub] = useState<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
@@ -100,8 +103,11 @@ export default function PlayerBar() {
   useEffect(() => {
     let raf = 0;
     const read = () => {
-      const total = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : duration;
-      const at = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+      // During a queue handoff the shared audio element can still hold the
+      // previous track while the next URL or offline HLS copy is prepared.
+      // Never show that old playhead as progress on the new track.
+      const total = duration;
+      const at = status === 'loading' ? 0 : Number.isFinite(currentTimeRef.current) ? currentTimeRef.current : 0;
       setClock((prev) => (Math.abs(prev.at - at) < 0.05 && prev.total === total ? prev : { at, total }));
     };
     const tick = () => {
@@ -118,11 +124,11 @@ export default function PlayerBar() {
       audio.removeEventListener('durationchange', read);
       audio.removeEventListener('seeked', read);
     };
-  }, [audio, duration]);
+  }, [audio, duration, status]);
 
   const seekToFraction = useCallback(
     (fraction: number) => {
-      const total = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : duration;
+      const total = duration;
       if (!(total > 0)) return;
       const target = Math.min(total, Math.max(0, fraction * total));
       seekTo(target);
@@ -145,7 +151,7 @@ export default function PlayerBar() {
   const jacosUser = (current as SCTrack & { jacos_username?: string }).jacos_username || current.user?.permalink;
   const jacosSlug = (current as SCTrack & { jacos_slug?: string }).jacos_slug || current.permalink;
   const artistHref = isJacos && jacosUser
-    ? `/${encodeURIComponent(jacosUser)}`
+    ? jacosProfilePath(jacosUser)
     : current.user
       ? soundcloudArtistPath(current.user.permalink)
       : undefined;
@@ -157,12 +163,13 @@ export default function PlayerBar() {
         ? soundcloudTrackPath(undefined, current.permalink)
         : undefined;
   const artSrc = artwork(current.artwork_url, 't200x200');
-  const total = clock.total;
+  const total = status === 'loading' ? duration : clock.total;
   // A restored session has no audio element attached yet, so `clock.at` is 0
   // until something plays. Showing `pendingStart` means a refresh lands with
-  // the slider and the clock already at 0:43 instead of at zero.
-  const restoredAt = pendingStart !== null && clock.at < 0.5 ? pendingStart : null;
-  const shown = scrub ?? restoredAt ?? clock.at;
+  // the slider and the clock already at 0:43 instead of at zero. A track
+  // handoff is different: progress stays at zero until its new audio starts.
+  const restoredAt = status !== 'loading' && pendingStart !== null && clock.at < 0.5 ? pendingStart : null;
+  const shown = status === 'loading' ? 0 : scrub ?? restoredAt ?? clock.at;
   const fraction = total > 0 ? shown / total : 0;
 
   const secondsFromEvent = (clientX: number, el: HTMLElement): number => {
@@ -325,7 +332,7 @@ export default function PlayerBar() {
         </button>
         </span>
 
-          <Visualizer audio={audio} playing={playing} />
+          <Visualizer audio={audio} playing={playing} currentTime={currentTime} />
           <button
             className={`pb-icon pb-queue${upNext.length > 0 ? ' is-on' : ''}`}
             onClick={() => setQueueOpen(true)}

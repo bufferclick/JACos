@@ -1,0 +1,13 @@
+{
+  "appId": "com.bufferclick.jacos",
+  "appName": "JACos",
+  "webDir": "dist",
+  "plugins": {
+    "NativeAudio": {
+      "hls": true
+    }
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

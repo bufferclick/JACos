@@ -8,7 +8,7 @@ import { fmtCount, fmtDuration } from '../lib/format';
 import { useUnblockCount } from '../hooks/useUnblockCount';
 import UnblockedSheet from './UnblockedSheet';
 import Artwork from './Artwork';
-import { soundcloudArtistPath, soundcloudTrackPath } from '../lib/router';
+import { jacosProfilePath, soundcloudArtistPath, soundcloudTrackPath } from '../lib/router';
 import TrackPageLink from './TrackPageLink';
 
 /**
@@ -68,11 +68,11 @@ export default function TrackRow({
   const commentCount = (track as { comment_count?: number }).comment_count ?? 0;
 
   const uploader = track.user?.username;
-  // A JACo's upload belongs to a JACo's account (`/<name>`); everything else is a
+  // A JACo's upload belongs to a JACo's account (`/u/<name>`); everything else is a
   // SoundCloud artist (`/soundcloud/<name>`). They are different sites.
   const uploaderHref = track.user
     ? track.jacos
-      ? `/${encodeURIComponent(track.user.permalink)}`
+      ? jacosProfilePath(track.user.permalink)
       : soundcloudArtistPath(track.user.permalink)
     : undefined;
   /*

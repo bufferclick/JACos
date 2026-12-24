@@ -9,14 +9,17 @@
  * When the bridge isn't there (plain static hosting), every call falls back to
  * a browser route chain (custom proxy → remembered route → direct → public
  * CORS proxies) plus a scraped, verified client_id, remembered per-session.
+ * Pages branch previews also retry the stable production bridge if their own
+ * isolated preview environment cannot obtain SoundCloud's rotating client_id.
  */
 
 import { isTauri } from '@tauri-apps/api/core';
+import { isCapacitorNative } from './platform';
 import { readJSON, writeJSON, readString, writeString, removeKey } from './storage';
 
 const API = 'https://api-v2.soundcloud.com';
 const PAGES_ORIGIN = 'https://jac-os.pages.dev';
-const BRIDGE_ORIGIN = isTauri() ? PAGES_ORIGIN : '';
+const BRIDGE_ORIGIN = isTauri() || isCapacitorNative() ? PAGES_ORIGIN : '';
 const bridgeURL = (path: string): string => `${BRIDGE_ORIGIN}${path}`;
 const MIN = 60_000;
 
@@ -194,6 +197,18 @@ export class BridgeResponseError extends ApiError {
   }
 }
 
+function isClientIdBridgeFailure(error: unknown): error is BridgeResponseError {
+  return error instanceof BridgeResponseError
+    && error.status === 502
+    && /bridge could not get a client_id/i.test(error.message);
+}
+
+function isPagesBranchPreview(): boolean {
+  if (typeof window === 'undefined') return false;
+  const hostname = window.location.hostname.toLowerCase();
+  return hostname.endsWith('.jac-os.pages.dev') && hostname !== 'jac-os.pages.dev';
+}
+
 /**
  * Is this answer "the bridge isn't here" or "the bridge hiccuped"?
  *
@@ -223,8 +238,12 @@ async function bridgeExists(): Promise<boolean> {
   }
 }
 
-async function bridgeJson<T>(pathOrUrl: string, params: Record<string, string | number | undefined>): Promise<T> {
-  if (bridgeState === 'missing') throw new Error('The server bridge is not deployed here.');
+async function bridgeJson<T>(
+  pathOrUrl: string,
+  params: Record<string, string | number | undefined>,
+  origin = BRIDGE_ORIGIN,
+): Promise<T> {
+  if (bridgeState === 'missing') throw new BridgeUnavailableError('The server bridge is not deployed here.');
   if (bridgeState === 'flaky' && Date.now() < bridgeRetryAt) throw new Error('The server bridge is unreachable right now.');
 
   const q = new URLSearchParams();
@@ -232,12 +251,14 @@ async function bridgeJson<T>(pathOrUrl: string, params: Record<string, string | 
   for (const [k, v] of Object.entries(params)) {
     if (v !== undefined) q.set(k, String(v));
   }
+  const customClientId = getCustomClientId();
+  if (customClientId) q.set('client_id', customClientId);
 
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 15_000);
   let res: Response;
   try {
-    res = await fetch(bridgeURL(`/api/sc?${q.toString()}`), {
+    res = await fetch(`${origin}/api/sc?${q.toString()}`, {
       headers: { accept: 'application/json' },
       signal: ctrl.signal,
       // never serve a stale bridge answer from the HTTP cache
@@ -591,11 +612,25 @@ async function apiFetch<T = unknown>(pathOrUrl: string, params: Params = {}): Pr
   try {
     return await bridgeJson<T>(pathOrUrl, params);
   } catch (err) {
-    // The bridge *answered* — its answer is the verdict (a 404 track or a
-    // region block must not be retried through flaky public CORS proxies).
-    if (err instanceof BridgeResponseError) throw err;
-    // Bridge missing/unreachable: only *then* is the browser route chain next.
-    if (!(err instanceof BridgeUnavailableError)) throw err;
+    let bridgeError = err;
+    // Branch previews have separate Pages environments. If that environment
+    // cannot scrape SoundCloud's rotating ID, try the stable production bridge
+    // before falling back to the browser's route chain.
+    if ((isClientIdBridgeFailure(err) || err instanceof BridgeUnavailableError) && isPagesBranchPreview()) {
+      try {
+        return await bridgeJson<T>(pathOrUrl, params, PAGES_ORIGIN);
+      } catch (productionError) {
+        bridgeError = productionError;
+      }
+    }
+
+    // A real API answer (404 track, region block, etc.) is still authoritative.
+    // Only ID acquisition failures can recover through another route.
+    if (bridgeError instanceof BridgeResponseError) {
+      if (!isClientIdBridgeFailure(bridgeError)) throw bridgeError;
+    } else if (!(bridgeError instanceof BridgeUnavailableError)) {
+      throw bridgeError;
+    }
   }
 
   const id = await getClientId();

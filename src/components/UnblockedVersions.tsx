@@ -3,6 +3,7 @@ import { usePlayer } from '../state/PlayerContext';
 import { fmtDuration } from '../lib/format';
 import { getUnblockedVersions, songToTrack, type JacosSong } from '../lib/jacosSongs';
 import { hashPlaylistId } from '../lib/localLibrary';
+import { jacosProfilePath } from '../lib/router';
 
 /**
  * A row the server sent that is only *partly* usable.
@@ -121,7 +122,7 @@ export default function UnblockedVersions({
                 <a className="unblocked-song" href={`/${encodeURIComponent(song.username)}/${encodeURIComponent(song.slug)}`}>
                   {song.title}
                 </a>
-                <a className="unblocked-by" href={`/${encodeURIComponent(song.username)}`}>
+                <a className="unblocked-by" href={jacosProfilePath(song.username)}>
                   <Avatar src={(song as JacosSong & { avatar_url?: string | null }).avatar_url ?? null} name={song.username} />
                   by {song.username}
                 </a>

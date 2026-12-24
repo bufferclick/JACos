@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { resetMyData, deleteMyAccount } from '../lib/jacosSongs';
 import { signOutAccount, forgetAccount, eraseLocalLibraryFor, stopLibrarySync } from '../lib/account';
 import { toast } from '../lib/toast';
-import { navigate } from '../lib/router';
+import { jacosProfilePath, navigate } from '../lib/router';
 
 type Action = 'reset' | 'delete';
 
@@ -39,7 +39,7 @@ export default function DangerZone({ username }: { username: string }) {
       setAction(null);
       setConfirmWord('');
       toast('Account reset — everything is gone, the name is still yours.');
-      navigate(`/${encodeURIComponent(username)}`);
+      navigate(jacosProfilePath(username));
       window.location.reload();
       return;
     }

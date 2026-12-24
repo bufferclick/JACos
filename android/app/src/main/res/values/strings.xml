@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">JACos</string>
+    <string name="title_activity_main">JACos</string>
+    <string name="package_name">com.bufferclick.jacos</string>
+    <string name="custom_url_scheme">com.bufferclick.jacos</string>
+</resources>
